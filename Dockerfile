@@ -24,9 +24,11 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
     CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
     go build -trimpath -o /out/my-library ./cmd/my-library
 
-# Stage 3: small runtime. ca-certificates for provider HTTPS, tzdata for local dates.
+# Stage 3: small runtime. ca-certificates for provider HTTPS, tzdata for local dates,
+# yt-dlp for YouTube subtitles (AI summary; run only on request, with --no-cache-dir
+# and a temp dir under /tmp, the only writable path besides /data).
 FROM alpine:3.22
-RUN apk add --no-cache ca-certificates tzdata \
+RUN apk add --no-cache ca-certificates tzdata yt-dlp \
  && addgroup -g 10001 -S app \
  && adduser -u 10001 -S -G app -h /data -s /sbin/nologin app \
  && mkdir -p /data \

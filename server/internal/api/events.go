@@ -16,10 +16,12 @@ import (
 // Events are not replayed: refetch the library after reconnecting.
 type WorkEvent struct {
 	WorkID string `json:"workId" doc:"Empty for change=platforms and change=settings."`
-	Change string `json:"change" enum:"created,deleted,image,metadata,platforms,settings" doc:"settings: account settings changed; workId is empty, refetch /api/settings. image: an artwork job finished; see imageKind and imageStatus. metadata: background TMDB data (cast, streaming providers) was stored; refetch the work. platforms: a streaming provider logo or the provider catalog was stored; workId is empty, refetch /api/platforms and open works."`
+	Change string `json:"change" enum:"created,deleted,image,metadata,platforms,settings,ai" doc:"settings: account settings changed; workId is empty, refetch /api/settings. image: an artwork job finished; see imageKind and imageStatus. metadata: background TMDB data (cast, streaming providers) was stored; refetch the work. platforms: a streaming provider logo or the provider catalog was stored; workId is empty, refetch /api/platforms and open works. ai: the work's AI summary request changed state (see aiStatus); refetch /api/works/{id}/ai/summary."`
 	// Set for change=image.
 	ImageKind   string `json:"imageKind,omitempty" enum:"poster,backdrop"`
 	ImageStatus string `json:"imageStatus,omitempty" enum:"done,failed,skipped" doc:"done means posterUrl/backdropUrl, color and thumbhash are already updated."`
+	// Set for change=ai.
+	AIStatus string `json:"aiStatus,omitempty" enum:"queued,running,done,failed,skipped" doc:"done means the summary and AI tags are already stored."`
 }
 
 const (
@@ -66,6 +68,9 @@ func (h *Hub) JobEvent(ev jobs.Event) {
 			h.Publish(WorkEvent{WorkID: ev.SubjectID, Change: "metadata"})
 		}
 		return
+	case jobs.KindAIYouTubeSummary:
+		h.AIEvent(ev.SubjectID, ev.Status)
+		return
 	case jobs.KindWatchLogo, jobs.KindWatchCatalog:
 		// Logos are shared by many works, so there is no single work to name.
 		if ev.Status == jobs.StatusDone {
@@ -76,6 +81,11 @@ func (h *Hub) JobEvent(ev jobs.Event) {
 		return
 	}
 	h.Publish(WorkEvent{WorkID: ev.SubjectID, Change: "image", ImageKind: kind, ImageStatus: ev.Status})
+}
+
+// AIEvent tells clients that a work's AI summary request changed state.
+func (h *Hub) AIEvent(workID, status string) {
+	h.Publish(WorkEvent{WorkID: workID, Change: "ai", AIStatus: status})
 }
 
 // Close ends every stream so HTTP shutdown does not wait for them.
@@ -120,7 +130,7 @@ func registerEvents(api huma.API, hub *Hub) {
 		Method:      http.MethodGet,
 		Path:        "/api/events",
 		Summary:     "Library change stream",
-		Description: "Server-sent `work` events for registrations, undo, artwork jobs, background metadata and provider logos. Comment heartbeats every 25s. Events are not replayed, so refetch after reconnecting.",
+		Description: "Server-sent `work` events for registrations, undo, artwork jobs, background metadata, provider logos and AI summaries. Comment heartbeats every 25s. Events are not replayed, so refetch after reconnecting.",
 	}, map[string]any{"work": WorkEvent{}}, func(ctx context.Context, _ *struct{}, send sse.Sender) {
 		if hub == nil {
 			return

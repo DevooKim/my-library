@@ -138,6 +138,16 @@ func run() error {
 	// background. Each work is queued at most once per kind across restarts.
 	library.NewMetadataJobs(conn, providers, store, 0).Register(queue)
 	library.LogBackfill(library.EnqueueBackfill(ctx, conn, providers))
+
+	// AI is optional: disabled or unconfigured only changes the settings screen
+	// and the summary block. Nothing here calls the provider at startup, and no
+	// summary is ever queued except by the detail page's button.
+	ai := llm.New(llm.ConfigFromEnv(os.Getenv), llm.DBRecorder{DB: conn})
+	if st := ai.Status(); st.Enabled && !st.Configured {
+		log.Printf("AI enabled but not configured; missing %v", st.Missing)
+	}
+	summaries := &library.AISummaries{DB: conn, LLM: ai, Transcripts: youtube.YtDlp{}, Notify: hub.AIEvent}
+	summaries.Register(queue)
 	workerCtx, stopWorker := context.WithCancel(ctx)
 	workerDone := make(chan struct{})
 	go func() {
@@ -151,17 +161,10 @@ func run() error {
 		<-workerDone
 	}()
 
-	// AI is optional: disabled or unconfigured only changes the settings screen.
-	// Nothing here calls the provider at startup.
-	ai := llm.New(llm.ConfigFromEnv(os.Getenv), llm.DBRecorder{DB: conn})
-	if st := ai.Status(); st.Enabled && !st.Configured {
-		log.Printf("AI enabled but not configured; missing %v", st.Missing)
-	}
-
 	server := &http.Server{
 		Addr: ":" + port,
 		Handler: api.New(dist, conn, api.Options{
-			Auth: guard, DataDir: dataDir, Providers: providers, Hub: hub, Wake: queue.Wake, LLM: ai,
+			Auth: guard, DataDir: dataDir, Providers: providers, Hub: hub, Wake: queue.Wake, LLM: ai, AISummaries: summaries,
 		}),
 		ReadHeaderTimeout: 5 * time.Second,
 		IdleTimeout:       60 * time.Second,

@@ -130,7 +130,7 @@ export interface paths {
         };
         /**
          * Library change stream
-         * @description Server-sent `work` events for registrations, undo, artwork jobs, background metadata and provider logos. Comment heartbeats every 25s. Events are not replayed, so refetch after reconnecting.
+         * @description Server-sent `work` events for registrations, undo, artwork jobs, background metadata, provider logos and AI summaries. Comment heartbeats every 25s. Events are not replayed, so refetch after reconnecting.
          */
         get: operations["events"];
         put?: never;
@@ -304,6 +304,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/works/{id}/ai/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get API works by ID ai summary
+         * @description AI summary of a YouTube work: the latest request's state (and reason code when it failed or was skipped), the stored 3-line summary, AI and user tags. 404 for an unknown work, 422 for a work that is not a YouTube video.
+         */
+        get: operations["get-ai-summary"];
+        put?: never;
+        /**
+         * Post API works by ID ai summary
+         * @description Queues a summary of a YouTube work (only this call ever queues one). 202 with the state; when a request is already queued or running that job is returned instead of a new one. regenerate makes a new summary even for unchanged input. When AI is disabled or not configured nothing is queued: 200 with availability set to the reason. 404 for an unknown work, 422 for a work that is not a YouTube video.
+         */
+        post: operations["request-ai-summary"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/works/{id}/entry": {
         parameters: {
             query?: never;
@@ -430,6 +454,43 @@ export interface components {
             /** @description Model for calls a person waits on; empty when unset. */
             modelFast: string;
         };
+        AISummaryState: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/AISummaryState.json
+             */
+            readonly $schema?: string;
+            /** @description Tags from the latest summary (work_tags.source=ai). */
+            aiTags: string[];
+            /**
+             * @description ready: a summary can be requested. disabled/not_configured: requests add no job; see /api/ai/status.
+             * @enum {string}
+             */
+            availability: "ready" | "disabled" | "not_configured";
+            generatedAt?: string;
+            jobId?: string;
+            model?: string;
+            /**
+             * @description Why the latest job failed or was skipped, or why a queued job is waiting to retry. A code, never provider text.
+             * @enum {string}
+             */
+            reason?: "no_source" | "not_youtube" | "work_not_found" | "interrupted" | "internal" | "disabled" | "not_configured" | "invalid_output" | "truncated" | "refused" | "canceled" | "timeout" | "rate_limited" | "quota" | "auth" | "bad_request" | "provider" | "network";
+            /**
+             * @description What the summary was made from: subtitles or the video description.
+             * @enum {string}
+             */
+            source?: "ytdlp" | "description";
+            /**
+             * @description State of the latest request. none: never requested.
+             * @enum {string}
+             */
+            status: "none" | "queued" | "running" | "done" | "failed" | "skipped";
+            /** @description Three Korean lines, or empty when there is no summary yet. Kept when a later request fails. */
+            summary: string[];
+            /** @description Tags the user added (work_tags.source=user). AI never changes these. */
+            userTags: string[];
+        };
         AITestResult: {
             /**
              * Format: uri
@@ -459,6 +520,16 @@ export interface components {
              * @enum {string}
              */
             state: "ok" | "failed" | "disabled" | "not_configured";
+        };
+        AiSummaryRequestInputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/AiSummaryRequestInputBody.json
+             */
+            readonly $schema?: string;
+            /** @description Make a new summary even when the input is unchanged (다시 요약). */
+            regenerate?: boolean;
         };
         EntryPatch: {
             /**
@@ -1033,10 +1104,15 @@ export interface components {
         };
         WorkEvent: {
             /**
-             * @description settings: account settings changed; workId is empty, refetch /api/settings. image: an artwork job finished; see imageKind and imageStatus. metadata: background TMDB data (cast, streaming providers) was stored; refetch the work. platforms: a streaming provider logo or the provider catalog was stored; workId is empty, refetch /api/platforms and open works.
+             * @description done means the summary and AI tags are already stored.
              * @enum {string}
              */
-            change: "created" | "deleted" | "image" | "metadata" | "platforms" | "settings";
+            aiStatus?: "queued" | "running" | "done" | "failed" | "skipped";
+            /**
+             * @description settings: account settings changed; workId is empty, refetch /api/settings. image: an artwork job finished; see imageKind and imageStatus. metadata: background TMDB data (cast, streaming providers) was stored; refetch the work. platforms: a streaming provider logo or the provider catalog was stored; workId is empty, refetch /api/platforms and open works. ai: the work's AI summary request changed state (see aiStatus); refetch /api/works/{id}/ai/summary.
+             * @enum {string}
+             */
+            change: "created" | "deleted" | "image" | "metadata" | "platforms" | "settings" | "ai";
             /** @enum {string} */
             imageKind?: "poster" | "backdrop";
             /**
@@ -1808,6 +1884,117 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-ai-summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AISummaryState"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "request-ai-summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["AiSummaryRequestInputBody"];
+            };
+        };
+        responses: {
+            /** @description AI is disabled or not configured: nothing was queued; availability says why. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AISummaryState"];
+                };
+            };
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AISummaryState"];
+                };
             };
             /** @description Not Found */
             404: {

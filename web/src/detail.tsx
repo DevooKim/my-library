@@ -5,6 +5,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { FormEvent, KeyboardEvent, PointerEvent, RefObject } from 'react'
 import { addRound, deleteWork, patchRound, requestKey, roundsQuery, workQuery, worksQuery } from './api'
 import type { Round, WatchProviders } from './api'
+import { AISummaryBlock } from './ai-summary'
 import { ArtLayer, Artwork, artworkColor } from './artwork'
 import { useEditWork } from './entry-saves'
 import { statusLabel, statuses, workLabels, youtubeMeta } from './library'
@@ -383,6 +384,7 @@ export function WorkDetails({ work, artwork }: { work: Work; artwork?: string })
           <EntryDate label="완료일" value={work.finishedAt} change={(finishedAt) => update({ finishedAt })} />
         </div>
         <Rounds work={work} />
+        {video && <AISummaryBlock workId={work.id} />}
         {work.description && <Plot description={work.description} />}
         {!!work.genres?.length && <ul className="genres" aria-label="장르">{work.genres.map((genre) => <li key={genre}>{genre}</li>)}</ul>}
         {screenWork && work.watchProviders && <WatchSection watch={work.watchProviders} />}

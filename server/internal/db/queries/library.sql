@@ -77,7 +77,7 @@ DELETE FROM entries WHERE work_id = ?;
 
 -- name: DeleteWorkJobs :exec
 -- Every job whose subject is a work. Provider-level jobs (watch.*) are shared and stay.
-DELETE FROM jobs WHERE subject_id = ? AND kind IN ('image.poster', 'image.backdrop', 'tmdb.cast', 'tmdb.watch');
+DELETE FROM jobs WHERE subject_id = ? AND kind IN ('image.poster', 'image.backdrop', 'tmdb.cast', 'tmdb.watch', 'ai.youtube_summary');
 
 -- name: DeleteWork :execrows
 DELETE FROM works WHERE id = ?;

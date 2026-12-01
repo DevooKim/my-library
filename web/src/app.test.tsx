@@ -7,7 +7,7 @@ import { makeRouter } from './app'
 import { galleryRows } from './artwork'
 import { applyWorkEvent } from './events'
 import { filterWorks, libraryPageSize } from './library'
-import type { AIStatus, AITestResult, EntryPatch, NewRound, Platform, Round, RoundPatch, Settings, SettingsPatch, Work } from './api'
+import type { AISummary, AIStatus, AITestResult, EntryPatch, NewRound, Platform, Round, RoundPatch, Settings, SettingsPatch, Work } from './api'
 
 const book: Work = {
   id: 'human-acts', type: 'book', title: '소년이 온다', creators: [], color: '#c07540', status: 'in_progress',
@@ -951,6 +951,134 @@ describe('AI 설정', () => {
     expect(within(section).queryByRole('button', { name: '연결 테스트' })).toBeNull()
     await user.click(screen.getByRole('link', { name: '보관함' }))
     expect(await screen.findByRole('link', { name: '듄: 파트 2' })).toBeTruthy()
+  })
+})
+
+describe('유튜브 AI 요약', () => {
+  const empty: AISummary = { availability: 'ready', status: 'none', summary: [], aiTags: [], userTags: [] }
+  const lines = ['첫날은 아사쿠사 위주로 걷는 동선', '둘째 날 숙소를 옮겨 이동을 줄인 팁', '마지막 날 공항 근처 맛집']
+  let summary: AISummary
+  let posts: { regenerate?: boolean }[]
+  let nextPost: (() => Response) | undefined
+
+  beforeEach(() => {
+    summary = empty
+    posts = []
+    nextPost = undefined
+    fetchMock.mockImplementation(async (request: Request) => {
+      const path = new URL(request.url).pathname
+      if (path === '/api/works/youtube-sample/ai/summary') {
+        if (request.method === 'GET') return Response.json(summary)
+        posts.push(await request.json())
+        if (nextPost) return nextPost()
+        summary = { ...summary, status: 'queued', jobId: 'j1', reason: undefined }
+        return Response.json(summary, { status: 202 })
+      }
+      return fetchLibrary(request)
+    })
+  })
+
+  const block = async () => screen.findByRole('region', { name: 'AI 요약' })
+
+  it('누를 때만 요청하고 대기·진행·완료를 이벤트로 갱신한다', async () => {
+    const { user, client } = open('/works/youtube-sample')
+    const section = await block()
+    const button = await within(section).findByRole('button', { name: 'AI 요약 만들기' })
+    expect(posts).toHaveLength(0)
+    await user.click(button)
+    await waitFor(() => expect(within(section).getByRole('status').textContent).toBe('요약을 기다리는 중…'))
+    expect(posts).toEqual([{ regenerate: false }])
+    expect(section.getAttribute('aria-busy')).toBe('true')
+    expect(within(section).getByRole<HTMLButtonElement>('button', { name: 'AI 요약 만들기' }).disabled).toBe(true)
+
+    summary = { ...summary, status: 'running' }
+    act(() => applyWorkEvent(client, { workId: 'youtube-sample', change: 'ai', aiStatus: 'running' }))
+    await waitFor(() => expect(within(section).getByRole('status').textContent).toBe('요약하는 중…'))
+
+    summary = { ...summary, status: 'done', summary: lines, aiTags: ['도쿄', '맛집'], userTags: ['여행'], source: 'ytdlp', model: 'batch-model' }
+    act(() => applyWorkEvent(client, { workId: 'youtube-sample', change: 'ai', aiStatus: 'done' }))
+    await waitFor(() => expect(within(section).getAllByRole('listitem').map((item) => item.textContent)).toContain('첫날은 아사쿠사 위주로 걷는 동선'))
+    expect(section.getAttribute('aria-busy')).toBeNull()
+    expect(within(section).getByText('자막 기반')).toBeTruthy()
+    // Tags: mine and AI's are separate lists with distinct chips.
+    const mine = within(section).getByRole('list', { name: '내 태그' })
+    const ai = within(section).getByRole('list', { name: 'AI 태그' })
+    expect(within(mine).getByText('#여행').className).toBe('tag-user')
+    expect(within(ai).getAllByRole('listitem').map((item) => [item.textContent, item.className])).toEqual([['#도쿄', 'tag-ai'], ['#맛집', 'tag-ai']])
+
+    await user.click(within(section).getByRole('button', { name: '다시 요약' }))
+    expect(posts.at(-1)).toEqual({ regenerate: true })
+  })
+
+  it('실패는 alert로, 건너뜀은 status로 이유를 짧게 알린다', async () => {
+    summary = { ...empty, status: 'failed', reason: 'quota' }
+    const { client } = open('/works/youtube-sample')
+    const section = await block()
+    await waitFor(() => expect(within(section).getByRole('alert').textContent).toBe('요약하지 못했어요. 사용 한도를 넘었어요.'))
+    expect(within(section).getByRole('button', { name: 'AI 요약 만들기' }).getAttribute('aria-describedby')).toBe(within(section).getByRole('alert').id)
+    summary = { ...empty, status: 'skipped', reason: 'no_source' }
+    act(() => applyWorkEvent(client, { workId: 'youtube-sample', change: 'ai', aiStatus: 'skipped' }))
+    await waitFor(() => expect(within(section).getByRole('status').textContent).toBe('자막과 설명이 없어 요약할 수 없어요.'))
+    expect(within(section).queryByRole('alert')).toBeNull()
+  })
+
+  it('다시 누르는 동안에는 이전 이유 대신 대기만 알리고, 재시도 대기는 이유를 함께 알린다', async () => {
+    summary = { ...empty, status: 'failed', reason: 'quota' }
+    const sent = deferred<Response>()
+    const { user } = open('/works/youtube-sample')
+    const section = await block()
+    fetchMock.mockImplementationOnce(() => sent.promise)
+    await user.click(await within(section).findByRole('button', { name: 'AI 요약 만들기' }))
+    await waitFor(() => expect(within(section).getByRole('status').textContent).toBe('요약을 기다리는 중…'))
+    summary = { ...empty, status: 'queued', reason: 'rate_limited', jobId: 'j1' }
+    await act(async () => { sent.resolve(Response.json(summary, { status: 202 })) })
+    await waitFor(() => expect(within(section).getByRole('status').textContent).toBe('요청이 많아요. 잠시 뒤에 다시 해 주세요. 곧 다시 시도해요.'))
+  })
+
+  it('요청이 실패하면 알리고 다시 누를 수 있다', async () => {
+    nextPost = unavailable
+    const { user } = open('/works/youtube-sample')
+    const section = await block()
+    await user.click(await within(section).findByRole('button', { name: 'AI 요약 만들기' }))
+    await waitFor(() => expect(within(section).getByRole('alert').textContent).toBe('요청하지 못했어요. 다시 시도해 주세요.'))
+    expect(within(section).getByRole<HTMLButtonElement>('button', { name: 'AI 요약 만들기' }).disabled).toBe(false)
+  })
+
+  it('AI가 꺼져 있거나 설정이 부족하면 버튼 대신 설정 링크를 둔다', async () => {
+    summary = { ...empty, availability: 'disabled', status: 'done', summary: lines, aiTags: ['도쿄'], source: 'description' }
+    const { client } = open('/works/youtube-sample')
+    const section = await block()
+    await waitFor(() => expect(section.textContent).toContain('AI가 꺼져 있어요.'))
+    expect(within(section).queryByRole('button')).toBeNull()
+    expect(within(section).getByRole('link', { name: '설정 보기' }).getAttribute('href')).toBe('/settings')
+    // A stored summary stays visible.
+    expect(within(section).getByText('둘째 날 숙소를 옮겨 이동을 줄인 팁')).toBeTruthy()
+    expect(within(section).getByText('설명 기반')).toBeTruthy()
+    summary = { ...empty, availability: 'not_configured' }
+    await act(() => client.invalidateQueries({ queryKey: ['ai-summary'] }))
+    await waitFor(() => expect(section.textContent).toContain('AI 설정이 부족해요.'))
+    expect(posts).toHaveLength(0)
+  })
+
+  it('요약을 못 받아도 별점과 상태는 그대로 바꾼다', async () => {
+    fetchMock.mockImplementation(async (request: Request) =>
+      new URL(request.url).pathname.endsWith('/ai/summary') ? unavailable() : fetchLibrary(request))
+    open('/works/youtube-sample')
+    const section = await block()
+    await waitFor(() => expect(section.textContent).toContain('요약을 불러오지 못했어요.'))
+    expect(within(section).queryByRole('alert')).toBeNull()
+    const slider = screen.getByRole('slider', { name: '별점' })
+    slider.focus()
+    fireEvent.keyDown(slider, { key: '4' })
+    fireEvent.click(screen.getByRole('button', { name: /봤어요/ }))
+    await waitFor(() => expect(works.find((work) => work.id === 'youtube-sample')).toMatchObject({ rating: 8, status: 'done' }))
+  })
+
+  it('유튜브가 아닌 상세에는 요약 블록이 없다', async () => {
+    open('/works/dune-2')
+    await screen.findByRole('heading', { name: '듄: 파트 2' })
+    expect(screen.queryByRole('region', { name: 'AI 요약' })).toBeNull()
+    expect(fetchMock.mock.calls.some(([request]) => new URL((request as Request).url).pathname.includes('/ai/summary'))).toBe(false)
   })
 })
 

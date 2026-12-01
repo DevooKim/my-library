@@ -32,7 +32,7 @@ func (q *Queries) DeleteWork(ctx context.Context, id string) (int64, error) {
 }
 
 const deleteWorkJobs = `-- name: DeleteWorkJobs :exec
-DELETE FROM jobs WHERE subject_id = ? AND kind IN ('image.poster', 'image.backdrop', 'tmdb.cast', 'tmdb.watch')
+DELETE FROM jobs WHERE subject_id = ? AND kind IN ('image.poster', 'image.backdrop', 'tmdb.cast', 'tmdb.watch', 'ai.youtube_summary')
 `
 
 // Every job whose subject is a work. Provider-level jobs (watch.*) are shared and stay.

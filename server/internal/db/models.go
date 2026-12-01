@@ -4,6 +4,18 @@
 
 package db
 
+type AiSummary struct {
+	ID            string
+	WorkID        string
+	Summary       string
+	Source        string
+	Model         string
+	PromptVersion int64
+	InputHash     *string
+	CreatedAt     string
+	UpdatedAt     string
+}
+
 type Entry struct {
 	ID             string
 	WorkID         string
@@ -70,6 +82,16 @@ type Setting struct {
 type Tag struct {
 	ID   string
 	Name string
+}
+
+type Transcript struct {
+	ID        string
+	WorkID    string
+	Source    string
+	Lang      *string
+	Content   string
+	CreatedAt string
+	UpdatedAt string
 }
 
 type WatchProvider struct {

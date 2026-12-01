@@ -46,6 +46,111 @@
         ],
         "type": "object"
       },
+      "AISummaryState": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/AISummaryState.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "aiTags": {
+            "description": "Tags from the latest summary (work_tags.source=ai).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "availability": {
+            "description": "ready: a summary can be requested. disabled/not_configured: requests add no job; see /api/ai/status.",
+            "enum": [
+              "ready",
+              "disabled",
+              "not_configured"
+            ],
+            "type": "string"
+          },
+          "generatedAt": {
+            "type": "string"
+          },
+          "jobId": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "reason": {
+            "description": "Why the latest job failed or was skipped, or why a queued job is waiting to retry. A code, never provider text.",
+            "enum": [
+              "no_source",
+              "not_youtube",
+              "work_not_found",
+              "interrupted",
+              "internal",
+              "disabled",
+              "not_configured",
+              "invalid_output",
+              "truncated",
+              "refused",
+              "canceled",
+              "timeout",
+              "rate_limited",
+              "quota",
+              "auth",
+              "bad_request",
+              "provider",
+              "network"
+            ],
+            "type": "string"
+          },
+          "source": {
+            "description": "What the summary was made from: subtitles or the video description.",
+            "enum": [
+              "ytdlp",
+              "description"
+            ],
+            "type": "string"
+          },
+          "status": {
+            "description": "State of the latest request. none: never requested.",
+            "enum": [
+              "none",
+              "queued",
+              "running",
+              "done",
+              "failed",
+              "skipped"
+            ],
+            "type": "string"
+          },
+          "summary": {
+            "description": "Three Korean lines, or empty when there is no summary yet. Kept when a later request fails.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "userTags": {
+            "description": "Tags the user added (work_tags.source=user). AI never changes these.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "availability",
+          "status",
+          "summary",
+          "aiTags",
+          "userTags"
+        ],
+        "type": "object"
+      },
       "AITestResult": {
         "additionalProperties": false,
         "properties": {
@@ -105,6 +210,25 @@
           "attempts",
           "durationMs"
         ],
+        "type": "object"
+      },
+      "AiSummaryRequestInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/AiSummaryRequestInputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "regenerate": {
+            "description": "Make a new summary even when the input is unchanged (다시 요약).",
+            "type": "boolean"
+          }
+        },
         "type": "object"
       },
       "EntryPatch": {
@@ -1722,15 +1846,27 @@
       "WorkEvent": {
         "additionalProperties": false,
         "properties": {
+          "aiStatus": {
+            "description": "done means the summary and AI tags are already stored.",
+            "enum": [
+              "queued",
+              "running",
+              "done",
+              "failed",
+              "skipped"
+            ],
+            "type": "string"
+          },
           "change": {
-            "description": "settings: account settings changed; workId is empty, refetch /api/settings. image: an artwork job finished; see imageKind and imageStatus. metadata: background TMDB data (cast, streaming providers) was stored; refetch the work. platforms: a streaming provider logo or the provider catalog was stored; workId is empty, refetch /api/platforms and open works.",
+            "description": "settings: account settings changed; workId is empty, refetch /api/settings. image: an artwork job finished; see imageKind and imageStatus. metadata: background TMDB data (cast, streaming providers) was stored; refetch the work. platforms: a streaming provider logo or the provider catalog was stored; workId is empty, refetch /api/platforms and open works. ai: the work's AI summary request changed state (see aiStatus); refetch /api/works/{id}/ai/summary.",
             "enum": [
               "created",
               "deleted",
               "image",
               "metadata",
               "platforms",
-              "settings"
+              "settings",
+              "ai"
             ],
             "type": "string"
           },
@@ -2055,7 +2191,7 @@
     },
     "/api/events": {
       "get": {
-        "description": "Server-sent `work` events for registrations, undo, artwork jobs, background metadata and provider logos. Comment heartbeats every 25s. Events are not replayed, so refetch after reconnecting.",
+        "description": "Server-sent `work` events for registrations, undo, artwork jobs, background metadata, provider logos and AI summaries. Comment heartbeats every 25s. Events are not replayed, so refetch after reconnecting.",
         "operationId": "events",
         "responses": {
           "200": {
@@ -2717,6 +2853,145 @@
           }
         },
         "summary": "Get API works by ID"
+      }
+    },
+    "/api/works/{id}/ai/summary": {
+      "get": {
+        "description": "AI summary of a YouTube work: the latest request's state (and reason code when it failed or was skipped), the stored 3-line summary, AI and user tags. 404 for an unknown work, 422 for a work that is not a YouTube video.",
+        "operationId": "get-ai-summary",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AISummaryState"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Get API works by ID ai summary"
+      },
+      "post": {
+        "description": "Queues a summary of a YouTube work (only this call ever queues one). 202 with the state; when a request is already queued or running that job is returned instead of a new one. regenerate makes a new summary even for unchanged input. When AI is disabled or not configured nothing is queued: 200 with availability set to the reason. 404 for an unknown work, 422 for a work that is not a YouTube video.",
+        "operationId": "request-ai-summary",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AiSummaryRequestInputBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AISummaryState"
+                }
+              }
+            },
+            "description": "AI is disabled or not configured: nothing was queued; availability says why."
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AISummaryState"
+                }
+              }
+            },
+            "description": "Accepted"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Post API works by ID ai summary"
       }
     },
     "/api/works/{id}/entry": {

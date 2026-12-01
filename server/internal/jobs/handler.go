@@ -18,6 +18,10 @@ const (
 	KindTMDBWatch    = "tmdb.watch"    // KR flatrate providers of a work
 	KindWatchCatalog = "watch.catalog" // KR provider list, for the fixed platform logos (subject = region)
 	KindWatchLogo    = "watch.logo"    // store one provider logo locally (subject = provider id)
+
+	// KindAIYouTubeSummary summarizes and tags one YouTube work. It is only
+	// queued when the user asks for it on the detail page, never automatically.
+	KindAIYouTubeSummary = "ai.youtube_summary"
 )
 
 // Priorities: lower runs first among ready jobs.

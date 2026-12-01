@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import type { QueryClient } from '@tanstack/react-query'
 import { useEffect } from 'react'
-import { platformsQuery, settingsQuery, workQuery, worksQuery } from './api'
+import { aiSummaryQuery, platformsQuery, settingsQuery, workQuery, worksQuery } from './api'
 import { fetchSession, notifyUnauthorized } from './auth'
 import type { WorkEvent } from './api'
 
@@ -25,7 +25,7 @@ function parseWorkEvent(data: unknown): WorkEvent | undefined {
     // Logo and settings updates are about no single work.
     if (change === 'platforms' || change === 'settings') return { workId: '', change }
     if (!workId) return
-    if (change !== 'created' && change !== 'deleted' && change !== 'image' && change !== 'metadata') return
+    if (change !== 'created' && change !== 'deleted' && change !== 'image' && change !== 'metadata' && change !== 'ai') return
     return value as WorkEvent
   } catch {
     return
@@ -46,9 +46,16 @@ export function applyWorkEvent(client: QueryClient, event: WorkEvent) {
     return
   }
   const detailKey = workQuery(event.workId).queryKey
+  const summaryKey = aiSummaryQuery(event.workId).queryKey
+  if (event.change === 'ai') {
+    // Only the summary block changes; the record itself is untouched.
+    void client.invalidateQueries({ queryKey: summaryKey })
+    return
+  }
   if (event.change === 'deleted') {
     void client.cancelQueries({ queryKey: detailKey })
     client.removeQueries({ queryKey: detailKey })
+    client.removeQueries({ queryKey: summaryKey })
     client.setQueryData(worksQuery.queryKey, (list) => list?.filter((work) => work.id !== event.workId))
     return
   }
@@ -66,6 +73,7 @@ export function applyWorkEvent(client: QueryClient, event: WorkEvent) {
 function refetchAll(client: QueryClient) {
   void client.invalidateQueries({ queryKey: worksQuery.queryKey })
   void client.invalidateQueries({ queryKey: ['work'] })
+  void client.invalidateQueries({ queryKey: ['ai-summary'] })
   void client.invalidateQueries({ queryKey: platformsQuery.queryKey })
   void client.invalidateQueries({ queryKey: settingsQuery.queryKey })
 }

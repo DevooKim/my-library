@@ -36,6 +36,8 @@ type Options struct {
 	Hub       *Hub
 	Wake      func()      // nudges the job worker after a registration commits
 	LLM       *llm.Client // nil reads as disabled
+	// AISummaries serves YouTube summaries; nil answers as if AI were disabled.
+	AISummaries *library.AISummaries
 }
 
 // OpenAPI builds the same contract as the HTTP server without opening a database.
@@ -72,6 +74,7 @@ func register(r chi.Router, conn *sql.DB, opts Options) huma.API {
 	registerEvents(api, opts.Hub)
 	registerBackup(api, conn, opts.DataDir)
 	registerAI(api, opts.LLM)
+	registerAISummary(api, conn, opts)
 	return api
 }
 

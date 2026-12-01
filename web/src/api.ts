@@ -192,3 +192,28 @@ export async function testAIConnection() {
   if (!data) throw new ApiError(response.status)
   return data
 }
+
+export type AISummary = Omit<components['schemas']['AISummaryState'], '$schema'>
+
+// A YouTube work's AI summary. A request in flight is also refreshed by the
+// `ai` event; the slow poll only covers a stream that dropped meanwhile.
+export const aiSummaryQuery = (id: string) => queryOptions<AISummary, Error, AISummary, string[]>({
+  queryKey: ['ai-summary', id],
+  retry: false,
+  refetchInterval: (query) => {
+    const status = query.state.data?.status
+    return status === 'queued' || status === 'running' ? 15_000 : false
+  },
+  queryFn: async ({ signal }): Promise<AISummary> => {
+    const { data, response } = await api.GET('/api/works/{id}/ai/summary', { params: { path: { id } }, signal })
+    if (!data) throw new ApiError(response.status)
+    return data
+  },
+})
+
+// Only the detail page's button calls this; the server never summarizes on its own.
+export async function requestAISummary(id: string, regenerate: boolean): Promise<AISummary> {
+  const { data, response } = await api.POST('/api/works/{id}/ai/summary', { params: { path: { id } }, body: { regenerate } })
+  if (!data) throw new ApiError(response.status)
+  return data
+}
