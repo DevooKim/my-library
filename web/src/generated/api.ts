@@ -44,6 +44,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/ai/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get API ai reports
+         * @description Stored monthly and yearly AI reports, newest period first, and whether a report can be made now.
+         */
+        get: operations["list-reports"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ai/reports/generate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Post API ai reports generate
+         * @description Make or remake (다시 만들기) the report of one month or year. SQL computes every number from the rounds finished in the period; the batch model only writes headline, persona, summary, highlights and keywords from that snapshot. Stats and sentences are stored together. No finished round: state empty and nothing is sent. Disabled or not configured: nothing is sent. One generation at a time (409). Records are never changed.
+         */
+        post: operations["generate-report"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ai/reports/{period}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get API ai reports by period
+         * @description One stored report: the SQL statistics snapshot it was written from, the model's sentences and metadata. 404 when none is stored.
+         */
+        get: operations["get-report"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/ai/status": {
         parameters: {
             query?: never;
@@ -789,6 +849,43 @@ export interface components {
             updatedAt: string;
             url: string | null;
         };
+        GenerateReportInputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/GenerateReportInputBody.json
+             */
+            readonly $schema?: string;
+            /**
+             * Format: int64
+             * @description Only with unit month.
+             */
+            month?: number;
+            /** @description YYYY-MM or YYYY. Or send unit, year and month. */
+            period?: string;
+            /** @enum {string} */
+            unit?: "month" | "year";
+            /** Format: int64 */
+            year?: number;
+        };
+        GenerateResult: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/GenerateResult.json
+             */
+            readonly $schema?: string;
+            /** @enum {string} */
+            errorKind?: "invalid_output" | "truncated" | "refused" | "canceled" | "timeout" | "rate_limited" | "quota" | "auth" | "bad_request" | "provider" | "network";
+            period: string;
+            /** @description The stored report after ok. */
+            report?: components["schemas"]["Report"];
+            /**
+             * @description empty: no round was finished in the period, so nothing was sent and nothing stored. disabled/not_configured: nothing was sent. failed: see errorKind; a stored report stays as it was.
+             * @enum {string}
+             */
+            state: "ok" | "empty" | "failed" | "disabled" | "not_configured";
+        };
         HealthOutputBody: {
             /**
              * Format: uri
@@ -972,6 +1069,163 @@ export interface components {
             undoToken?: string;
             work: components["schemas"]["Work"];
         };
+        Report: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/Report.json
+             */
+            readonly $schema?: string;
+            /** Format: date-time */
+            createdAt: string;
+            model: string;
+            /** @description Sentences written by the model from the snapshot. */
+            narrative: components["schemas"]["ReportNarrative"];
+            /** @description 2026-11 or 2026. */
+            period: string;
+            /** Format: int64 */
+            promptVersion: number;
+            /** @description SQL snapshot taken when the report was made; render every number from here. */
+            stats: components["schemas"]["ReportStats"];
+            /** @enum {string} */
+            unit: "month" | "year";
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        ReportList: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/ReportList.json
+             */
+            readonly $schema?: string;
+            /**
+             * @description Whether a report can be made now.
+             * @enum {string}
+             */
+            availability: "ready" | "disabled" | "not_configured";
+            reports: components["schemas"]["ReportSummary"][];
+        };
+        ReportNarrative: {
+            headline: string;
+            highlights: string[];
+            keywords: string[];
+            persona: string;
+            summary: string;
+        };
+        ReportStats: {
+            /**
+             * Format: double
+             * @description Average round rating in stars, one decimal (SQL). Absent when no round is rated.
+             */
+            avgStars?: number;
+            /** @description Always movie, tv, youtube, book in that order. */
+            byType: components["schemas"]["TypeStats"][];
+            /**
+             * Format: date
+             * @description First date in the period.
+             */
+            from: string;
+            /**
+             * Format: int64
+             * @description Rounds rated 4.5 stars or higher.
+             */
+            highRated: number;
+            /** @description Lowest rated first; rated works only. */
+            lowWorks: components["schemas"]["ReportWork"][];
+            /** Format: int64 */
+            pages: number;
+            /** Format: int64 */
+            pagesUnknown: number;
+            /** @description 2026-12 or 2026. */
+            period: string;
+            /**
+             * Format: int64
+             * @description Movie and TV rounds in the period without a platform. YouTube and book rounds without one are not counted.
+             */
+            platformUnknown: number;
+            /** @description Most rounds first. */
+            platforms: components["schemas"]["PlatformBucket"][];
+            /**
+             * Format: int64
+             * @description Rounds with a rating.
+             */
+            rated: number;
+            /** @description Ratings 1..10, zeros included. */
+            ratings: components["schemas"]["RatingBucket"][];
+            reviews: components["schemas"]["ReviewExcerpt"][];
+            /** Format: int64 */
+            rounds: number;
+            /** Format: int64 */
+            timeSec: number;
+            /** Format: int64 */
+            timeUnknown: number;
+            /**
+             * Format: date
+             * @description First date after the period (excluded).
+             */
+            to: string;
+            topTags: components["schemas"]["TagCount"][];
+            /** @description Best rated first, unrated last. */
+            topWorks: components["schemas"]["ReportWork"][];
+            /** @description Every day (month) or month (year) of the period, zeros included. */
+            trend: components["schemas"]["TrendBucket"][];
+            /**
+             * Format: int64
+             * @description Rounds without a finish date in the whole library; they belong to no period.
+             */
+            undatedAllTime: number;
+            /** @enum {string} */
+            unit: "month" | "year";
+            /**
+             * Format: int64
+             * @description Rounds in the period without a rating (not in ratings).
+             */
+            unrated: number;
+            /** Format: int64 */
+            works: number;
+        };
+        ReportSummary: {
+            headline: string;
+            period: string;
+            /**
+             * Format: int64
+             * @description From the stored SQL snapshot.
+             */
+            rounds: number;
+            /** @enum {string} */
+            unit: "month" | "year";
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        ReportWork: {
+            backdropUrl?: string;
+            color: string;
+            id: string;
+            /** @description Stored artwork only (never a remote URL). */
+            posterUrl?: string;
+            /**
+             * Format: int64
+             * @description Best (topWorks) or lowest (lowWorks) round rating in the period; absent when unrated.
+             */
+            rating?: number;
+            thumbhash?: string;
+            title: string;
+            /** @enum {string} */
+            type: "movie" | "tv" | "youtube" | "book";
+            /** Format: int64 */
+            year?: number;
+        };
+        ReviewExcerpt: {
+            /** Format: int64 */
+            rating?: number;
+            /** @description At most 200 characters. */
+            review: string;
+            title: string;
+            /** @enum {string} */
+            type: "movie" | "tv" | "youtube" | "book";
+            workId: string;
+        };
         Round: {
             /** Format: date-time */
             createdAt: string;
@@ -1149,6 +1403,11 @@ export interface components {
              * @description Rounds in the period without a rating (not in ratings).
              */
             unrated: number;
+            /** Format: int64 */
+            works: number;
+        };
+        TagCount: {
+            name: string;
             /** Format: int64 */
             works: number;
         };
@@ -1406,6 +1665,154 @@ export interface operations {
             };
             /** @description Unsupported Media Type */
             415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportList"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "generate-report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GenerateReportInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GenerateResult"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Calendar month (YYYY-MM) or year (YYYY). */
+                period: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Report"];
+                };
+            };
+            /** @description Not Found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

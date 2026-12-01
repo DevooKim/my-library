@@ -38,6 +38,9 @@ type Options struct {
 	LLM       *llm.Client // nil reads as disabled
 	// AISummaries serves YouTube summaries; nil answers as if AI were disabled.
 	AISummaries *library.AISummaries
+	// Reports makes and lists AI reports. Share the scheduler's instance so
+	// both use one lock; nil builds one from the connection and LLM.
+	Reports *library.Reporter
 	// Now is the clock quick parse reads relative dates against; nil is time.Now.
 	Now func() time.Time
 }
@@ -79,6 +82,7 @@ func register(r chi.Router, conn *sql.DB, opts Options) huma.API {
 	registerAISummary(api, conn, opts)
 	registerQuickParse(api, conn, opts)
 	registerCurate(api, conn, opts)
+	registerReports(api, conn, opts)
 	return api
 }
 

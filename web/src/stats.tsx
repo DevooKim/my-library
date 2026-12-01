@@ -4,6 +4,8 @@ import type { ReactNode } from 'react'
 import { statsQuery } from './api'
 import type { Stats } from './api'
 import { workLabels } from './library'
+import { count, formatTime, parse, periodTitle } from './period'
+import { ReportPanel } from './reports'
 
 // Same bounds as the server: the exclusive end date must keep a four-digit year.
 const minYear = 1000
@@ -30,9 +32,6 @@ export function currentMonth(now = new Date()) {
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}`
 }
 
-function parse(period: string) {
-  return { year: Number(period.slice(0, 4)), month: period.length > 4 ? Number(period.slice(5, 7)) : undefined }
-}
 
 function shift(period: string, delta: number) {
   const { year, month } = parse(period)
@@ -41,20 +40,6 @@ function shift(period: string, delta: number) {
   return `${Math.floor(index / 12)}-${pad(index % 12 + 1)}`
 }
 
-function periodTitle(period: string) {
-  const { year, month } = parse(period)
-  return month === undefined ? `${year}년` : `${year}년 ${month}월`
-}
-
-function formatTime(seconds: number) {
-  if (seconds <= 0) return '0분'
-  const minutes = Math.round(seconds / 60)
-  if (minutes === 0) return '1분 미만'
-  const hours = Math.floor(minutes / 60)
-  return [hours ? `${hours.toLocaleString('ko-KR')}시간` : '', minutes % 60 ? `${minutes % 60}분` : ''].filter(Boolean).join(' ')
-}
-
-const count = (value: number) => value.toLocaleString('ko-KR')
 const stars = (rating: number) => `★${(rating / 2).toFixed(1)}`
 
 export function StatsPage({ period, onPeriod }: { period: string; onPeriod: (period: string) => void }) {
@@ -84,6 +69,7 @@ export function StatsPage({ period, onPeriod }: { period: string; onPeriod: (per
         {period !== now && <button type="button" className="button stats-now" onClick={() => onPeriod(now)}>{month === undefined ? '올해' : '이번 달'}</button>}
       </div>
     </div>
+    <ReportPanel period={period} rounds={data && data.period === period ? data.rounds : undefined} onPeriod={onPeriod} />
     {data && data.period === period ? <StatsBody stats={data} />
       : error ? <div className="page-message"><p role="alert">통계를 불러오지 못했어요.</p>
         <button type="button" className="button" disabled={isFetching} onClick={() => void refetch()}>{isFetching ? '불러오는 중…' : '다시 시도'}</button></div>

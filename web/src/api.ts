@@ -240,3 +240,41 @@ export async function curate(prompt: string, mode: CurateMode, signal?: AbortSig
   if (!data) throw new ApiError(response.status)
   return { ...data, picks: Array.isArray(data.picks) ? data.picks : [], finds: Array.isArray(data.finds) ? data.finds : [] }
 }
+
+export type ReportList = Omit<components['schemas']['ReportList'], '$schema'>
+export type Report = Omit<components['schemas']['Report'], '$schema'>
+export type ReportStats = components['schemas']['ReportStats']
+export type GenerateReportResult = Omit<components['schemas']['GenerateResult'], '$schema'>
+
+// Stored AI reports (newest period first) and whether one can be made now.
+export const reportsQuery = queryOptions({
+  queryKey: ['reports'],
+  retry: false,
+  queryFn: async ({ signal }) => {
+    const { data, response } = await api.GET('/api/ai/reports', { signal })
+    if (!data) throw new ApiError(response.status)
+    return { availability: data.availability, reports: Array.isArray(data.reports) ? data.reports : [] } satisfies ReportList
+  },
+})
+
+// One stored report; null when none exists for the period yet.
+export const reportQuery = (period: string) => queryOptions({
+  queryKey: ['report', period],
+  retry: false,
+  queryFn: async ({ signal }): Promise<Report | null> => {
+    const { data, response } = await api.GET('/api/ai/reports/{period}', { params: { path: { period } }, signal })
+    if (response.status === 404) return null
+    // A body without the stored snapshot is an error, never a half-rendered card.
+    if (!data || typeof data.stats !== 'object' || data.stats === null || typeof data.narrative !== 'object' || data.narrative === null) {
+      throw new ApiError(response.status)
+    }
+    return data
+  },
+})
+
+// Makes or remakes one report. 409 means one is already being made.
+export async function generateReport(period: string): Promise<GenerateReportResult> {
+  const { data, response } = await api.POST('/api/ai/reports/generate', { body: { period } })
+  if (!data) throw new ApiError(response.status)
+  return data
+}

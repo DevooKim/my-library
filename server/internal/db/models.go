@@ -60,6 +60,19 @@ type LlmCall struct {
 	OutputTokens  *int64
 }
 
+type Report struct {
+	ID            string
+	Unit          string
+	PeriodLabel   string
+	StatsJson     string
+	NarrativeJson string
+	Model         string
+	PromptVersion int64
+	InputHash     string
+	CreatedAt     string
+	UpdatedAt     string
+}
+
 type Round struct {
 	ID         string
 	WorkID     string

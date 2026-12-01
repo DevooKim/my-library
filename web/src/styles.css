@@ -482,7 +482,7 @@ svg.platform-mark { width: 16px; height: 16px; background: none; }
 .stats-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 22px 0 0; }
 .stats-summary > div { min-width: 0; padding: 14px 16px; background: var(--s1); border: 1px solid var(--line); border-radius: var(--r-panel); }
 .stats-summary dt { color: var(--dim); font-size: 14px; }
-.stats-summary dd { margin: 4px 0 0; font-size: clamp(22px, 3vw, 32px); font-weight: 900; letter-spacing: -.02em; line-height: 1.15; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.stats-summary dd { margin: 4px 0 0; font-size: clamp(22px, 3vw, 32px); font-weight: 900; letter-spacing: -.02em; line-height: 1.15; font-variant-numeric: tabular-nums; word-break: keep-all; overflow-wrap: anywhere; }
 .stats-summary dd small { margin-left: 2px; font-size: 15px; font-weight: 700; color: var(--soft); letter-spacing: 0; }
 .stats-summary .stats-sub { margin-top: 6px; font-size: 13px; font-weight: 400; letter-spacing: 0; line-height: 1.4; color: var(--faint); }
 .stats-section { margin-top: 30px; }
@@ -623,4 +623,54 @@ a.curator-card:hover { background: var(--s3); }
   .curator-card { grid-template-columns: 56px minmax(0, 1fr); gap: 12px; }
   .curator-art, .curator-art.video { width: 56px; }
   .main-nav { gap: 10px; }
+}
+
+/* AI report (stats page). Poster wall of the period's best rated works behind a shade, as in the vRep mockup. */
+.report { margin-top: 20px; display: grid; gap: 12px; min-width: 0; }
+.report-empty { padding: 16px 18px; background: var(--s1); border: 1px solid var(--line); border-radius: var(--r-panel); color: var(--soft); }
+.report-empty .eyebrow { display: inline-flex; align-items: center; gap: 6px; margin: 0 0 4px; }
+.report-empty p { margin: 0; overflow-wrap: anywhere; }
+.report-empty .button, .report-status .button { margin-top: 10px; }
+.report-loading { color: var(--dim); font-size: 14px; }
+.report-make { gap: 6px; padding-inline: 14px; color: var(--amber); font-weight: 750; white-space: nowrap; }
+.report-make:disabled { color: var(--faint); border-color: var(--line); cursor: not-allowed; }
+.report-status { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin: 0; color: var(--soft); font-size: 15px; }
+.report-status p { margin: 0; overflow-wrap: anywhere; }
+.report-status a { color: var(--amber); text-decoration: underline; text-underline-offset: 3px; }
+.report-status.error p { color: var(--err); }
+.report-status.error .button { margin-top: 0; }
+.report-card { position: relative; overflow: hidden; min-width: 0; border: 1px solid var(--line); border-radius: var(--r-panel); background: var(--bg); }
+.report-bg { position: absolute; inset: -40px -20px; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; transform: rotate(-8deg); opacity: .5; }
+.report-tile { position: relative; aspect-ratio: 2 / 3; overflow: hidden; border-radius: var(--r-art); background: var(--art-color, var(--s3)); }
+.report-tile .art-layer { position: absolute; inset: 0; }
+.report-shade { position: absolute; inset: 0; background: linear-gradient(90deg, color-mix(in srgb, var(--bg) 96%, transparent) 35%, color-mix(in srgb, var(--bg) 55%, transparent)); }
+.report-in { position: relative; padding: clamp(18px, 3vw, 28px); min-width: 0; }
+.report-kicker { margin: 0; font-size: 13px; font-weight: 800; color: var(--amber); }
+.report-headline { margin: 6px 0 4px; max-width: 16em; font-size: clamp(24px, 3.2vw, 34px); font-weight: 900; line-height: 1.12; letter-spacing: -.02em; overflow-wrap: anywhere; }
+.report-persona { margin: 0; font-size: 14px; color: var(--soft); overflow-wrap: anywhere; }
+.report-persona b { color: var(--ink); }
+.report-src { display: inline-block; margin-left: 8px; padding: 0 6px; border-radius: var(--r-art); font-size: 13px; font-style: normal; font-weight: 700; letter-spacing: 0; line-height: 1.5; vertical-align: middle; }
+.report-src.sql { background: color-mix(in srgb, var(--ok) 20%, transparent); color: var(--ok); }
+.report-src.llm { background: color-mix(in srgb, var(--amber) 20%, transparent); color: var(--amber); }
+.report-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; max-width: 660px; margin: 18px 0 12px; }
+.report-stats > div { display: flex; flex-direction: column-reverse; min-width: 0; }
+.report-stats dt { font-size: 13px; color: var(--dim); }
+.report-stats dd { margin: 0; font-size: clamp(22px, 2.6vw, 26px); font-weight: 900; line-height: 1.15; font-variant-numeric: tabular-nums; word-break: keep-all; overflow-wrap: anywhere; }
+.report-best { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0 0 10px; font-size: 14px; color: var(--dim); }
+.report-best b { color: var(--soft); font-weight: 700; overflow-wrap: anywhere; }
+.report-summary { margin: 0; max-width: 34em; font-size: 15px; color: var(--soft); overflow-wrap: anywhere; }
+.report-highlights { margin: 10px 0 0; padding-left: 1.2em; max-width: 34em; font-size: 14px; color: var(--soft); }
+.report-highlights li + li { margin-top: 2px; }
+.report-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0 0; padding: 0; list-style: none; }
+.report-chips li { padding: 2px 10px; border-radius: var(--r-control); background: color-mix(in srgb, var(--ink) 10%, transparent); font-size: 13px; color: var(--ink); overflow-wrap: anywhere; }
+.report-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-top: 18px; }
+.report-foot p { margin: 0; font-size: 13px; color: var(--dim); }
+.report-saved { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 14px; color: var(--dim); }
+.report-saved ul { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.report-saved button { min-height: 36px; padding: 4px 10px; border: 1px solid var(--line); border-radius: var(--r-control); background: var(--s1); color: var(--soft); font: inherit; font-size: 14px; }
+.report-saved button:hover { border-color: var(--amber); }
+.report-saved button[aria-current='true'] { color: var(--amber); border-color: var(--line2); background: var(--s2); }
+@media (max-width: 600px) {
+  .report-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .report-bg { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }

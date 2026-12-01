@@ -153,15 +153,26 @@ func (s *StatsReader) Period(ctx context.Context, p Period) (Stats, error) {
 	if !p.valid() {
 		return Stats{}, fmt.Errorf("%w: %+v", ErrInvalidPeriod, p)
 	}
+	var out Stats
+	err := s.snapshot(ctx, func(q *db.Queries) error {
+		var err error
+		out, err = readStats(ctx, q, p)
+		return err
+	})
+	return out, err
+}
+
+// snapshot runs read inside one read transaction, so every query sees the same data.
+func (s *StatsReader) snapshot(ctx context.Context, read func(*db.Queries) error) error {
 	conn, err := s.DB.Conn(ctx)
 	if err != nil {
-		return Stats{}, fmt.Errorf("stats connection: %w", err)
+		return fmt.Errorf("stats connection: %w", err)
 	}
 	defer conn.Close()
 	// A deferred BEGIN reads one snapshot without taking the writer lock (_txlock=immediate
 	// applies to BeginTx only).
 	if _, err := conn.ExecContext(ctx, "BEGIN DEFERRED"); err != nil {
-		return Stats{}, fmt.Errorf("begin stats: %w", err)
+		return fmt.Errorf("begin stats: %w", err)
 	}
 	defer func() {
 		if _, err := conn.ExecContext(context.WithoutCancel(ctx), "ROLLBACK"); err != nil {
@@ -169,7 +180,7 @@ func (s *StatsReader) Period(ctx context.Context, p Period) (Stats, error) {
 			_ = conn.Raw(func(any) error { return driver.ErrBadConn })
 		}
 	}()
-	return readStats(ctx, db.New(conn), p)
+	return read(db.New(conn))
 }
 
 func readStats(ctx context.Context, q *db.Queries, p Period) (Stats, error) {

@@ -897,6 +897,99 @@
         ],
         "type": "object"
       },
+      "GenerateReportInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/GenerateReportInputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "month": {
+            "description": "Only with unit month.",
+            "format": "int64",
+            "maximum": 12,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "period": {
+            "description": "YYYY-MM or YYYY. Or send unit, year and month.",
+            "pattern": "^[0-9]{4}(-(0[1-9]|1[0-2]))?$",
+            "type": "string"
+          },
+          "unit": {
+            "enum": [
+              "month",
+              "year"
+            ],
+            "type": "string"
+          },
+          "year": {
+            "format": "int64",
+            "maximum": 9998,
+            "minimum": 1000,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "GenerateResult": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/GenerateResult.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "errorKind": {
+            "enum": [
+              "invalid_output",
+              "truncated",
+              "refused",
+              "canceled",
+              "timeout",
+              "rate_limited",
+              "quota",
+              "auth",
+              "bad_request",
+              "provider",
+              "network"
+            ],
+            "type": "string"
+          },
+          "period": {
+            "type": "string"
+          },
+          "report": {
+            "$ref": "#/components/schemas/Report",
+            "description": "The stored report after ok."
+          },
+          "state": {
+            "description": "empty: no round was finished in the period, so nothing was sent and nothing stored. disabled/not_configured: nothing was sent. failed: see errorKind; a stored report stays as it was.",
+            "enum": [
+              "ok",
+              "empty",
+              "failed",
+              "disabled",
+              "not_configured"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "period"
+        ],
+        "type": "object"
+      },
       "HealthOutputBody": {
         "additionalProperties": false,
         "properties": {
@@ -1374,6 +1467,416 @@
         "required": [
           "work",
           "created"
+        ],
+        "type": "object"
+      },
+      "Report": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/Report.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "narrative": {
+            "$ref": "#/components/schemas/ReportNarrative",
+            "description": "Sentences written by the model from the snapshot."
+          },
+          "period": {
+            "description": "2026-11 or 2026.",
+            "type": "string"
+          },
+          "promptVersion": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "stats": {
+            "$ref": "#/components/schemas/ReportStats",
+            "description": "SQL snapshot taken when the report was made; render every number from here."
+          },
+          "unit": {
+            "enum": [
+              "month",
+              "year"
+            ],
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "period",
+          "unit",
+          "stats",
+          "narrative",
+          "model",
+          "promptVersion",
+          "createdAt",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
+      "ReportList": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/ReportList.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "availability": {
+            "description": "Whether a report can be made now.",
+            "enum": [
+              "ready",
+              "disabled",
+              "not_configured"
+            ],
+            "type": "string"
+          },
+          "reports": {
+            "items": {
+              "$ref": "#/components/schemas/ReportSummary"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "availability",
+          "reports"
+        ],
+        "type": "object"
+      },
+      "ReportNarrative": {
+        "additionalProperties": false,
+        "properties": {
+          "headline": {
+            "type": "string"
+          },
+          "highlights": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "keywords": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "persona": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "headline",
+          "persona",
+          "summary",
+          "highlights",
+          "keywords"
+        ],
+        "type": "object"
+      },
+      "ReportStats": {
+        "additionalProperties": false,
+        "properties": {
+          "avgStars": {
+            "description": "Average round rating in stars, one decimal (SQL). Absent when no round is rated.",
+            "format": "double",
+            "type": "number"
+          },
+          "byType": {
+            "description": "Always movie, tv, youtube, book in that order.",
+            "items": {
+              "$ref": "#/components/schemas/TypeStats"
+            },
+            "type": "array"
+          },
+          "from": {
+            "description": "First date in the period.",
+            "format": "date",
+            "type": "string"
+          },
+          "highRated": {
+            "description": "Rounds rated 4.5 stars or higher.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "lowWorks": {
+            "description": "Lowest rated first; rated works only.",
+            "items": {
+              "$ref": "#/components/schemas/ReportWork"
+            },
+            "type": "array"
+          },
+          "pages": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "pagesUnknown": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "period": {
+            "description": "2026-12 or 2026.",
+            "type": "string"
+          },
+          "platformUnknown": {
+            "description": "Movie and TV rounds in the period without a platform. YouTube and book rounds without one are not counted.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "platforms": {
+            "description": "Most rounds first.",
+            "items": {
+              "$ref": "#/components/schemas/PlatformBucket"
+            },
+            "type": "array"
+          },
+          "rated": {
+            "description": "Rounds with a rating.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "ratings": {
+            "description": "Ratings 1..10, zeros included.",
+            "items": {
+              "$ref": "#/components/schemas/RatingBucket"
+            },
+            "type": "array"
+          },
+          "reviews": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewExcerpt"
+            },
+            "type": "array"
+          },
+          "rounds": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "timeSec": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "timeUnknown": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "to": {
+            "description": "First date after the period (excluded).",
+            "format": "date",
+            "type": "string"
+          },
+          "topTags": {
+            "items": {
+              "$ref": "#/components/schemas/TagCount"
+            },
+            "type": "array"
+          },
+          "topWorks": {
+            "description": "Best rated first, unrated last.",
+            "items": {
+              "$ref": "#/components/schemas/ReportWork"
+            },
+            "type": "array"
+          },
+          "trend": {
+            "description": "Every day (month) or month (year) of the period, zeros included.",
+            "items": {
+              "$ref": "#/components/schemas/TrendBucket"
+            },
+            "type": "array"
+          },
+          "undatedAllTime": {
+            "description": "Rounds without a finish date in the whole library; they belong to no period.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "unit": {
+            "enum": [
+              "month",
+              "year"
+            ],
+            "type": "string"
+          },
+          "unrated": {
+            "description": "Rounds in the period without a rating (not in ratings).",
+            "format": "int64",
+            "type": "integer"
+          },
+          "works": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "rated",
+          "highRated",
+          "topTags",
+          "topWorks",
+          "lowWorks",
+          "reviews",
+          "period",
+          "unit",
+          "from",
+          "to",
+          "rounds",
+          "works",
+          "timeSec",
+          "timeUnknown",
+          "pages",
+          "pagesUnknown",
+          "byType",
+          "trend",
+          "ratings",
+          "unrated",
+          "platforms",
+          "platformUnknown",
+          "undatedAllTime"
+        ],
+        "type": "object"
+      },
+      "ReportSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "headline": {
+            "type": "string"
+          },
+          "period": {
+            "type": "string"
+          },
+          "rounds": {
+            "description": "From the stored SQL snapshot.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "unit": {
+            "enum": [
+              "month",
+              "year"
+            ],
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "period",
+          "unit",
+          "headline",
+          "rounds",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
+      "ReportWork": {
+        "additionalProperties": false,
+        "properties": {
+          "backdropUrl": {
+            "type": "string"
+          },
+          "color": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "posterUrl": {
+            "description": "Stored artwork only (never a remote URL).",
+            "type": "string"
+          },
+          "rating": {
+            "description": "Best (topWorks) or lowest (lowWorks) round rating in the period; absent when unrated.",
+            "format": "int64",
+            "maximum": 10,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "thumbhash": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "movie",
+              "tv",
+              "youtube",
+              "book"
+            ],
+            "type": "string"
+          },
+          "year": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "title",
+          "color"
+        ],
+        "type": "object"
+      },
+      "ReviewExcerpt": {
+        "additionalProperties": false,
+        "properties": {
+          "rating": {
+            "format": "int64",
+            "maximum": 10,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "review": {
+            "description": "At most 200 characters.",
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "movie",
+              "tv",
+              "youtube",
+              "book"
+            ],
+            "type": "string"
+          },
+          "workId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workId",
+          "title",
+          "type",
+          "review"
         ],
         "type": "object"
       },
@@ -1855,6 +2358,23 @@
           "platforms",
           "platformUnknown",
           "undatedAllTime"
+        ],
+        "type": "object"
+      },
+      "TagCount": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "works": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "works"
         ],
         "type": "object"
       },
@@ -2403,6 +2923,176 @@
           }
         },
         "summary": "Post API ai quick parse"
+      }
+    },
+    "/api/ai/reports": {
+      "get": {
+        "description": "Stored monthly and yearly AI reports, newest period first, and whether a report can be made now.",
+        "operationId": "list-reports",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Get API ai reports"
+      }
+    },
+    "/api/ai/reports/generate": {
+      "post": {
+        "description": "Make or remake (다시 만들기) the report of one month or year. SQL computes every number from the rounds finished in the period; the batch model only writes headline, persona, summary, highlights and keywords from that snapshot. Stats and sentences are stored together. No finished round: state empty and nothing is sent. Disabled or not configured: nothing is sent. One generation at a time (409). Records are never changed.",
+        "operationId": "generate-report",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenerateReportInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenerateResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "415": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unsupported Media Type"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Post API ai reports generate"
+      }
+    },
+    "/api/ai/reports/{period}": {
+      "get": {
+        "description": "One stored report: the SQL statistics snapshot it was written from, the model's sentences and metadata. 404 when none is stored.",
+        "operationId": "get-report",
+        "parameters": [
+          {
+            "description": "Calendar month (YYYY-MM) or year (YYYY).",
+            "in": "path",
+            "name": "period",
+            "required": true,
+            "schema": {
+              "description": "Calendar month (YYYY-MM) or year (YYYY).",
+              "pattern": "^[0-9]{4}(-(0[1-9]|1[0-2]))?$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Report"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Get API ai reports by period"
       }
     },
     "/api/ai/status": {

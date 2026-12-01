@@ -4,7 +4,7 @@ import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { makeRouter } from './app'
-import type { Stats } from './api'
+import type { GenerateReportResult, Report, ReportList, Stats } from './api'
 import { currentMonth, validStatsPeriod } from './stats'
 
 function emptyStats(period: string): Stats {
@@ -43,13 +43,51 @@ function december(): Stats {
   return stats
 }
 
+// A stored report whose SQL snapshot deliberately differs from december(): the
+// card must show the snapshot, not the live stats.
+function storedReport(period: string, headline: string): Report {
+  return {
+    period, unit: period.length === 4 ? 'year' : 'month', model: 'batch-model', promptVersion: 1,
+    createdAt: '2027-01-01T00:00:00.000Z', updatedAt: '2027-01-01T00:00:00.000Z',
+    stats: {
+      ...emptyStats(period), rounds: 14, works: 12, timeSec: 31 * 3600, rated: 10, avgStars: 3.9, highRated: 5,
+      topTags: [{ name: 'SF', works: 4 }],
+      topWorks: [{ id: 'w-dune', type: 'movie', title: '듄', rating: 10, color: '#334455', posterUrl: '/api/images/dune.jpg' }],
+      lowWorks: [{ id: 'w-low', type: 'book', title: '아쉬운 책', rating: 4, color: '#223344' }],
+      reviews: [],
+    },
+    narrative: { headline, persona: '사운드에 진심인 관객', summary: '묵직한 SF에 빠졌어.', highlights: ['듄을 가장 높게 줬어.'], keywords: ['SF', '영상미'] },
+  }
+}
+
 const requests: string[] = []
 const failures = { value: 0 }
 let data: Record<string, Stats>
+let reportList: ReportList
+let reports: Record<string, Report>
+let generated: (GenerateReportResult | number | Promise<GenerateReportResult>)[]
+const generateBodies: unknown[] = []
 
-async function fetchStats(input: Parameters<typeof fetch>[0]) {
-  const url = new URL(input instanceof Request ? input.url : String(input))
+async function fetchStats(input: Parameters<typeof fetch>[0], init?: RequestInit) {
+  const request = input instanceof Request ? input : new Request(String(input), init)
+  const url = new URL(request.url)
   if (url.pathname === '/api/auth/session') return Response.json({ authenticated: true })
+  if (url.pathname === '/api/ai/reports') return Response.json(reportList)
+  if (url.pathname === '/api/ai/reports/generate') {
+    generateBodies.push(await request.json())
+    const next = generated.length > 1 ? generated.shift() : generated[0]
+    if (typeof next === 'number') return Response.json({ status: next, detail: 'x' }, { status: next })
+    const res = await next
+    if (res?.state === 'ok' && res.report) {
+      reports[res.period] = res.report
+      reportList = { ...reportList, reports: [{ period: res.period, unit: res.report.unit, headline: res.report.narrative.headline, rounds: res.report.stats.rounds, updatedAt: res.report.updatedAt }] }
+    }
+    return Response.json(res)
+  }
+  if (url.pathname.startsWith('/api/ai/reports/')) {
+    const stored = reports[url.pathname.slice('/api/ai/reports/'.length)]
+    return stored ? Response.json(stored) : Response.json({ status: 404 }, { status: 404 })
+  }
   if (url.pathname === '/api/stats') {
     const period = url.searchParams.get('period') ?? ''
     requests.push(period)
@@ -66,6 +104,10 @@ beforeEach(() => {
   requests.length = 0
   failures.value = 0
   data = { '2026-12': december() }
+  reportList = { availability: 'ready', reports: [] }
+  reports = {}
+  generated = []
+  generateBodies.length = 0
   vi.stubGlobal('fetch', vi.fn(fetchStats))
   vi.stubGlobal('scrollTo', vi.fn())
 })
@@ -153,5 +195,97 @@ describe('통계', () => {
     open('/stats?period=2026-13')
     await screen.findByRole('heading', { name: '통계', level: 1 })
     await vi.waitFor(() => expect(requests).toEqual([currentMonth()]))
+  })
+})
+
+describe('AI 리포트', () => {
+  it('저장된 리포트는 저장된 SQL 숫자와 AI 문장을 보여 준다', async () => {
+    reports['2026-12'] = storedReport('2026-12', '묵직한 SF에 푹 빠진 한 달')
+    reports['2026-11'] = storedReport('2026-11', '조용한 11월')
+    reportList.reports = [
+      { period: '2026-12', unit: 'month', headline: '묵직한 SF에 푹 빠진 한 달', rounds: 14, updatedAt: '2027-01-01T00:00:00.000Z' },
+      { period: '2026-11', unit: 'month', headline: '조용한 11월', rounds: 14, updatedAt: '2026-12-01T00:00:00.000Z' },
+    ]
+    const { user, router } = open('/stats?period=2026-12')
+    const card = await screen.findByRole('article', { name: /묵직한 SF에 푹 빠진 한 달/ })
+    expect(within(card).getByText('2026년 12월 리포트')).toBeTruthy()
+    expect(within(card).getByText('사운드에 진심인 관객')).toBeTruthy()
+    const numbers = within(card).getByLabelText('기록에서 계산한 숫자')
+    // Snapshot numbers (14 rounds, 31 h), not the live stats (5 rounds, 3 h 31 min).
+    expect(numbers.textContent).toBe('회차14시간31시간평균 별점3.9★4.5 이상SQL5')
+    expect(within(card).getByText('LLM')).toBeTruthy()
+    expect(within(card).getByText('묵직한 SF에 빠졌어.')).toBeTruthy()
+    expect(within(within(card).getByRole('list', { name: '키워드' })).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['#SF', '#영상미'])
+    expect(within(card).getByText('듄')).toBeTruthy()
+    expect(within(card).getByText('아쉬운 책')).toBeTruthy()
+    expect(await screen.findByText('3시간 31분')).toBeTruthy()
+
+    const saved = screen.getByRole('navigation', { name: '저장된 리포트' })
+    expect(within(saved).getByRole('button', { name: '2026년 12월' }).getAttribute('aria-current')).toBe('true')
+    await user.click(within(saved).getByRole('button', { name: '2026년 11월' }))
+    expect(await screen.findByRole('article', { name: /조용한 11월/ })).toBeTruthy()
+    expect(router.state.location.search).toEqual({ period: '2026-11' })
+  })
+
+  it('리포트 만들기는 진행 중을 알리고 결과를 띄운다', async () => {
+    let finish: (value: GenerateReportResult) => void = () => {}
+    generated = [new Promise<GenerateReportResult>((resolve) => { finish = resolve })]
+    const { user } = open('/stats?period=2026-12')
+    expect(await screen.findByText('2026년 12월 리포트가 아직 없어요.')).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: '리포트 만들기' }))
+    const section = screen.getByRole('region', { name: 'AI 리포트' })
+    await vi.waitFor(() => expect(section.getAttribute('aria-busy')).toBe('true'))
+    expect(screen.getByText('리포트를 만드는 중이에요. 1분쯤 걸릴 수 있어요.')).toBeTruthy()
+    expect((screen.getByRole('button', { name: '만드는 중…' }) as HTMLButtonElement).disabled).toBe(true)
+    finish({ state: 'ok', period: '2026-12', report: storedReport('2026-12', '새로 만든 리포트') })
+    expect(await screen.findByRole('article', { name: /새로 만든 리포트/ })).toBeTruthy()
+    expect(section.getAttribute('aria-busy')).toBeNull()
+    expect(generateBodies).toEqual([{ period: '2026-12' }])
+  })
+
+  it('다시 만들기는 저장된 리포트를 새 결과로 바꾼다', async () => {
+    reports['2026-12'] = storedReport('2026-12', '처음 리포트')
+    generated = [{ state: 'ok', period: '2026-12', report: storedReport('2026-12', '다시 쓴 리포트') }]
+    const { user } = open('/stats?period=2026-12')
+    await screen.findByRole('article', { name: /처음 리포트/ })
+    await user.click(screen.getByRole('button', { name: '다시 만들기' }))
+    expect(await screen.findByRole('article', { name: /다시 쓴 리포트/ })).toBeTruthy()
+    expect(generateBodies).toEqual([{ period: '2026-12' }])
+  })
+
+  it('AI가 꺼져 있으면 설정으로 안내하고 버튼을 막는다', async () => {
+    reportList = { availability: 'disabled', reports: [] }
+    reports['2026-11'] = storedReport('2026-11', '예전 리포트')
+    const { router } = open('/stats?period=2026-12')
+    expect(await screen.findByText('AI가 꺼져 있어서 리포트를 만들 수 없어요.')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: '리포트 만들기' })).toBeNull()
+    expect(screen.getByRole('link', { name: '설정 보기' }).getAttribute('href')).toBe('/settings')
+    await router.navigate({ to: '/stats', search: { period: '2026-11' } })
+    const card = await screen.findByRole('article', { name: /예전 리포트/ })
+    expect((within(card).getByRole('button', { name: '다시 만들기' }) as HTMLButtonElement).disabled).toBe(true)
+    expect(generateBodies).toEqual([])
+  })
+
+  it('끝낸 기록이 없으면 만들 수 없다고 알린다', async () => {
+    generated = [{ state: 'empty', period: '2026-12' }]
+    const { user } = open('/stats?period=2027-01')
+    expect(await screen.findByText('이 달에 끝낸 기록이 없어서 리포트를 만들 수 없어요.')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: '리포트 만들기' })).toBeNull()
+    // The server's answer also counts: data may have changed since the stats loaded.
+    await user.click(screen.getByRole('button', { name: '이전 달' }))
+    await user.click(await screen.findByRole('button', { name: '리포트 만들기' }))
+    expect(await screen.findByText('이 달에 끝낸 기록이 없어서 리포트를 만들 수 없어요.')).toBeTruthy()
+  })
+
+  it('실패하면 이유와 다시 시도를 보여 준다', async () => {
+    generated = [{ state: 'failed', errorKind: 'quota', period: '2026-12' }, 409, { state: 'ok', period: '2026-12', report: storedReport('2026-12', '세 번째에 성공') }]
+    const { user } = open('/stats?period=2026-12')
+    await user.click(await screen.findByRole('button', { name: '리포트 만들기' }))
+    expect((await screen.findByRole('alert')).textContent).toBe('리포트를 만들지 못했어요. 사용 한도를 넘었어요.')
+    await user.click(screen.getByRole('button', { name: '다시 시도' }))
+    expect((await screen.findByRole('alert')).textContent).toContain('이미 다른 리포트를 만드는 중이에요.')
+    await user.click(screen.getByRole('button', { name: '다시 시도' }))
+    expect(await screen.findByRole('article', { name: /세 번째에 성공/ })).toBeTruthy()
+    expect(screen.queryByRole('alert')).toBeNull()
   })
 })

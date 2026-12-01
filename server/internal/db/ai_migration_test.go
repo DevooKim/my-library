@@ -107,7 +107,7 @@ func TestAIYouTubeMigrationFromV6(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer again.Close()
-	if v, err := SchemaVersion(ctx, again); err != nil || v != 7 {
+	if v, err := SchemaVersion(ctx, again); err != nil || v < 7 {
 		t.Fatalf("after reopen: %d %v", v, err)
 	}
 }

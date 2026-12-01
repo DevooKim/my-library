@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"syscall"
 	"time"
+	_ "time/tzdata" // TZ (e.g. Asia/Seoul) resolves even without zoneinfo on the host
 
 	"my-library/server/internal/api"
 	"my-library/server/internal/auth"
@@ -142,12 +143,20 @@ func run() error {
 	// AI is optional: disabled or unconfigured only changes the settings screen
 	// and the summary block. Nothing here calls the provider at startup, and no
 	// summary is ever queued except by the detail page's button.
+	// The report scheduler below is the one exception: with AI enabled and
+	// configured, its first tick at boot may make a missing previous month or
+	// year report.
 	ai := llm.New(llm.ConfigFromEnv(os.Getenv), llm.DBRecorder{DB: conn})
 	if st := ai.Status(); st.Enabled && !st.Configured {
 		log.Printf("AI enabled but not configured; missing %v", st.Missing)
 	}
 	summaries := &library.AISummaries{DB: conn, LLM: ai, Transcripts: youtube.YtDlp{}, Notify: hub.AIEvent}
 	summaries.Register(queue)
+	// Monthly and yearly reports: after the 1st the month that ended, after
+	// January 1 the year that ended, in the TZ time zone. Disabled or
+	// unconfigured AI makes every tick a no-op; nothing blocks startup.
+	reports := &library.Reporter{DB: conn, LLM: ai, Loc: time.Local}
+	reportsDone := make(chan struct{})
 	workerCtx, stopWorker := context.WithCancel(ctx)
 	workerDone := make(chan struct{})
 	go func() {
@@ -156,15 +165,21 @@ func run() error {
 			log.Printf("job worker stopped: %v", err)
 		}
 	}()
+	go func() {
+		defer close(reportsDone)
+		reports.Run(workerCtx)
+	}()
 	defer func() {
 		stopWorker()
 		<-workerDone
+		<-reportsDone
 	}()
 
 	server := &http.Server{
 		Addr: ":" + port,
 		Handler: api.New(dist, conn, api.Options{
 			Auth: guard, DataDir: dataDir, Providers: providers, Hub: hub, Wake: queue.Wake, LLM: ai, AISummaries: summaries,
+			Reports: reports,
 		}),
 		ReadHeaderTimeout: 5 * time.Second,
 		IdleTimeout:       60 * time.Second,
