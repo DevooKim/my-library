@@ -41,8 +41,8 @@ type LogoStore interface {
 
 // MetadataJobs fills TMDB metadata in the background: an empty cast, KR
 // streaming providers and their logos. Handlers only change works.extra.cast
-// (when empty), works.extra.watch and watch_providers. They never touch
-// entries, rounds, tags, artwork or the user's platform values.
+// (when empty), works.extra.watch and watch_providers. For new registrations,
+// Watch can also fill a platform on an untouched record.
 type MetadataJobs struct {
 	DB        *sql.DB
 	Providers Providers
@@ -241,6 +241,15 @@ func (m *MetadataJobs) Watch(ctx context.Context, id string) error {
 	}
 	defer tx.Rollback() //nolint:errcheck // no-op after commit
 	q := db.New(tx)
+	if stored.Scope == catalog.WatchScopeTitle {
+		if platform := soleWatchPlatform(w.Providers); platform != "" {
+			if err := q.SelectRegistrationPlatform(wctx, db.SelectRegistrationPlatformParams{
+				Platform: &platform, WorkID: id, JobKind: jobs.KindTMDBWatch, JobPriority: jobs.PriorityNew,
+			}); err != nil {
+				return jobs.Retry(fmt.Errorf("select registration platform: %w", err))
+			}
+		}
+	}
 	n, err := q.SetWorkWatch(wctx, db.SetWorkWatchParams{Watch: string(data), ID: id})
 	if err != nil {
 		return jobs.Retry(fmt.Errorf("store watch providers: %w", err))
@@ -255,6 +264,18 @@ func (m *MetadataJobs) Watch(ctx context.Context, id string) error {
 		return jobs.Retry(fmt.Errorf("commit watch update: %w", err))
 	}
 	return nil
+}
+
+func soleWatchPlatform(providers []catalog.WatchProvider) string {
+	var platform string
+	for _, p := range providers {
+		def, _, ok := matchPlatform(p.Name, true)
+		if !ok || (platform != "" && platform != def.name) {
+			return ""
+		}
+		platform = def.name
+	}
+	return platform
 }
 
 // saveProviders records providers and queues one logo download per provider.

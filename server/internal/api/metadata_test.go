@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -131,6 +132,12 @@ func (f *jobTMDB) WatchProviders(_ context.Context, kind, remote string) (catalo
 			{ID: 999, Name: "Some Service", Priority: 3},
 		}
 	}
+	switch f.behave[remote] {
+	case "netflix":
+		w.Providers = w.Providers[:2] // ad and ad-free tiers count as one platform
+	case "unknown":
+		w.Providers = w.Providers[3:]
+	}
 	return w, nil
 }
 
@@ -179,7 +186,7 @@ func jobStates(t *testing.T, conn *sql.DB) map[string]jobState {
 }
 
 // drain runs every job, moving retries forward in time, until none is left.
-func drain(t *testing.T, conn *sql.DB, q *jobs.Queue, m *library.MetadataJobs, clock *time.Time, events *[]jobs.Event) {
+func drain(t *testing.T, conn *sql.DB, q *jobs.Queue, clock *time.Time, events *[]jobs.Event) {
 	t.Helper()
 	for range 20 {
 		if _, err := q.RunReady(t.Context(), func(ev jobs.Event) { *events = append(*events, ev) }); err != nil {
@@ -198,6 +205,78 @@ func drain(t *testing.T, conn *sql.DB, q *jobs.Queue, m *library.MetadataJobs, c
 		}
 	}
 	t.Fatal("jobs did not settle")
+}
+
+func TestNewRegistrationChoosesOnlyOneWatchPlatform(t *testing.T) {
+	h := newHarness(t)
+	tmdb := &jobTMDB{behave: map[string]string{
+		"20": "netflix", "22": "netflix", "23": "netflix", "24": "netflix", "25": "empty", "26-s2": "netflix", "27": "unknown",
+	}}
+	providers := library.Providers{Screen: tmdb, Watch: tmdb}
+	clock := time.Now()
+	q := jobs.New(h.conn, &fakeStore{})
+	m := library.NewMetadataJobs(h.conn, providers, &logoStore{}, time.Millisecond)
+	m.Now = func() time.Time { return clock }
+	m.Register(q)
+
+	for _, tc := range []struct {
+		remote, want, patch string
+		backfill            bool
+	}{
+		{remote: "20", want: "넷플릭스"},
+		{remote: "21"}, // several platforms
+		{remote: "22", patch: `{"platform":"극장"}`, want: "극장"},
+		{remote: "23", patch: `{"platform":null}`},
+		{remote: "24", backfill: true},
+		{remote: "25"},    // no platforms
+		{remote: "26-s2"}, // availability is for the series, not the season
+		{remote: "27"},    // this service is not in the picker
+	} {
+		t.Run(tc.remote, func(t *testing.T) {
+			reg := h.register(fmt.Sprintf(`{"type":"tv","source":"tmdb","sourceId":%q,"rating":8}`, tc.remote), 201)
+			id := reg.Work.ID
+			if tc.patch != "" {
+				if _, err := h.conn.Exec(`UPDATE entries SET created_at = '2000-01-01T00:00:00.000Z' WHERE work_id = ?`, id); err != nil {
+					t.Fatal(err)
+				}
+				h.do("PATCH", "/api/works/"+id+"/entry", tc.patch, 200)
+			}
+			if tc.backfill {
+				if _, err := h.conn.Exec(`DELETE FROM jobs WHERE kind = ? AND subject_id = ?`, jobs.KindTMDBWatch, id); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := library.EnqueueBackfill(t.Context(), h.conn, providers); err != nil {
+					t.Fatal(err)
+				}
+			}
+			clock = time.Now().Add(time.Hour)
+			var events []jobs.Event
+			drain(t, h.conn, q, &clock, &events)
+
+			var work library.Work
+			if err := json.Unmarshal(h.do("GET", "/api/works/"+id, "", 200), &work); err != nil {
+				t.Fatal(err)
+			}
+			want := (*string)(nil)
+			if tc.want != "" {
+				want = &tc.want
+			}
+			if !reflect.DeepEqual(work.Platform, want) || work.WatchProviders == nil {
+				t.Fatalf("want platform %q with watch metadata; got %+v", tc.want, work)
+			}
+			if tc.remote == "20" {
+				items := work.WatchProviders.Items
+				if len(items) != 1 || !reflect.DeepEqual(items[0].Platform, want) {
+					t.Fatalf("selected platform lost its availability marker: %+v", items)
+				}
+				var roundPlatform string
+				if err := h.conn.QueryRow(`SELECT platform FROM rounds WHERE work_id = ? AND number = 1`, id).Scan(&roundPlatform); err != nil || roundPlatform != tc.want {
+					t.Fatalf("round platform %q: %v", roundPlatform, err)
+				}
+				h.do("POST", "/api/works/"+id+"/undo-registration", `{"undoToken":"`+reg.UndoToken+`"}`, 204)
+			}
+		})
+	}
 }
 
 func TestMetadataBackfillLeavesRecordsAlone(t *testing.T) {
@@ -245,7 +324,7 @@ func TestMetadataBackfillLeavesRecordsAlone(t *testing.T) {
 	m.Now = func() time.Time { return clock }
 	m.Register(q)
 	var events []jobs.Event
-	drain(t, h.conn, q, m, &clock, &events)
+	drain(t, h.conn, q, &clock, &events)
 
 	// Not a single user-owned value or non-extra work column changed (the deleted work is gone).
 	var deletedLeft int
@@ -380,7 +459,7 @@ func TestMetadataBackfillLeavesRecordsAlone(t *testing.T) {
 	if res, err := library.EnqueueBackfill(t.Context(), h.conn, providers); err != nil || res.Cast+res.Watch+res.Reopened != 0 || res.Catalog {
 		t.Fatalf("restart backfill = %+v, %v", res, err)
 	}
-	drain(t, h.conn, q, m, &clock, &events)
+	drain(t, h.conn, q, &clock, &events)
 	if len(tmdb.calls) != calls {
 		t.Fatalf("restart called TMDB again: %v", tmdb.calls[calls:])
 	}

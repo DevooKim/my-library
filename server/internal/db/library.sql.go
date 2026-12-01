@@ -659,6 +659,31 @@ func (q *Queries) NextRoundNumber(ctx context.Context, workID string) (NextRound
 	return i, err
 }
 
+const selectRegistrationPlatform = `-- name: SelectRegistrationPlatform :exec
+UPDATE entries SET platform = ?1
+WHERE work_id = ?2 AND platform IS NULL AND updated_at = created_at
+    AND EXISTS (SELECT 1 FROM jobs WHERE kind = ?3 AND subject_id = entries.work_id AND priority = ?4)
+    AND EXISTS (SELECT 1 FROM works WHERE id = entries.work_id AND json_type(extra, '$.watch') IS NULL)
+`
+
+type SelectRegistrationPlatformParams struct {
+	Platform    *string
+	WorkID      string
+	JobKind     string
+	JobPriority int64
+}
+
+// Keep updated_at unchanged: automatic metadata must not disable registration undo.
+func (q *Queries) SelectRegistrationPlatform(ctx context.Context, arg SelectRegistrationPlatformParams) error {
+	_, err := q.db.ExecContext(ctx, selectRegistrationPlatform,
+		arg.Platform,
+		arg.WorkID,
+		arg.JobKind,
+		arg.JobPriority,
+	)
+	return err
+}
+
 const setWatchProviderLogo = `-- name: SetWatchProviderLogo :execrows
 UPDATE watch_providers SET logo_path = ?, updated_at = ?
 WHERE id = ? AND logo_source = ? AND logo_path IS NULL

@@ -149,6 +149,13 @@ WHERE id = sqlc.arg(id) AND COALESCE(json_array_length(extra, '$.cast'), 0) = 0;
 -- Only extra.watch changes; 0 rows means the work was deleted meanwhile.
 UPDATE works SET extra = json_set(extra, '$.watch', json(sqlc.arg(watch))) WHERE id = sqlc.arg(id);
 
+-- name: SelectRegistrationPlatform :exec
+-- Keep updated_at unchanged: automatic metadata must not disable registration undo.
+UPDATE entries SET platform = sqlc.arg(platform)
+WHERE work_id = sqlc.arg(work_id) AND platform IS NULL AND updated_at = created_at
+    AND EXISTS (SELECT 1 FROM jobs WHERE kind = sqlc.arg(job_kind) AND subject_id = entries.work_id AND priority = sqlc.arg(job_priority))
+    AND EXISTS (SELECT 1 FROM works WHERE id = entries.work_id AND json_type(extra, '$.watch') IS NULL);
+
 -- name: GetWorkSource :one
 SELECT type, source, source_id, CAST(COALESCE(json_array_length(extra, '$.cast'), 0) AS INTEGER) AS cast_count
 FROM works WHERE id = ?;
