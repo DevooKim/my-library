@@ -1,26 +1,31 @@
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { Command } from 'cmdk'
-import { ChevronDown, PenLine, Search, X } from 'lucide-react'
+import { ChevronDown, PenLine, Search, Sparkles, X } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { KeyboardEvent, RefObject, SyntheticEvent } from 'react'
-import { ApiError, registerWork, requestKey, searchQuery, undoRegistration, workQuery, worksQuery } from './api'
+import { aiStatusQuery, ApiError, quickParse, registerWork, requestKey, searchQuery, undoRegistration, workQuery, worksQuery } from './api'
 import type { RegisterRequest, SearchFailure, SearchItem, Work } from './api'
 import { ArtLayer } from './artwork'
 import { Stars } from './detail'
-import { duration, statusLabel, workLabels } from './library'
+import { statusLabel, workLabels } from './library'
 import type { WorkType } from './library'
+import { AIPreview, dated, draftTitle, itemMeta, looksLikeSentence, Thumb, toDraft, typeOrder } from './quick-ai'
+import type { Draft } from './quick-ai'
 
 const openEvent = 'quick-add:open'
 const debounceMs = 150
 const toastMs = 8000
 const youtubePattern = /^(?:https?:\/\/)?(?:[\w-]+\.)?(?:youtube\.com|youtube-nocookie\.com|youtu\.be)\//i
-const groupOrder = ['movie', 'tv', 'book', 'youtube'] as const satisfies readonly WorkType[]
+const groupOrder = typeOrder
 // Mobile result tabs; 유튜브 only appears for a link (or when results somehow include videos).
 type Tab = 'all' | WorkType
 const tabLabels = { all: '전체', movie: '영화', tv: '드라마', book: '책', youtube: '유튜브' } satisfies Record<Tab, string>
 const mobileQuery = '(max-width: 560px)'
 const failureReasons = { not_configured: '키 없음', timeout: '시간 초과', unavailable: '응답 없음', not_found: '찾지 못함' } satisfies Record<SearchFailure['reason'], string>
+// A little longer than the server's own 15s budget, so its answer (even "failed") normally wins.
+// An object so tests can shorten it.
+export const aiTimeout = { ms: 18_000 }
 
 export function openQuickAdd() {
   window.dispatchEvent(new Event(openEvent))
@@ -29,6 +34,9 @@ export function openQuickAdd() {
 export const isMac = () => typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)
 
 type Rating = Work['rating']
+// An AI parse in flight, or the term whose parse failed (that term then shows plain search only).
+type AIRun = { phase: 'loading'; text: string } | { phase: 'failed'; text: string; message: string }
+type AIPreviewState = { text: string; today: string; drafts: Draft[] }
 type Pick =
   | { kind: 'item'; item: SearchItem }
   | { kind: 'manual'; title: string; type: WorkType; sourceId: string }
@@ -39,6 +47,7 @@ type Toast =
 
 const itemValue = (item: SearchItem) => `${item.type}:${item.source}:${item.sourceId}`
 const manualValue = '__manual'
+const aiValue = '__ai'
 const moreValue = '__more'
 const composing = (event: KeyboardEvent) => event.nativeEvent.isComposing || event.keyCode === 229
 
@@ -129,16 +138,6 @@ function today() {
   return `${now.getFullYear()}.${String(now.getMonth() + 1).padStart(2, '0')}.${String(now.getDate()).padStart(2, '0')}`
 }
 
-function itemMeta(item: SearchItem) {
-  if (item.type === 'youtube') return [...item.creators, item.durationSec ? duration(item.durationSec) : null].filter(Boolean).join(' · ')
-  return [item.releaseDate?.slice(0, 4), ...item.creators.slice(0, 2)].filter(Boolean).join(' · ')
-}
-
-// Search previews never load remote images; registered works show same-origin artwork instead.
-function Thumb({ type, large = false }: { type: WorkType; large?: boolean }) {
-  return <span className={`qa-thumb ${type === 'youtube' ? 'video' : 'poster'}${large ? ' large' : ''}`} aria-hidden="true"><i /><i /></span>
-}
-
 function ResultRow({ item }: { item: SearchItem }) {
   const meta = itemMeta(item)
   return <>
@@ -169,6 +168,11 @@ export function QuickAdd() {
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState(false)
   const [toast, setToast] = useState<Toast | null>(null)
+  const [aiRun, setAiRun] = useState<AIRun | null>(null)
+  const [preview, setPreview] = useState<AIPreviewState | null>(null)
+  const [aiSaveError, setAiSaveError] = useState(false)
+  const aiAbort = useRef<AbortController | null>(null)
+  const aiStage = useRef<HTMLDivElement>(null)
   // 더 보기 belongs to one search term; a new term starts collapsed.
   const [moreFor, setMoreFor] = useState<string | null>(null)
   const [tab, setTab] = useState<Tab>('all')
@@ -208,8 +212,29 @@ export function QuickAdd() {
   // Filtered items are not rendered at all, so cmdk can never move to or Enter-select them.
   const visible = items.filter((item) => inTab(item))
   const hiddenCount = current && !showMore ? allItems.filter((item) => item.more && inTab(item)).length : 0
+  // "AI로 해석" runs only when picked; typing never calls the model. Hidden when AI is off or its status fails.
+  const aiStatus = useQuery({ ...aiStatusQuery, enabled: open, staleTime: 60_000 })
+  const aiReady = aiStatus.data?.enabled === true && aiStatus.data.configured
+  const aiLoading = aiRun?.phase === 'loading'
+  const aiFailed = aiRun?.phase === 'failed' && aiRun.text === trimmed ? aiRun : null
+  const showAI = aiReady && !youtube && !preview && !aiFailed && looksLikeSentence(trimmed)
+  // The AI row starts highlighted when it appears (↵ or Tab runs it), as in the mockup.
+  const [aiShown, setAiShown] = useState(false)
+  if (aiShown !== showAI) {
+    setAiShown(showAI)
+    if (showAI) setHighlight(aiValue)
+  }
+
+  const cancelAI = useCallback(() => {
+    aiAbort.current?.abort()
+    aiAbort.current = null
+    setAiRun(null)
+  }, [])
 
   const reset = useCallback(() => {
+    cancelAI()
+    setPreview(null)
+    setAiSaveError(false)
     setTerm('')
     setMoreFor(null)
     setTab('all')
@@ -218,7 +243,7 @@ export function QuickAdd() {
     setReview('')
     setSaving(false)
     setSaveError(false)
-  }, [])
+  }, [cancelAI])
 
   const show = useCallback(() => {
     const element = dialog.current
@@ -265,6 +290,12 @@ export function QuickAdd() {
     if (pick) stage.current?.querySelector<HTMLElement>('[role="slider"]')?.focus()
   }, [pick])
 
+
+  const previewOpen = preview !== null
+  useEffect(() => {
+    if (previewOpen) aiStage.current?.querySelector<HTMLElement>('[role="slider"]')?.focus()
+  }, [previewOpen])
+
   const choose = (item: SearchItem) => {
     if (item.workId) {
       hide()
@@ -287,6 +318,126 @@ export function QuickAdd() {
     setPick(null)
     setSaveError(false)
     input.current?.focus()
+  }
+
+  const leavePreview = () => {
+    if (saving) return
+    setPreview(null)
+    setAiSaveError(false)
+    input.current?.focus()
+  }
+
+  const runAI = async () => {
+    if (!showAI || aiLoading) return
+    const text = trimmed
+    const controller = new AbortController()
+    aiAbort.current?.abort()
+    aiAbort.current = controller
+    let timedOut = false
+    const timer = window.setTimeout(() => {
+      timedOut = true
+      controller.abort()
+    }, aiTimeout.ms)
+    setAiRun({ phase: 'loading', text })
+    // A failure keeps the term and its search results; only this term stops offering the AI row.
+    const fail = (message: string) => {
+      if (aiAbort.current !== controller) return
+      aiAbort.current = null
+      setAiRun({ phase: 'failed', text, message })
+    }
+    try {
+      const result = await quickParse(text, controller.signal)
+      if (aiAbort.current !== controller) return
+      if (result.state === 'disabled' || result.state === 'not_configured') {
+        void client.invalidateQueries({ queryKey: aiStatusQuery.queryKey })
+        fail('AI를 쓸 수 없어요. 검색 결과에서 골라 주세요.')
+      } else if (result.state !== 'ok') {
+        fail(result.errorKind === 'timeout' ? 'AI 응답이 늦어요. 검색 결과에서 골라 주세요.' : 'AI로 해석하지 못했어요. 검색 결과에서 골라 주세요.')
+      } else if (!result.items.length) {
+        fail('문장에서 작품을 찾지 못했어요.')
+      } else {
+        aiAbort.current = null
+        setAiRun(null)
+        setAiSaveError(false)
+        setPreview({ text, today: result.today, drafts: result.items.map((item, index) => toDraft(item, index, result.today, requestKey)) })
+      }
+    } catch {
+      fail(timedOut ? 'AI 응답이 늦어요. 검색 결과에서 골라 주세요.' : 'AI로 해석하지 못했어요. 검색 결과에서 골라 주세요.')
+    } finally {
+      window.clearTimeout(timer)
+    }
+  }
+
+  const changeDraft = (key: string, next: (draft: Draft) => Draft) =>
+    setPreview((value) => value && { ...value, drafts: value.drafts.map((draft) => draft.key === key ? next(draft) : draft) })
+  const removeDraft = (key: string) => setPreview((value) => {
+    if (!value) return value
+    const drafts = value.drafts.filter((draft) => draft.key !== key)
+    return drafts.length ? { ...value, drafts } : null
+  })
+
+  // Saves every unsaved draft through the normal registration, one after another. Saved drafts
+  // stay saved, so a retry after a partial failure only sends the rest (manual ones with the same ID).
+  const saveDrafts = async () => {
+    if (!preview || saving) return
+    setSaving(true)
+    setAiSaveError(false)
+    const drafts = [...preview.drafts]
+    const fresh: { work: Work; undoToken?: string }[] = []
+    let existingWork: Work | undefined
+    for (const [index, draft] of drafts.entries()) {
+      if (draft.saved) continue
+      const picked = draft.options[draft.choice]
+      const body: RegisterRequest = picked
+        ? { type: picked.type, source: picked.source, sourceId: picked.sourceId }
+        : { type: draft.type, source: 'manual', sourceId: draft.sourceId, manual: { title: draft.title } }
+      body.status = draft.status
+      if (draft.rating) body.rating = draft.rating
+      const text = draft.review.trim()
+      if (text) body.review = text
+      if (dated(draft.status) && draft.date && draft.date !== preview.today) body.date = draft.date
+      const attempt = picked ? itemValue(picked) : `manual:${draft.type}:${draft.sourceId}`
+      try {
+        const { work, created, undoToken } = await registerWork(body)
+        // A retry that finds its own earlier, unacknowledged insert still counts as this preview's.
+        if (created || draft.failedAttempt === attempt) {
+          fresh.push({ work, undoToken })
+          drafts[index] = { ...draft, saved: 'created', failedAttempt: undefined }
+        } else {
+          existingWork = work
+          drafts[index] = { ...draft, saved: 'existing', failedAttempt: undefined }
+        }
+      } catch {
+        drafts[index] = { ...draft, failedAttempt: attempt }
+      }
+    }
+    if (fresh.length) {
+      await client.cancelQueries({ queryKey: worksQuery.queryKey })
+      const ids = new Set(fresh.map(({ work }) => work.id))
+      const added = fresh.map(({ work }) => work).reverse()
+      client.setQueryData(worksQuery.queryKey, (list) => list && [...added, ...list.filter((item) => !ids.has(item.id))])
+      if (!client.getQueryData(worksQuery.queryKey)) void client.invalidateQueries({ queryKey: worksQuery.queryKey })
+      for (const { work } of fresh) client.setQueryData(workQuery(work.id).queryKey, work)
+      void client.invalidateQueries({ queryKey: ['search'] })
+    }
+    setSaving(false)
+    if (drafts.some((draft) => !draft.saved)) {
+      setPreview({ ...preview, drafts })
+      setAiSaveError(true)
+      return
+    }
+    const createdCount = drafts.filter((draft) => draft.saved === 'created').length
+    const existingCount = drafts.length - createdCount
+    const only = fresh[0]
+    if (drafts.length === 1 && only) setToast({ kind: 'created', work: only.work, undoToken: only.undoToken })
+    else if (drafts.length === 1 && existingWork) setToast({ kind: 'existing', work: existingWork })
+    else {
+      const first = drafts.find((draft) => draft.saved === 'created')
+      const lead = first ? createdCount > 1 ? `‘${draftTitle(first)}’ 외 ${createdCount - 1}개를 기록했어요.` : `‘${draftTitle(first)}’ 기록했어요.` : ''
+      const rest = existingCount ? `${existingCount}개는 이미 있던 기록이라 그대로예요.` : ''
+      setToast({ kind: 'message', text: [lead, rest].filter(Boolean).join(' ') })
+    }
+    hide()
   }
 
   const save = async () => {
@@ -350,7 +501,8 @@ export function QuickAdd() {
   const onDialogKey = (event: KeyboardEvent<HTMLDialogElement>) => {
     if (event.key !== 'Escape' || composing(event)) return
     event.preventDefault()
-    if (pick) back()
+    if (preview) leavePreview()
+    else if (pick) back()
     else hide()
   }
 
@@ -364,7 +516,8 @@ export function QuickAdd() {
 
   const onCancel = (event: SyntheticEvent<HTMLDialogElement>) => {
     event.preventDefault()
-    if (pick) back()
+    if (preview) leavePreview()
+    else if (pick) back()
     else hide()
   }
 
@@ -393,23 +546,33 @@ export function QuickAdd() {
   const pickedValue = pick ? pick.kind === 'manual' ? manualValue : itemValue(pick.item) : undefined
   // Rows in screen order. When the highlighted row is gone (tab switch, results that turned
   // current while already on screen), the first row is highlighted instead, as cmdk does on mount.
-  const rows = [...grouped.flatMap(([, list]) => list.map(itemValue)), ...(hiddenCount ? [moreValue] : []), ...(showManual ? [manualValue] : [])]
-  const selected = pickedValue ?? (current && !rows.includes(highlight) ? rows[0] ?? '' : highlight)
+  const rows = [...(showAI ? [aiValue] : []), ...grouped.flatMap(([, list]) => list.map(itemValue)), ...(hiddenCount ? [moreValue] : []), ...(showManual ? [manualValue] : [])]
+  const selected = pickedValue ?? ((current || showAI) && !rows.includes(highlight) ? rows[0] ?? '' : highlight)
 
   return <>
     <dialog ref={dialog} className="quick-add" aria-label="작품 기록" onKeyDown={onDialogKey} onCancel={onCancel}
       onClick={(event) => { if (event.target === event.currentTarget) hide() }}>
       {open && <div className="qa-panel">
-        <Command shouldFilter={false} loop label="작품 검색" className="qa-command" value={selected}
+        <Command shouldFilter={false} loop label="작품 검색" className={preview ? 'qa-command qa-command-bare' : 'qa-command'} value={selected}
           onValueChange={(value) => { if (!pick) setHighlight(value) }}>
           <div className="qa-input">
             <Search size={18} aria-hidden="true" />
             <Command.Input ref={input} value={term} placeholder="제목이나 유튜브 링크" aria-describedby="qa-hint"
-              onValueChange={(value) => { setTerm(value); setMoreFor(null); setTab('all'); if (pick) back() }}
+              onValueChange={(value) => {
+                setTerm(value); setMoreFor(null); setTab('all')
+                if (pick) back()
+                if (preview) leavePreview()
+                if (aiAbort.current) cancelAI()
+              }}
+              onKeyDown={(event) => {
+                if (event.key !== 'Tab' || event.shiftKey || !showAI || composing(event)) return
+                event.preventDefault()
+                void runAI()
+              }}
               onFocus={() => { if (pick && !saving) setPick(null) }} />
             <button type="button" className="qa-close" onClick={hide} aria-label="닫기"><kbd>esc</kbd><X size={18} aria-hidden="true" /></button>
           </div>
-          {showTabs && <div className={stale ? 'qa-tabs qa-stale' : 'qa-tabs'} role="tablist" aria-label="결과 분류" ref={tabList}
+          {showTabs && !preview && <div className={stale ? 'qa-tabs qa-stale' : 'qa-tabs'} role="tablist" aria-label="결과 분류" ref={tabList}
             inert={!!pick} onKeyDown={onTabKey}>
             {tabs.map((value) => {
               const count = items.filter((item) => inTab(item, value)).length
@@ -422,7 +585,14 @@ export function QuickAdd() {
               </button>
             })}
           </div>}
-          <Command.List label="검색 결과" className="qa-list" inert={!!pick} aria-busy={search.isFetching}>
+          {!preview && <Command.List label="검색 결과" className="qa-list" inert={!!pick} aria-busy={search.isFetching || aiLoading}>
+            {showAI && <Command.Item value={aiValue} onSelect={() => void runAI()} className="qa-item qa-ai-row" aria-busy={aiLoading}>
+              <span className="qa-thumb poster manual qa-ai-icon" aria-hidden="true"><Sparkles size={16} /></span>
+              <span className="qa-text"><b>{aiLoading ? '해석하는 중…' : 'AI로 해석'}</b>
+                <span>{aiLoading ? '작품과 별점, 한줄평을 찾고 있어요' : '문장에서 작품·별점·한줄평을 찾아요'}</span></span>
+              <kbd className="qa-enter" aria-hidden="true">{aiLoading ? '…' : 'Tab'}</kbd>
+            </Command.Item>}
+            {aiFailed && <p className="qa-note qa-ai-note" role="status">{aiFailed.message}</p>}
             {!trimmed && <p className="qa-note">영화, 드라마, 책을 한 번에 찾아요.</p>}
             {trimmed && stale && !searchFailed && <p className="qa-note" role="status">찾는 중…</p>}
             {searchFailed && <div className="qa-note qa-error"><p role="alert">검색하지 못했어요.</p>
@@ -453,9 +623,11 @@ export function QuickAdd() {
             {!!failures.length && <p className="qa-note qa-failures">
               {failures.map((failure) => `${workLabels[failure.type]} ${failureReasons[failure.reason]}`).join(' · ')}
             </p>}
-          </Command.List>
+          </Command.List>}
         </Command>
-        {pick ? <div className="qa-stage" ref={stage} role="group" aria-label={`${pickedTitle} 기록`} onKeyDown={onStageKey}>
+        {preview ? <AIPreview drafts={preview.drafts} today={preview.today} saving={saving} error={aiSaveError} stage={aiStage}
+          change={changeDraft} remove={removeDraft} save={() => void saveDrafts()} />
+        : pick ? <div className="qa-stage" ref={stage} role="group" aria-label={`${pickedTitle} 기록`} onKeyDown={onStageKey}>
           <div className="qa-foot">
             <Stars rating={rating} change={(next) => setRating((value) => next(value))} />
             <span>상태 <b>{status}</b></span>

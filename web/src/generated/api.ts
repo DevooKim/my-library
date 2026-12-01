@@ -4,6 +4,26 @@
  */
 
 export interface paths {
+    "/api/ai/quick-parse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Post API ai quick parse
+         * @description Only when the person picks 'AI로 해석': the fast model extracts up to 3 works (title, type, year, status, rating 1-10, verbatim review, date) from the text; the server then matches each title with the regular provider search. Nothing is stored except llm_calls metadata; save through register-work. Disabled or not configured: state says so and nothing is sent. A failed or timed-out call answers state failed with errorKind.
+         */
+        post: operations["quick-parse"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/ai/status": {
         parameters: {
             query?: never;
@@ -753,6 +773,67 @@ export interface components {
             readonly $schema?: string;
             platforms: components["schemas"]["Platform"][];
         };
+        QuickParseInputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/QuickParseInputBody.json
+             */
+            readonly $schema?: string;
+            /** @description One line typed in the quick-add palette. Never logged or stored. */
+            text: string;
+        };
+        QuickParseItem: {
+            /** @description Other catalog results to switch to (excluding matched). */
+            candidates: components["schemas"]["SearchItem"][];
+            /**
+             * Format: date
+             * @description Finish (done) or start (in_progress) date; never after today.
+             */
+            date?: string;
+            /** @description Best catalog match by the server's search. Absent when nothing matched: register manually with title and type. */
+            matched?: components["schemas"]["SearchItem"];
+            /**
+             * Format: int64
+             * @description Half stars (9 = 4.5).
+             */
+            rating?: number;
+            /** @description Cut verbatim from the input text; dropped when the model's text was not in it. */
+            review?: string;
+            /** @enum {string} */
+            status?: "wishlist" | "in_progress" | "done" | "dropped";
+            /** @description Title as extracted; used for manual registration when nothing matched. */
+            title: string;
+            /**
+             * @description Type hint from the text.
+             * @enum {string}
+             */
+            type?: "movie" | "tv" | "youtube" | "book";
+            /** Format: int64 */
+            year?: number;
+        };
+        QuickParseResult: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/QuickParseResult.json
+             */
+            readonly $schema?: string;
+            /** @enum {string} */
+            errorKind?: "invalid_output" | "truncated" | "refused" | "canceled" | "timeout" | "rate_limited" | "quota" | "auth" | "bad_request" | "provider" | "network";
+            /** @description At most 3, in the order the text mentions them. */
+            items: components["schemas"]["QuickParseItem"][];
+            /**
+             * @description disabled/not_configured: nothing was sent. failed: see errorKind; fall back to normal search.
+             * @enum {string}
+             */
+            state: "ok" | "failed" | "disabled" | "not_configured";
+            /**
+             * Format: date
+             * @description The server's date the text was read against.
+             */
+            today: string;
+        };
         RatingBucket: {
             /** Format: int64 */
             rating: number;
@@ -766,6 +847,11 @@ export interface components {
              * @example https://example.com/schemas/RegisterRequest.json
              */
             readonly $schema?: string;
+            /**
+             * Format: date
+             * @description Finish date (done) or start date (in_progress) instead of today. Not after today; ignored for wishlist and dropped.
+             */
+            date?: string;
             /** @description Required when source is manual, forbidden otherwise. */
             manual?: components["schemas"]["ManualWork"];
             /** Format: int64 */
@@ -1132,6 +1218,66 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    "quick-parse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QuickParseInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuickParseResult"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "get-ai-status": {
         parameters: {
             query?: never;

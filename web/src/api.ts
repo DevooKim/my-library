@@ -217,3 +217,13 @@ export async function requestAISummary(id: string, regenerate: boolean): Promise
   if (!data) throw new ApiError(response.status)
   return data
 }
+
+export type QuickParseResult = Omit<components['schemas']['QuickParseResult'], '$schema'>
+export type QuickParseItem = components['schemas']['QuickParseItem']
+
+// Only when the person picks "AI로 해석"; typing never calls this. Nothing is stored until a save.
+export async function quickParse(text: string, signal?: AbortSignal): Promise<QuickParseResult> {
+  const { data, response } = await api.POST('/api/ai/quick-parse', { body: { text }, signal })
+  if (!data) throw new ApiError(response.status)
+  return { ...data, items: Array.isArray(data.items) ? data.items.map((item) => ({ ...item, candidates: item.candidates ?? [] })) : [] }
+}

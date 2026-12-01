@@ -38,6 +38,8 @@ type Options struct {
 	LLM       *llm.Client // nil reads as disabled
 	// AISummaries serves YouTube summaries; nil answers as if AI were disabled.
 	AISummaries *library.AISummaries
+	// Now is the clock quick parse reads relative dates against; nil is time.Now.
+	Now func() time.Time
 }
 
 // OpenAPI builds the same contract as the HTTP server without opening a database.
@@ -75,6 +77,7 @@ func register(r chi.Router, conn *sql.DB, opts Options) huma.API {
 	registerBackup(api, conn, opts.DataDir)
 	registerAI(api, opts.LLM)
 	registerAISummary(api, conn, opts)
+	registerQuickParse(api, conn, opts)
 	return api
 }
 

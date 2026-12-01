@@ -4,8 +4,9 @@ import { act, cleanup, render, screen, waitFor, within } from '@testing-library/
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { makeRouter } from './app'
-import { useSheetViewport } from './quick-add'
-import type { RegisterRequest, SearchItem, SearchResult, Work } from './api'
+import { aiTimeout, useSheetViewport } from './quick-add'
+import { looksLikeSentence } from './quick-ai'
+import type { QuickParseItem, QuickParseResult, RegisterRequest, SearchItem, SearchResult, Work } from './api'
 
 const existing: Work = {
   id: 'human-acts', type: 'book', title: '소년이 온다', creators: ['한강'], color: '#c07540', status: 'done',
@@ -26,6 +27,9 @@ let registrations: RegisterRequest[]
 let searchHandler: Handler
 let registerHandler: Handler
 let undoHandler: Handler
+let aiStatusHandler: Handler
+let parseHandler: Handler
+let parses: { text: string }[]
 
 const searchResponse = (items: SearchItem[], extra: Partial<SearchResult> = {}) => Response.json({ items, failures: [], mode: 'text', ...extra })
 
@@ -51,6 +55,11 @@ async function fetchMock(request: Request) {
     return registerHandler(request)
   }
   if (request.method === 'POST' && /\/undo-registration$/.test(path)) return undoHandler(request)
+  if (request.method === 'GET' && path === '/api/ai/status') return aiStatusHandler(request)
+  if (request.method === 'POST' && path === '/api/ai/quick-parse') {
+    parses.push(await request.clone().json() as { text: string })
+    return parseHandler(request)
+  }
   const [, id] = /^\/api\/works\/([^/]+)$/.exec(path) ?? []
   const work = works.find((item) => item.id === id)
   if (request.method === 'GET' && work) return Response.json(work)
@@ -61,6 +70,10 @@ beforeEach(() => {
   works = [existing]
   searches = []
   registrations = []
+  parses = []
+  // AI is unknown to most tests: the status call fails, so the AI row never shows.
+  aiStatusHandler = () => Response.json({ status: 404 }, { status: 404 })
+  parseHandler = () => Response.json({ status: 500 }, { status: 500 })
   searchHandler = () => searchResponse([dune, duneBook, ownedBook])
   registerHandler = async (request) => {
     const body = await request.json() as RegisterRequest
@@ -372,7 +385,7 @@ describe('검색 결과 더 보기', () => {
     expect(await screen.findByText('딱 맞는 결과가 없어요.')).toBeTruthy()
     expect(screen.queryByText('검색 결과가 없어요.')).toBeNull()
     expect(await option(/결과 더 보기/)).toBeTruthy()
-    expect(screen.getByRole('option', { name: /직접 추가/ })).toBeTruthy()
+    expect(await option(/직접 추가/)).toBeTruthy()
   })
 })
 
@@ -624,5 +637,237 @@ describe('모바일 결과 분류 탭', () => {
     expect(await screen.findByText('검색 결과가 없어요.')).toBeTruthy()
     expect(screen.getByText(/영화 시간 초과/)).toBeTruthy()
     expect(screen.getAllByRole('tab')).toHaveLength(4)
+  })
+})
+
+describe('AI로 해석', () => {
+  const sentence = '어제 듄 파트2 다 봤음. 영상미 미쳤고 사운드 대박. 4.5점'
+  const aiOn = () => Response.json({ enabled: true, configured: true, missing: [], modelFast: 'fast', modelBatch: 'batch' })
+  const parsed = (items: QuickParseItem[], extra: Partial<QuickParseResult> = {}) =>
+    Response.json({ state: 'ok', today: '2026-12-02', items, ...extra } satisfies QuickParseResult)
+  const duneItem: QuickParseItem = {
+    title: '듄 파트 2', type: 'movie', status: 'done', rating: 9, review: '영상미 미쳤고 사운드 대박', date: '2026-12-01',
+    matched: dune, candidates: [{ ...dune, sourceId: '438631', title: '듄', releaseDate: '2021-10-20' }],
+  }
+  beforeEach(() => {
+    aiStatusHandler = aiOn
+    parseHandler = () => parsed([duneItem])
+    searchHandler = () => searchResponse([dune, duneBook])
+  })
+  afterEach(() => { aiTimeout.ms = 18_000 })
+  const aiRow = () => screen.queryByRole('option', { name: /AI로 해석/ })
+
+  it('문장처럼 보이는 입력만 고른다', () => {
+    for (const text of [sentence, '소년이 온다 다 읽었다', '더 글로리 하차함', '어제 기생충 봤어', '듄 별 넷 반', '인터스텔라 9/10 최고',
+      '지난주 토요일에 본 영화 듄', '나중에 볼 것 오펜하이머', '주말에 친구랑 영화관 가서 웡카 보고 옴. 귀여움!']) {
+      expect(looksLikeSentence(text), text).toBe(true)
+    }
+    for (const text of ['듄', '듄 파트 2', '듄: 파트 2', '해리 포터와 마법사의 돌', '반지의 제왕: 왕의 귀환', '최고의 이혼', '봄날은 간다',
+      '오늘의 집', 'Mr. Robot', 'https://youtu.be/BMMT97_eSI8', 'youtube.com/watch?v=BMMT97_eSI8 봤음', '2001 스페이스 오디세이', '1987']) {
+      expect(looksLikeSentence(text), text).toBe(false)
+    }
+  })
+
+  it('타이핑만으로는 해석하지 않고, 켜져 있을 때 문장에만 항목을 띄운다', async () => {
+    const { user } = open()
+    const input = await openPalette(user)
+    await user.keyboard(sentence)
+    const row = await option(/AI로 해석/)
+    expect(row.getAttribute('aria-selected')).toBe('true')
+    // Normal search still runs right away, under the AI row.
+    expect(await option(/듄: 파트 2/)).toBeTruthy()
+    expect(parses).toHaveLength(0)
+
+    await user.clear(input)
+    await user.keyboard('듄 파트 2')
+    await option(/듄: 파트 2/)
+    expect(aiRow()).toBeNull()
+    await user.clear(input)
+    await user.paste('https://youtu.be/BMMT97_eSI8')
+    await waitFor(() => expect(searches.at(-1)?.url).toContain('youtu.be'))
+    expect(aiRow()).toBeNull()
+    expect(parses).toHaveLength(0)
+  })
+
+  it('AI가 꺼져 있거나 상태를 모르면 항목이 없다', async () => {
+    for (const handler of [
+      () => Response.json({ enabled: false, configured: true, missing: [], modelFast: '', modelBatch: '' }),
+      () => Response.json({ enabled: true, configured: false, missing: ['LLM_API_KEY'], modelFast: '', modelBatch: '' }),
+      () => Response.json({ status: 500 }, { status: 500 }),
+    ]) {
+      aiStatusHandler = handler
+      const { user } = open()
+      await openPalette(user)
+      await user.keyboard(sentence)
+      await option(/듄: 파트 2/)
+      expect(aiRow()).toBeNull()
+      // ↵ keeps the normal 3초 기록.
+      await user.keyboard('{Enter}')
+      await waitFor(() => expect(screen.getByRole('slider', { name: '별점' })).toBeTruthy())
+      cleanup()
+    }
+    expect(parses).toHaveLength(0)
+  })
+
+  it('고르면 해석하고, 프리뷰에서 ↵로 저장해 보관함에 반영한 뒤 되돌린다', async () => {
+    const { user, client } = open()
+    await openPalette(user)
+    await user.keyboard(sentence)
+    await option(/AI로 해석/)
+    await user.keyboard('{Enter}')
+    const preview = await screen.findByRole('group', { name: 'AI 해석 확인' })
+    expect(parses).toEqual([{ text: sentence }])
+    const card = within(preview).getByRole('group', { name: '듄: 파트 2 기록' })
+    expect(within(card).getByText('✓ 매칭됨')).toBeTruthy()
+    expect((within(card).getByRole('combobox', { name: '작품' }) as HTMLSelectElement).value).toBe('0')
+    expect((within(card).getByRole('combobox', { name: '상태' }) as HTMLSelectElement).value).toBe('done')
+    expect((within(card).getByLabelText('완료일') as HTMLInputElement).value).toBe('2026-12-01')
+    expect((within(card).getByRole('textbox', { name: '한줄평' }) as HTMLInputElement).value).toBe('영상미 미쳤고 사운드 대박')
+    const slider = within(card).getByRole('slider', { name: '별점' })
+    expect(slider.getAttribute('aria-valuenow')).toBe('4.5')
+    await waitFor(() => expect(document.activeElement).toBe(slider))
+    expect(document.querySelectorAll('img[src^="http"], img[src^="//"]').length).toBe(0)
+    // Editable before saving: 4점, then ↵.
+    await user.keyboard('4{Enter}')
+
+    await screen.findByText(/‘듄: 파트 2’ 기록했어요/)
+    expect(registrations).toEqual([{ type: 'movie', source: 'tmdb', sourceId: '693134', status: 'done', rating: 8, review: '영상미 미쳤고 사운드 대박', date: '2026-12-01' }])
+    expect(screen.queryByRole('combobox')).toBeNull()
+    expect(client.getQueryData<Work[]>(['works'])?.[0]).toMatchObject({ id: 'new-work', rating: 8 })
+    await user.click(screen.getByRole('button', { name: '되돌리기' }))
+    await screen.findByText(/기록을 지웠어요/)
+    expect(parses).toHaveLength(1)
+  })
+
+  it('여러 작품을 후보를 바꾸고 하나는 빼고 한 번에 저장한다', async () => {
+    const ids = ['aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'cccccccc-cccc-4ccc-8ccc-cccccccccccc']
+    vi.spyOn(crypto, 'randomUUID').mockImplementation(() => ids.shift() as `${string}-${string}-${string}-${string}-${string}`)
+    let n = 0
+    registerHandler = async (request) => {
+      const body = await request.json() as RegisterRequest
+      const work = created(body, `work-${++n}`)
+      works = [work, ...works]
+      return Response.json({ created: true, work, undoToken: `token-${n}` }, { status: 201 })
+    }
+    parseHandler = () => parsed([
+      { ...duneItem, status: undefined, rating: 8, review: undefined, date: undefined },
+      { title: '듄', type: 'book', status: 'in_progress', matched: duneBook, candidates: [{ ...duneBook, sourceId: '9788937462795', title: '듄 2' }] },
+      { title: '동네 영화', status: 'wishlist', candidates: [] },
+    ])
+    const { user, client } = open()
+    await openPalette(user)
+    await user.keyboard('듄 파트2 8점, 듄 소설 읽는 중, 동네 영화 보고 싶다')
+    await user.click(await option(/AI로 해석/))
+    const preview = await screen.findByRole('group', { name: 'AI 해석 확인' })
+    expect(within(preview).getAllByRole('group')).toHaveLength(3)
+    const book = within(preview).getByRole('group', { name: '듄 기록' })
+    await user.selectOptions(within(book).getByRole('combobox', { name: '작품' }), '1')
+    expect(within(preview).getByRole('group', { name: '듄 2 기록' })).toBeTruthy()
+    const manual = within(preview).getByRole('group', { name: '동네 영화 기록' })
+    expect(within(manual).getByText('직접 추가')).toBeTruthy()
+    await user.selectOptions(within(manual).getByRole('combobox', { name: '종류' }), 'tv')
+    const first = within(preview).getByRole('group', { name: '듄: 파트 2 기록' })
+    // Rated with no status → done, finished today (no date sent).
+    expect((within(first).getByRole('combobox', { name: '상태' }) as HTMLSelectElement).value).toBe('done')
+    await user.click(within(preview).getByRole('button', { name: '듄: 파트 2 빼기' }))
+    expect(within(preview).getAllByRole('group')).toHaveLength(2)
+    await user.click(within(preview).getByRole('button', { name: '저장' }))
+
+    await screen.findByText('‘듄 2’ 외 1개를 기록했어요.')
+    expect(registrations).toEqual([
+      { type: 'book', source: 'kakao', sourceId: '9788937462795', status: 'in_progress' },
+      { type: 'tv', source: 'manual', sourceId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', manual: { title: '동네 영화' }, status: 'wishlist' },
+    ])
+    expect(client.getQueryData<Work[]>(['works'])?.slice(0, 2).map((work) => work.id)).toEqual(['work-2', 'work-1'])
+    expect(screen.queryByRole('button', { name: '되돌리기' })).toBeNull()
+  })
+
+  it('일부만 실패하면 남은 것만 다시 저장한다', async () => {
+    let n = 0
+    const success = registerHandler
+    registerHandler = (request) => (++n === 2 ? Response.json({ status: 502 }, { status: 502 }) : success(request))
+    parseHandler = () => parsed([duneItem, { title: '듄', type: 'book', matched: duneBook, candidates: [] }])
+    const { user } = open()
+    await openPalette(user)
+    await user.keyboard('어제 듄 파트2 봤고 듄 책도 읽고 싶다')
+    await user.keyboard('{Tab}')
+    const preview = await screen.findByRole('group', { name: 'AI 해석 확인' })
+    await user.click(within(preview).getByRole('button', { name: '저장' }))
+    expect(await within(preview).findByRole('alert')).toBeTruthy()
+    expect(within(within(preview).getByRole('group', { name: '듄: 파트 2 기록' })).getByText('기록함')).toBeTruthy()
+    await user.click(within(preview).getByRole('button', { name: '다시 시도' }))
+    await screen.findByText('‘듄: 파트 2’ 외 1개를 기록했어요.')
+    expect(registrations.map((body) => body.sourceId)).toEqual(['693134', duneBook.sourceId, duneBook.sourceId])
+  })
+
+  it('실패하거나 시간이 지나면 입력과 일반 검색으로 돌아간다', async () => {
+    parseHandler = () => Response.json({ state: 'failed', errorKind: 'timeout', today: '2026-12-02', items: [] })
+    const { user } = open()
+    const input = await openPalette(user)
+    await user.keyboard(sentence)
+    await option(/듄: 파트 2/)
+    await user.keyboard('{Enter}')
+    expect(await screen.findByText('AI 응답이 늦어요. 검색 결과에서 골라 주세요.')).toBeTruthy()
+    expect((input as HTMLInputElement).value).toBe(sentence)
+    expect(aiRow()).toBeNull()
+    await waitFor(() => expect(screen.getByRole('option', { name: /듄: 파트 2/ }).getAttribute('aria-selected')).toBe('true'))
+    await user.keyboard('{Enter}')
+    await waitFor(() => expect(screen.getByRole('slider', { name: '별점' })).toBeTruthy())
+    await user.keyboard('{Escape}')
+
+    // A server error, and a request that never answers within the client limit.
+    parseHandler = () => Response.json({ status: 500 }, { status: 500 })
+    await user.type(input, ' 굿')
+    await option(/AI로 해석/)
+    await user.keyboard('{Enter}')
+    expect(await screen.findByText('AI로 해석하지 못했어요. 검색 결과에서 골라 주세요.')).toBeTruthy()
+
+    aiTimeout.ms = 50
+    parseHandler = (request) => new Promise((_, reject) => request.signal.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))))
+    await user.type(input, '!')
+    await option(/AI로 해석/)
+    await user.keyboard('{Enter}')
+    expect(await screen.findByText('AI 응답이 늦어요. 검색 결과에서 골라 주세요.')).toBeTruthy()
+    expect(screen.queryByRole('group', { name: 'AI 해석 확인' })).toBeNull()
+    expect(await option(/듄: 파트 2/)).toBeTruthy()
+    expect(registrations).toHaveLength(0)
+  })
+
+  it('해석 중에 입력을 바꾸면 요청을 취소하고, Esc는 프리뷰에서 목록으로 돌아간다', async () => {
+    let aborted = false
+    parseHandler = (request) => new Promise((_, reject) => request.signal.addEventListener('abort', () => {
+      aborted = true
+      reject(new DOMException('aborted', 'AbortError'))
+    }))
+    const { user } = open()
+    const input = await openPalette(user)
+    await user.keyboard(sentence)
+    await user.keyboard('{Enter}')
+    expect(await option(/해석하는 중/)).toBeTruthy()
+    await user.keyboard('!')
+    await waitFor(() => expect(aborted).toBe(true))
+    expect(await option(/AI로 해석/)).toBeTruthy()
+    expect(screen.queryByText(/해석하지 못했어요/)).toBeNull()
+
+    parseHandler = () => parsed([duneItem])
+    await user.keyboard('{Enter}')
+    await screen.findByRole('group', { name: 'AI 해석 확인' })
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('group', { name: 'AI 해석 확인' })).toBeNull()
+    expect(document.activeElement).toBe(input)
+    expect((input as HTMLInputElement).value).toBe(`${sentence}!`)
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('combobox')).toBeNull()
+    expect(registrations).toHaveLength(0)
+  })
+
+  it('문장에서 작품을 못 찾으면 안내만 하고 검색은 그대로다', async () => {
+    parseHandler = () => parsed([])
+    const { user } = open()
+    await openPalette(user)
+    await user.keyboard('어제 뭔가 봤는데 기억이 안 남')
+    await user.keyboard('{Enter}')
+    expect(await screen.findByText('문장에서 작품을 찾지 못했어요.')).toBeTruthy()
+    expect(await option(/직접 추가/)).toBeTruthy()
   })
 })

@@ -130,6 +130,7 @@ type RegisterRequest struct {
 	Rating   *int64      `json:"rating,omitempty" minimum:"1" maximum:"10"`
 	Review   *string     `json:"review,omitempty" maxLength:"1000" pattern:"^[^\\r\\n]*$"`
 	Status   *string     `json:"status,omitempty" enum:"wishlist,in_progress,done,dropped" doc:"Defaults to done with a rating, wishlist without."`
+	Date     *string     `json:"date,omitempty" format:"date" doc:"Finish date (done) or start date (in_progress) instead of today. Not after today; ignored for wishlist and dropped."`
 }
 
 // Registration is the outcome. Created is false when the work already existed;
@@ -153,6 +154,11 @@ func (r *Registrar) Register(ctx context.Context, req RegisterRequest) (Registra
 	q := db.New(r.DB)
 	if err := validate(req); err != nil {
 		return Registration{}, err
+	}
+	if req.Date != nil {
+		if _, err := time.Parse(time.DateOnly, *req.Date); err != nil || *req.Date > r.now().Format(time.DateOnly) {
+			return Registration{}, fmt.Errorf("%w: date must be a day no later than today", ErrInvalidRegistration)
+		}
 	}
 	var meta catalog.Metadata
 	if req.Source == "manual" {
@@ -283,13 +289,19 @@ func manualMetadata(req RegisterRequest) catalog.Metadata {
 	return meta
 }
 
-func (r *Registrar) insert(ctx context.Context, q *db.Queries, req RegisterRequest, meta catalog.Metadata) (Registration, error) {
-	now := time.Now
+func (r *Registrar) now() time.Time {
 	if r.Now != nil {
-		now = r.Now
+		return r.Now()
 	}
-	t := now()
+	return time.Now()
+}
+
+func (r *Registrar) insert(ctx context.Context, q *db.Queries, req RegisterRequest, meta catalog.Metadata) (Registration, error) {
+	t := r.now()
 	stamp, today := t.UTC().Format(db.TimestampLayout), t.Format(time.DateOnly)
+	if req.Date != nil {
+		today = *req.Date
+	}
 	id, err := randomID()
 	if err != nil {
 		return Registration{}, err
