@@ -5,6 +5,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { fetchSession, login, logout, notifyUnauthorized, safeNext, SessionUnavailable, sessionQuery, waitText } from './auth'
 import type { LoginResult } from './auth'
+import { CsvImport } from './csv-import'
 import { useDismiss } from './popover'
 import { endSession, resetPrivateState, useOnline, useResetWhenSignedOut, useSession } from './session'
 
@@ -187,5 +188,6 @@ export function BackupPage() {
         </button>
       </li>)}
     </ul>
+    <CsvImport online={online} />
   </div>
 }

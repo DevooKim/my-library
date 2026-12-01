@@ -422,6 +422,33 @@ svg.platform-mark { width: 16px; height: 16px; background: none; }
 .menu-panel a, .menu-panel button { width: 100%; min-height: 40px; display: flex; align-items: center; gap: 8px; color: var(--soft); text-align: left; }
 .menu-panel a:hover, .menu-panel button:hover { color: var(--amber); }
 .backup-page, .settings-page { max-width: 760px; margin-inline: auto; }
+.csv-import h2 { display: flex; align-items: center; gap: 8px; }
+.csv-import h2 svg { color: var(--amber); flex: none; }
+.import-rules { margin: 10px 0 0; padding-left: 18px; display: grid; gap: 4px; color: var(--dim); font-size: 14px; }
+.import-actions { margin-top: 14px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.import-pick { gap: 6px; padding-inline: 14px; color: var(--soft); font-weight: 750; cursor: pointer; }
+.import-pick[aria-disabled] { color: var(--faint); border-color: var(--line); cursor: not-allowed; }
+.import-input:focus-visible + .import-pick { outline: 2px solid var(--amber); outline-offset: 3px; }
+.import-file { min-width: 0; color: var(--dim); font-size: 14px; overflow-wrap: anywhere; }
+.import-hint { margin: 10px 0 0; color: var(--dim); font-size: 14px; overflow-wrap: anywhere; }
+.import-counts { margin: 12px 0 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.import-counts div { min-width: 0; padding: 10px 12px; background: var(--s2); border: 1px solid var(--line); border-radius: var(--r-control); }
+.import-counts dt { color: var(--dim); font-size: 13px; }
+.import-counts dd { margin: 2px 0 0; color: var(--ink); font-size: 20px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.import-rows { margin: 12px 0 0; padding: 0; list-style: none; max-height: 320px; overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--line); border-radius: var(--r-control); }
+.import-rows li { display: grid; gap: 2px; padding: 8px 12px; border-top: 1px solid var(--line); font-size: 14px; color: var(--dim); overflow-wrap: anywhere; }
+.import-rows li:first-child { border-top: 0; }
+.import-rows strong { color: var(--soft); font-weight: 700; }
+.import-line { color: var(--faint); font-size: 13px; font-variant-numeric: tabular-nums; }
+.import-rows li[data-outcome="invalid"] .import-line { color: var(--err); }
+.import-confirm { margin-top: 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.import-confirm .primary-button { margin-top: 0; }
+.import-confirm .button { min-height: 46px; padding-inline: 16px; }
+.refresh-note { margin: 12px 0 0; display: flex; align-items: center; gap: 8px; color: var(--ok); font-size: 14px; overflow-wrap: anywhere; }
+.refresh-note.failed { color: var(--err); }
+.refresh-note[role="status"]:not(:has(button)) { color: var(--dim); }
+.refresh-note button { display: inline-flex; align-items: center; justify-content: center; flex: none; min-width: 32px; min-height: 32px; border-radius: var(--r-control); color: var(--dim); }
+.refresh-note button:hover { color: var(--ink); background: var(--s2); }
 .settings-section { margin-top: 22px; padding: 18px; background: var(--s1); border: 1px solid var(--line); border-radius: var(--r-panel); }
 .settings-section h2 { font-size: 18px; }
 .settings-choice { margin: 12px 0 0; padding: 0; border: 0; display: grid; gap: 8px; }

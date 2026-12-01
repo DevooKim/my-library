@@ -55,6 +55,14 @@ type platformsOutput struct {
 	}
 }
 
+type refreshOutput struct {
+	Body struct {
+		Work          library.Work `json:"work"`
+		Changed       []string     `json:"changed" nullable:"false" doc:"Fields that changed: title, originalTitle, creators, releaseDate, runtimeMin, episodeCount, episodeRuntime, durationSec, pageCount, description, url, genres, cast. Empty when the provider had nothing new."`
+		ArtworkQueued bool         `json:"artworkQueued" doc:"An image download was queued for a missing poster or backdrop."`
+	}
+}
+
 type mediaRoutes struct {
 	registrar *library.Registrar
 	providers library.Providers
@@ -158,6 +166,41 @@ func registerMedia(api huma.API, conn *sql.DB, opts Options) {
 		op.Description = "Deletes a work created by register-work, only with its undoToken, within 10 minutes and before the entry was edited. Existing works are never deleted."
 		op.Errors = []int{400, 404, 409, 413, 415, 422, 500}
 		op.MaxBodyBytes = 1 << 10
+	})
+
+	refresher := &library.Refresher{DB: conn, Providers: opts.Providers}
+	huma.Post(api, workPath+"/metadata-refresh", func(ctx context.Context, in *WorkPathInput) (*refreshOutput, error) {
+		res, err := refresher.Refresh(ctx, in.ID)
+		switch {
+		case errors.Is(err, library.ErrWorkNotFound):
+			return nil, huma.Error404NotFound("작품을 찾을 수 없어요.")
+		case errors.Is(err, library.ErrRefreshUnsupported):
+			return nil, huma.Error422UnprocessableEntity("직접 등록했거나 지금 연결되지 않은 출처의 작품이라 새로 받을 수 없어요.")
+		case errors.Is(err, library.ErrProviderMissing):
+			return nil, huma.Error503ServiceUnavailable("이 공급자는 아직 연결되지 않았어요.")
+		case errors.Is(err, library.ErrProviderNotFound):
+			return nil, huma.Error502BadGateway("공급자에서 이 작품을 찾지 못했어요. 저장된 정보는 그대로예요.")
+		case errors.Is(err, library.ErrProviderFailed):
+			log.Printf("metadata refresh: %v", err)
+			return nil, huma.Error502BadGateway("작품 정보를 받지 못했어요. 저장된 정보는 그대로예요.")
+		case err != nil:
+			return nil, libraryError(err)
+		}
+		if res.ArtworkQueued && m.wake != nil {
+			m.wake()
+		}
+		if len(res.Changed) > 0 || res.ArtworkQueued {
+			m.hub.Publish(WorkEvent{WorkID: in.ID, Change: "metadata"})
+		}
+		out := &refreshOutput{}
+		out.Body.Work, out.Body.Changed, out.Body.ArtworkQueued = res.Work, res.Changed, res.ArtworkQueued
+		return out, nil
+	}, func(op *huma.Operation) {
+		op.OperationID = "refresh-work-metadata"
+		op.Description = "Asks the work's own provider again by its stored source and sourceId (TMDB movie/TV including seasons and older series IDs, YouTube, Kakao/Naver books) and merges the answer into the work's provider metadata. " +
+			"Empty provider fields keep the stored value. The entry, rounds, tags, stored artwork, color, streaming providers and queued image jobs are never changed; artwork is queued only for an empty slot without a pending job. " +
+			"On 404/422/502/503 nothing is written. 422: manual or unsupported source. 502: provider failed, timed out (8s) or no longer has the item. 503: provider not configured."
+		op.Errors = []int{404, 422, 500, 502, 503}
 	})
 }
 

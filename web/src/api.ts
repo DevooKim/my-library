@@ -82,6 +82,50 @@ export async function deleteWork(id: string) {
   if (!response.ok) throw new ApiError(response.status)
 }
 
+export type RefreshResult = components['schemas']['RefreshOutputBody']
+
+// Only on an explicit press in the detail ⋯ menu. The server asks the work's own provider again.
+export async function refreshMetadata(id: string): Promise<RefreshResult> {
+  const { data, response } = await api.POST('/api/works/{id}/metadata-refresh', { params: { path: { id } } })
+  if (!data) throw new ApiError(response.status)
+  return { ...data, changed: Array.isArray(data.changed) ? data.changed : [] }
+}
+
+export type ImportReport = Omit<components['schemas']['ImportReport'], '$schema'>
+export type ImportRow = components['schemas']['ImportRow']
+
+// A refused import with the server's own reason (e.g. not UTF-8, missing columns).
+export class ImportRefused extends Error {
+  constructor(readonly status: number, readonly detail: string) { super(detail || `HTTP ${status}`) }
+}
+
+// Sends the file bytes as they are, so the server can tell UTF-8 from other encodings.
+// commit false is a dry run: the server rolls everything back.
+export async function importCSV(file: Blob, commit: boolean, signal?: AbortSignal): Promise<ImportReport> {
+  const response = await fetch(`/api/import.csv${commit ? '?commit=true' : ''}`, {
+    method: 'POST', headers: { 'Content-Type': 'text/csv' }, body: file, signal,
+  })
+  if (response.status === 401) notifyUnauthorized()
+  if (!response.ok) {
+    let detail = ''
+    try {
+      const body: unknown = await response.json()
+      if (typeof body === 'object' && body !== null && 'detail' in body && typeof body.detail === 'string') detail = body.detail
+    } catch {
+      // Not JSON (e.g. a proxy error page).
+    }
+    throw new ImportRefused(response.status, detail)
+  }
+  const data = await response.json() as ImportReport
+  return {
+    ...data,
+    rows: Array.isArray(data.rows) ? data.rows : [],
+    columns: Array.isArray(data.columns) ? data.columns : [],
+    missing: Array.isArray(data.missing) ? data.missing : [],
+    ignored: Array.isArray(data.ignored) ? data.ignored : [],
+  }
+}
+
 export async function undoRegistration(id: string, undoToken: string) {
   const { response } = await api.POST('/api/works/{id}/undo-registration', { params: { path: { id } }, body: { undoToken } })
   if (!response.ok) throw new ApiError(response.status)

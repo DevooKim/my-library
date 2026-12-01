@@ -278,6 +278,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/import.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Adds works from a CSV in the export-csv layout (current header or older ones without platform, rounds or cast). The body is the file itself, UTF-8 (a BOM is fine), at most 5 MB and 5000 rows. Existing works are never changed: a row whose (source, sourceId) exists, or a book whose ISBN exists from any book source, is skipped as a duplicate. Invalid rows are skipped with a reason; the rest is saved in one transaction, so an error or a cancelled request saves nothing. URLs in the file are stored as text only for the provider's own https domain and never fetched; no artwork or metadata jobs are queued. 422 rejects the whole file (encoding, header, broken quoting, too many rows). */
+        post: operations["import-csv"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/platforms": {
         parameters: {
             query?: never;
@@ -446,6 +463,26 @@ export interface paths {
          * @description Omitted fields stay unchanged. Null clears a nullable field. On first entry into in_progress or done, an omitted and unset corresponding date defaults to today.
          */
         patch: operations["patch-entry"];
+        trace?: never;
+    };
+    "/api/works/{id}/metadata-refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Post API works by ID metadata refresh
+         * @description Asks the work's own provider again by its stored source and sourceId (TMDB movie/TV including seasons and older series IDs, YouTube, Kakao/Naver books) and merges the answer into the work's provider metadata. Empty provider fields keep the stored value. The entry, rounds, tags, stored artwork, color, streaming providers and queued image jobs are never changed; artwork is queued only for an empty slot without a pending job. On 404/422/502/503 nothing is written. 422: manual or unsupported source. 502: provider failed, timed out (8s) or no longer has the item. 503: provider not configured.
+         */
+        post: operations["refresh-work-metadata"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/works/{id}/rounds": {
@@ -895,6 +932,51 @@ export interface components {
             readonly $schema?: string;
             status: string;
         };
+        ImportReport: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/ImportReport.json
+             */
+            readonly $schema?: string;
+            /** Format: int64 */
+            added: number;
+            /** @description Known columns found in the header. */
+            columns: string[];
+            /** @description false for a preview: nothing was saved. */
+            committed: boolean;
+            /** Format: int64 */
+            duplicates: number;
+            /** @description Unknown header names; their cells are not read. */
+            ignored: string[];
+            /** Format: int64 */
+            invalid: number;
+            /** @description Optional known columns the file does not have (e.g. platform, rounds, cast in older exports). */
+            missing: string[];
+            /**
+             * Format: int64
+             * @description Extra rounds (2nd and later) added.
+             */
+            rounds: number;
+            /** @description Skipped rows, and added rows with a note, in file order. */
+            rows: components["schemas"]["ImportRow"][];
+            /**
+             * Format: int64
+             * @description Data rows read (blank lines are ignored).
+             */
+            total: number;
+        };
+        ImportRow: {
+            /**
+             * Format: int64
+             * @description CSV record number; the header is 1.
+             */
+            line: number;
+            /** @enum {string} */
+            outcome: "add" | "duplicate" | "invalid";
+            reason: string;
+            title: string;
+        };
         LoginInputBody: {
             /**
              * Format: uri
@@ -1027,6 +1109,19 @@ export interface components {
             rating: number;
             /** Format: int64 */
             rounds: number;
+        };
+        RefreshOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/RefreshOutputBody.json
+             */
+            readonly $schema?: string;
+            /** @description An image download was queued for a missing poster or backdrop. */
+            artworkQueued: boolean;
+            /** @description Fields that changed: title, originalTitle, creators, releaseDate, runtimeMin, episodeCount, episodeRuntime, durationSec, pageCount, description, url, genres, cast. Empty when the provider had nothing new. */
+            changed: string[];
+            work: components["schemas"]["Work"];
         };
         RegisterRequest: {
             /**
@@ -1560,7 +1655,7 @@ export interface components {
              * @enum {string}
              */
             imageStatus?: "done" | "failed" | "skipped";
-            /** @description Empty for change=platforms and change=settings. */
+            /** @description Empty for change=platforms and change=settings. For change=created after a CSV import it is the sentinel "import" (many works were added; refetch the list, not one work). */
             workId: string;
         };
     };
@@ -2199,6 +2294,87 @@ export interface operations {
             };
         };
     };
+    "import-csv": {
+        parameters: {
+            query?: {
+                /** @description false (default) previews: the import runs and is rolled back. true saves it. */
+                commit?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "text/csv": string;
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportReport"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "list-platforms": {
         parameters: {
             query?: never;
@@ -2804,6 +2980,73 @@ export interface operations {
             };
             /** @description Internal Server Error */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "refresh-work-metadata": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RefreshOutputBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -78,6 +78,7 @@ func register(r chi.Router, conn *sql.DB, opts Options) huma.API {
 	registerMedia(api, conn, opts)
 	registerEvents(api, opts.Hub)
 	registerBackup(api, conn, opts.DataDir)
+	registerImport(api, conn, opts.Hub)
 	registerAI(api, opts.LLM)
 	registerAISummary(api, conn, opts)
 	registerQuickParse(api, conn, opts)

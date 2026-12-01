@@ -15,7 +15,7 @@ import (
 // WorkEvent tells clients to refetch a work (and lists containing it).
 // Events are not replayed: refetch the library after reconnecting.
 type WorkEvent struct {
-	WorkID string `json:"workId" doc:"Empty for change=platforms and change=settings."`
+	WorkID string `json:"workId" doc:"Empty for change=platforms and change=settings. For change=created after a CSV import it is the sentinel \"import\" (many works were added; refetch the list, not one work)."`
 	Change string `json:"change" enum:"created,deleted,image,metadata,platforms,settings,ai" doc:"settings: account settings changed; workId is empty, refetch /api/settings. image: an artwork job finished; see imageKind and imageStatus. metadata: background TMDB data (cast, streaming providers) was stored; refetch the work. platforms: a streaming provider logo or the provider catalog was stored; workId is empty, refetch /api/platforms and open works. ai: the work's AI summary request changed state (see aiStatus); refetch /api/works/{id}/ai/summary."`
 	// Set for change=image.
 	ImageKind   string `json:"imageKind,omitempty" enum:"poster,backdrop"`

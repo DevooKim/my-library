@@ -18,3 +18,6 @@ func cleanCast(names []string) []string {
 	}
 	return out
 }
+
+// CleanCast is cleanCast for other packages (CSV import).
+func CleanCast(names []string) []string { return cleanCast(names) }

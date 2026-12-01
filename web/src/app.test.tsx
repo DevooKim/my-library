@@ -1223,3 +1223,130 @@ describe('카드의 플랫폼 표기', () => {
     expect(view.container.querySelector('a[aria-label="옛 입력"] .caption-platform')?.textContent).toBe('동네 비디오')
   })
 })
+
+describe('작품 정보 새로 받기', () => {
+  const tmdbMovie: Work = { ...book, id: 'dune-2', type: 'movie', title: '듄: 파트 2', source: 'tmdb', status: 'done', rating: 9, review: '좋았다', platform: '극장' }
+
+  function refreshApi(reply: () => Response) {
+    const calls: string[] = []
+    fetchMock.mockImplementation(async (request: Request) => {
+      const path = new URL(request.url).pathname
+      if (request.method === 'POST' && path.endsWith('/metadata-refresh')) {
+        calls.push(path)
+        return reply()
+      }
+      return fetchLibrary(request)
+    })
+    return calls
+  }
+
+  it('메뉴에서 고를 때만 받고, 작품 정보만 바꾸며 기록은 그대로 둔다', async () => {
+    works = [tmdbMovie]
+    // The server answer carries stale record values; the page must keep its own.
+    const calls = refreshApi(() => Response.json({
+      work: { ...tmdbMovie, title: '듄: 파트 투', runtimeMin: 166, rating: 2, review: null, cast: ['티모시 샬라메'] },
+      changed: ['title', 'runtimeMin', 'cast'], artworkQueued: true,
+    }))
+    const { user } = open('/works/dune-2')
+    await screen.findByRole('heading', { name: '듄: 파트 2' })
+    expect(calls).toEqual([])
+    await user.click(screen.getByRole('button', { name: '더보기' }))
+    await user.click(await screen.findByRole('menuitem', { name: '작품 정보 새로 받기' }))
+    expect(await screen.findByRole('heading', { name: '듄: 파트 투' })).toBeTruthy()
+    expect((await screen.findByText(/새로 받았어요/)).textContent).toBe('새로 받았어요: 제목, 러닝타임, 출연 이미지도 받는 중이에요.')
+    expect(screen.getByText('출연 티모시 샬라메')).toBeTruthy()
+    expect(screen.getByRole('slider', { name: '별점' }).getAttribute('aria-valuenow')).toBe('4.5')
+    expect((screen.getByRole('textbox', { name: '한줄평' }) as HTMLInputElement).value).toBe('좋았다')
+    expect(calls).toEqual(['/api/works/dune-2/metadata-refresh'])
+  })
+
+  it('실패하면 저장된 정보가 그대로라고 알린다', async () => {
+    works = [tmdbMovie]
+    refreshApi(() => Response.json({ status: 502 }, { status: 502 }))
+    const { user } = open('/works/dune-2')
+    await user.click(await screen.findByRole('button', { name: '더보기' }))
+    await user.click(await screen.findByRole('menuitem', { name: '작품 정보 새로 받기' }))
+    expect((await screen.findByRole('alert')).textContent).toContain('저장된 정보는 그대로예요')
+    expect(screen.getByRole('heading', { name: '듄: 파트 2' })).toBeTruthy()
+  })
+
+  it('직접 등록한 작품에는 메뉴 항목이 없다', async () => {
+    works = [{ ...tmdbMovie, source: 'manual' }]
+    const { user } = open('/works/dune-2')
+    await user.click(await screen.findByRole('button', { name: '더보기' }))
+    await screen.findByRole('menuitem', { name: '기록 삭제' })
+    expect(screen.queryByRole('menuitem', { name: '작품 정보 새로 받기' })).toBeNull()
+  })
+})
+
+describe('CSV 가져오기', () => {
+  type Sent = { url: string; body: unknown; type: string | null }
+  function importApi(reply: (commit: boolean) => Response) {
+    const sent: Sent[] = []
+    vi.stubGlobal('fetch', async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      const url = String(input instanceof Request ? input.url : input)
+      if (url.includes('/api/import.csv')) {
+        sent.push({ url, body: init?.body, type: new Headers(init?.headers).get('Content-Type') })
+        return reply(url.includes('commit=true'))
+      }
+      return fetchWithSession(input)
+    })
+    return sent
+  }
+  const report = (commit: boolean) => ({
+    committed: commit, total: 3, added: 1, duplicates: 1, invalid: 1, rounds: 1, columns: [], missing: ['platform', 'rounds', 'cast'], ignored: [],
+    rows: [{ line: 3, title: '깨진 행', outcome: 'invalid', reason: '별점(rating)은 1~10 정수여야 해요(2 = 별 하나).' },
+      { line: 4, title: '듄', outcome: 'duplicate', reason: '같은 작품이 이미 있어요.' }],
+  })
+
+  it('미리 보기로 건너뛸 행과 이유를 보여 주고, 확인해야 저장한다', async () => {
+    const sent = importApi((commit) => Response.json(report(commit)))
+    const { user } = open('/backup')
+    const file = new File(['\uFEFFid,type\n'], 'my-library.csv', { type: 'text/csv' })
+    await user.upload(await screen.findByLabelText('CSV 파일 고르기'), file)
+    expect(await screen.findByText('미리 보기예요. 아직 저장하지 않았어요.')).toBeTruthy()
+    expect(sent).toHaveLength(1)
+    expect(sent[0]?.url).not.toContain('commit=true')
+    expect(sent[0]?.body).toBe(file)
+    expect(sent[0]?.type).toBe('text/csv')
+    const rows = screen.getByRole('list', { name: '행별 결과' })
+    expect(within(rows).getByText('3행 · 건너뜀')).toBeTruthy()
+    expect(within(rows).getByText(/1~10 정수/)).toBeTruthy()
+    expect(screen.getByText(/예전 형식이라 플랫폼·회차·출연 열이 없어요/)).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: '1개 가져오기' }))
+    expect((await screen.findByText('1개를 가져왔어요.')).getAttribute('role')).toBe('status')
+    expect(sent).toHaveLength(2)
+    expect(sent[1]?.url).toContain('commit=true')
+  })
+
+  it('파일 전체를 거부하면 서버의 이유를 알리고 아무것도 저장하지 않는다', async () => {
+    const sent = importApi(() => Response.json({ status: 422, detail: 'UTF-8 CSV만 가져올 수 있어요.' }, { status: 422 }))
+    const { user } = open('/backup')
+    await user.upload(await screen.findByLabelText('CSV 파일 고르기'), new File(['x'], 'bad.csv', { type: 'text/csv' }))
+    expect((await screen.findByRole('alert')).textContent).toBe('UTF-8 CSV만 가져올 수 있어요.')
+    expect(sent.every((item) => !item.url.includes('commit=true'))).toBe(true)
+    expect(screen.queryByRole('button', { name: /가져오기$/ })).toBeNull()
+  })
+
+  it('5MB를 넘는 파일은 보내지 않는다', async () => {
+    const sent = importApi((commit) => Response.json(report(commit)))
+    const { user } = open('/backup')
+    const big = new File(['a'], 'big.csv', { type: 'text/csv' })
+    Object.defineProperty(big, 'size', { value: 5 * 1024 * 1024 + 1 })
+    await user.upload(await screen.findByLabelText('CSV 파일 고르기'), big)
+    expect((await screen.findByRole('alert')).textContent).toContain('5MB')
+    expect(sent).toEqual([])
+  })
+})
+
+it('새로 받을 정보 없이 이미지만 받으면 그 사실만 알린다', async () => {
+  const movie: Work = { ...book, id: 'dune-2', type: 'movie', title: '듄: 파트 2', source: 'tmdb', status: 'done', rating: 9 }
+  works = [movie]
+  fetchMock.mockImplementation(async (request: Request) => request.method === 'POST' && request.url.endsWith('/metadata-refresh')
+    ? Response.json({ work: movie, changed: [], artworkQueued: true })
+    : fetchLibrary(request))
+  const { user } = open('/works/dune-2')
+  await user.click(await screen.findByRole('button', { name: '더보기' }))
+  await user.click(await screen.findByRole('menuitem', { name: '작품 정보 새로 받기' }))
+  expect(await screen.findByText('이미지를 받는 중이에요.')).toBeTruthy()
+})

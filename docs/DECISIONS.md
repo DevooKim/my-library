@@ -76,3 +76,12 @@
 - 결정: `StatsReader.Period`와 같은 읽기 스냅샷(`BEGIN DEFERRED`)에서 추가 SQL(평균·★4.5+·태그·최고/최저·한줄평 발췌)을 계산해 `reports.stats_json`에 저장하고, LLM(`batch`, `report.v1`)은 `headline`/`persona`/`summary`/`highlights`/`keywords` 문장만 쓴다. **"다시 만들기"**는 `stats_json`과 `narrative_json`을 함께 최신 SQL로 갱신하며, 진행 중인 달/해도 수동 만들기는 허용한다(자동 생성은 TZ 기준 완료된 직전 달·직전 해만). 서버에 `Reporter` 1개를 두어 API·스케줄러(1시간 틱, 실패 시 6시간 메모리 백오프)가 락을 공유한다(동시 요청 409). 리포트 UI는 통계 화면 기간 선택에 통합한다.
 - 이유: 늦게 입력한 기록도 다시 만들 때 숫자와 문장이 어긋나지 않아야 하며, LLM 호출 중 쓰기 트랜잭션을 잡지 않아 기록 기능이 막히지 않는다.
 - 대안: 다시 만들기 시 숫자 고정, 진행 중 기간 수동 생성 차단, jobs 큐 + SSE 비동기 생성(실제 모델 지연 실측 후 검토), 서술 내 숫자 서버 정규식 검증.
+
+## Step 9 — CSV 비파괴 가져오기·메타데이터 병합·Mac PWA 우선 (2026-12-02)
+
+- 결정:
+  1. **CSV 가져오기:** 미리 보기는 실제 쓰기 트랜잭션을 롤백해 DB 제약을 사전 검증하고, 저장 시에는 전체 단일 트랜잭션 + 행별 SAVEPOINT로 문제 행만 건너뛴다(`rounds`는 엄격 JSON 배열만 허용). 중복(`(source, sourceId)`, 책 ISBN 교차, 파일 내 중복)은 기존 기록을 덮어쓰거나 병합하지 않고 건너뛴다. CSV에 출처가 없는 태그는 모두 `user` 출처로 저장해 AI 재요약 때 지워지지 않게 한다. 외부 URL 접근·이미지 큐 등록은 하지 않는다.
+  2. **작품 정보 새로 받기:** 상세 ⋯ 메뉴에서 지원하는 출처(`tmdb`, `youtube`, `kakao`, `naver`)만 노출하고, 공급자가 돌려준 비어 있지 않은 필드(`original_title`, `description`, `creators` 등)만 덮어쓰며 빈 값은 기존 값을 유지한다. `entries`/`rounds`/`work_tags`/기존 이미지/`extra.watch`/기존 jobs는 건드리지 않는다.
+  3. **Mac 앱 조사 (`docs/research/mac-app.md`):** 추가 구현 없이 브라우저 PWA 설치(Safari "Dock에 추가" / Chrome "앱으로 설치")를 공식 Mac 사용법으로 권고한다. 전역 단축키·메뉴 막대가 꼭 필요해지면 Wails v3 원격 URL 래퍼를 검토하며, 배포 시 Apple Developer Program 가입 여부를 사용자가 결정한다.
+- 이유: 기존 운영 기록과 사용자 태그 보호가 최우선이며, 단일 NAS 서버 전제에서 별도 Mac 바이너리 유지비보다 PWA가 유리하다.
+- 대안: 중복 행 별점/회차 병합, CSV 태그 AI 출처 지정, Wails 로컬 서버 내장(동기화 문제로 보류).
