@@ -62,3 +62,39 @@ func Date(value string) string {
 	}
 	return day
 }
+
+// ErrRateLimited marks a provider rate limit. Errors that wrap it also wrap
+// ErrUpstream; RateLimitError carries the provider's Retry-After hint.
+var ErrRateLimited = errors.New("media provider rate limited")
+
+// RateLimitError is returned for HTTP 429. RetryAfter is zero when the
+// provider gave no usable hint.
+type RateLimitError struct{ RetryAfter time.Duration }
+
+func (e RateLimitError) Error() string { return "media provider rate limited" }
+
+func (e RateLimitError) Is(target error) bool {
+	return target == ErrRateLimited || target == ErrUpstream
+}
+
+// Watch scopes: a season's providers come from its series.
+const (
+	WatchScopeTitle  = "title"
+	WatchScopeSeries = "series"
+)
+
+// WatchProvider is one streaming service from TMDB watch/providers (data by
+// JustWatch). LogoURL is an approved image CDN URL, or "" when there is none.
+type WatchProvider struct {
+	ID       int64
+	Name     string
+	LogoURL  string
+	Priority int64
+}
+
+// Watch lists the subscription (flatrate) providers of one title in one region.
+type Watch struct {
+	Region    string
+	Scope     string // WatchScopeTitle or WatchScopeSeries
+	Providers []WatchProvider
+}

@@ -259,7 +259,8 @@ func TestRegisterAndUndo(t *testing.T) {
 		t.Fatalf("stored %q %s", sourceID, extra)
 	}
 	var queued int
-	if err := h.conn.QueryRow(`SELECT count(*) FROM jobs WHERE subject_id = ? AND status = 'queued'`, w.ID).Scan(&queued); err != nil || queued != 2 {
+	// Poster, backdrop and the KR streaming providers.
+	if err := h.conn.QueryRow(`SELECT count(*) FROM jobs WHERE subject_id = ? AND status = 'queued'`, w.ID).Scan(&queued); err != nil || queued != 3 {
 		t.Fatalf("queued jobs = %d, %v", queued, err)
 	}
 

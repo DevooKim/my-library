@@ -63,13 +63,14 @@ type Queue struct {
 	backoff     func(attempt int64) time.Duration
 	wake        chan struct{}
 	running     atomic.Bool
+	handlers    map[string]handler
 }
 
 // New returns a Queue that stores images with store.
 func New(conn *sql.DB, store ImageStore) *Queue {
 	return &Queue{
 		db: conn, images: store, now: time.Now, poll: defaultPoll, maxAttempts: defaultMaxAttempts,
-		backoff: defaultBackoff, wake: make(chan struct{}, 1),
+		backoff: defaultBackoff, wake: make(chan struct{}, 1), handlers: map[string]handler{},
 	}
 }
 
@@ -124,12 +125,27 @@ func (q *Queue) stamp(t time.Time) string { return t.UTC().Format(db.TimestampLa
 // counted at claim time, so a job that keeps crashing the process still ends up
 // failed instead of looping forever.
 func (q *Queue) recover(ctx context.Context) error {
-	_, err := q.db.ExecContext(ctx, `
+	kinds, err := json.Marshal(q.kinds())
+	if err != nil {
+		return fmt.Errorf("encode job kinds: %w", err)
+	}
+	// Each kind keeps its own attempt limit, the same one a live run uses.
+	limits := map[string]int64{}
+	for k, h := range q.handlers {
+		if h.opts.MaxAttempts > 0 {
+			limits[k] = h.opts.MaxAttempts
+		}
+	}
+	perKind, err := json.Marshal(limits)
+	if err != nil {
+		return fmt.Errorf("encode job limits: %w", err)
+	}
+	_, err = q.db.ExecContext(ctx, `
 UPDATE jobs SET
-  status = CASE WHEN attempts >= ?1 THEN 'failed' ELSE 'queued' END,
-  error = CASE WHEN attempts >= ?1 THEN 'interrupted too many times' ELSE error END,
+  status = CASE WHEN attempts >= COALESCE((SELECT value FROM json_each(?4) WHERE key = jobs.kind), ?1) THEN 'failed' ELSE 'queued' END,
+  error = CASE WHEN attempts >= COALESCE((SELECT value FROM json_each(?4) WHERE key = jobs.kind), ?1) THEN 'interrupted too many times' ELSE error END,
   updated_at = ?2
-WHERE status = 'running' AND kind IN ('image.poster', 'image.backdrop')`, q.maxAttempts, q.stamp(q.now()))
+WHERE status = 'running' AND kind IN (SELECT value FROM json_each(?3))`, q.maxAttempts, q.stamp(q.now()), string(kinds), string(perKind))
 	return err
 }
 
@@ -141,13 +157,19 @@ type claimed struct {
 func (q *Queue) claim(ctx context.Context) (claimed, bool, error) {
 	var c claimed
 	now := q.stamp(q.now())
-	err := q.db.QueryRowContext(ctx, `
+	kinds, err := json.Marshal(q.kinds())
+	if err != nil {
+		return c, false, fmt.Errorf("encode job kinds: %w", err)
+	}
+	// Artwork first, then new registrations, then backfill, so a large backfill
+	// never delays the poster of a work the user just added.
+	err = q.db.QueryRowContext(ctx, `
 UPDATE jobs SET status = 'running', attempts = attempts + 1, updated_at = ?1
 WHERE id = (
   SELECT id FROM jobs
-  WHERE status = 'queued' AND kind IN ('image.poster', 'image.backdrop') AND run_after <= ?1
-  ORDER BY run_after, created_at, id LIMIT 1)
-RETURNING id, kind, subject_id, attempts`, now).Scan(&c.id, &c.kind, &c.subject, &c.attempts)
+  WHERE status = 'queued' AND kind IN (SELECT value FROM json_each(?2)) AND run_after <= ?1
+  ORDER BY priority, run_after, created_at, id LIMIT 1)
+RETURNING id, kind, subject_id, attempts`, now, string(kinds)).Scan(&c.id, &c.kind, &c.subject, &c.attempts)
 	if errors.Is(err, sql.ErrNoRows) {
 		return c, false, nil
 	}
@@ -180,6 +202,9 @@ func writeCtx(ctx context.Context) (context.Context, context.CancelFunc) {
 }
 
 func (q *Queue) process(ctx context.Context, j claimed, notify func(Event)) error {
+	if h, ok := q.handlers[j.kind]; ok {
+		return q.runHandler(ctx, j, h, notify)
+	}
 	kind := images.Poster
 	if j.kind == KindImageBackdrop {
 		kind = images.Backdrop
@@ -310,12 +335,20 @@ func (q *Queue) finish(ctx context.Context, j claimed, status, msg string, notif
 
 // requeue puts the job back. refund gives the attempt back (used on shutdown).
 func (q *Queue) requeue(ctx context.Context, j claimed, refund bool, msg string) error {
+	at := q.now().Add(q.backoff(j.attempts))
+	if refund {
+		at = q.now()
+	}
+	return q.requeueAt(ctx, j, at, refund, msg)
+}
+
+func (q *Queue) requeueAt(ctx context.Context, j claimed, runAfter time.Time, refund bool, msg string) error {
 	wctx, cancel := writeCtx(ctx)
 	defer cancel()
 	now := q.now()
-	runAfter, attempts := now.Add(q.backoff(j.attempts)), j.attempts
+	attempts := j.attempts
 	if refund {
-		runAfter, attempts = now, j.attempts-1
+		attempts = j.attempts - 1
 	}
 	var errText any
 	if msg != "" {

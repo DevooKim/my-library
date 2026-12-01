@@ -200,8 +200,14 @@ func (c *Client) get(ctx context.Context, path string, q url.Values, out any) er
 		return fmt.Errorf("send TMDB request: %w", catalog.ErrUpstream)
 	}
 	defer res.Body.Close()
-	if res.StatusCode == http.StatusNotFound {
+	switch {
+	case res.StatusCode == http.StatusNotFound:
 		return catalog.ErrNotFound
+	case res.StatusCode == http.StatusTooManyRequests:
+		return catalog.RateLimitError{RetryAfter: retryAfter(res.Header.Get("Retry-After"))}
+	case res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusForbidden:
+		// A rejected key behaves like a missing one: retrying will not help.
+		return fmt.Errorf("TMDB HTTP %d: %w", res.StatusCode, catalog.ErrNotConfigured)
 	}
 	if res.StatusCode != http.StatusOK {
 		return fmt.Errorf("TMDB HTTP %d: %w", res.StatusCode, catalog.ErrUpstream)
@@ -212,6 +218,91 @@ func (c *Client) get(ctx context.Context, path string, q url.Values, out any) er
 		return fmt.Errorf("read TMDB metadata: %w", catalog.ErrUpstream)
 	}
 	return nil
+}
+
+// retryAfter reads a Retry-After seconds value, capped at 15 minutes.
+func retryAfter(v string) time.Duration {
+	n, err := strconv.Atoi(strings.TrimSpace(v))
+	if err != nil || n <= 0 {
+		return 0
+	}
+	return min(time.Duration(n)*time.Second, 15*time.Minute)
+}
+
+// Configured reports whether a TMDB key or token is set.
+func (c *Client) Configured() bool { return c.key != "" || c.token != "" }
+
+// WatchRegion is the only region whose providers are stored.
+const WatchRegion = "KR"
+
+type watchEntry struct {
+	ID       int64  `json:"provider_id"`
+	Name     string `json:"provider_name"`
+	LogoPath string `json:"logo_path"`
+	Priority int64  `json:"display_priority"`
+}
+
+// WatchProviders returns the KR subscription (flatrate) providers of a movie,
+// a series, or, for a season source ID, its series. Rent and buy are ignored.
+// An empty list means TMDB has no KR flatrate entry.
+func (c *Client) WatchProviders(ctx context.Context, kind, sourceID string) (catalog.Watch, error) {
+	out := catalog.Watch{Region: WatchRegion, Scope: catalog.WatchScopeTitle}
+	path := ""
+	if series, _, ok := parseSeasonID(sourceID); ok && kind == catalog.TV {
+		path, out.Scope = "/tv/"+series+"/watch/providers", catalog.WatchScopeSeries
+	} else if validKind(kind) && numericID(sourceID) {
+		path = "/" + kind + "/" + sourceID + "/watch/providers"
+	} else {
+		return catalog.Watch{}, catalog.ErrInvalidInput
+	}
+	var body struct {
+		Results map[string]struct {
+			Flatrate []watchEntry `json:"flatrate"`
+		} `json:"results"`
+	}
+	if err := c.get(ctx, path, url.Values{}, &body); err != nil {
+		return catalog.Watch{}, err
+	}
+	out.Providers = cleanProviders(body.Results[WatchRegion].Flatrate)
+	return out, nil
+}
+
+// ProviderCatalog lists every KR watch provider TMDB knows for movies and TV
+// (all monetization types), merged by provider ID.
+func (c *Client) ProviderCatalog(ctx context.Context) ([]catalog.WatchProvider, error) {
+	var all []watchEntry
+	for _, kind := range []string{catalog.Movie, catalog.TV} {
+		var body struct{ Results []watchEntry }
+		if err := c.get(ctx, "/watch/providers/"+kind, url.Values{"watch_region": {WatchRegion}}, &body); err != nil {
+			return nil, err
+		}
+		all = append(all, body.Results...)
+	}
+	return cleanProviders(all), nil
+}
+
+// cleanProviders drops invalid and repeated IDs and sorts by display priority.
+func cleanProviders(in []watchEntry) []catalog.WatchProvider {
+	out := make([]catalog.WatchProvider, 0, len(in))
+	seen := map[int64]bool{}
+	for _, p := range in {
+		name := strings.TrimSpace(p.Name)
+		if p.ID <= 0 || name == "" || seen[p.ID] {
+			continue
+		}
+		seen[p.ID] = true
+		out = append(out, catalog.WatchProvider{ID: p.ID, Name: name, LogoURL: LogoURL(p.LogoPath), Priority: p.Priority})
+	}
+	slices.SortStableFunc(out, func(a, b catalog.WatchProvider) int { return cmp.Compare(a.Priority, b.Priority) })
+	return out
+}
+
+// LogoURL is the TMDB CDN URL of a provider logo path, or "".
+func LogoURL(path string) string {
+	if u := artwork("w154", path); len(u) == 1 {
+		return u[0]
+	}
+	return ""
 }
 
 func (w work) metadata(kind string) catalog.Metadata {

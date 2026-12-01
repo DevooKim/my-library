@@ -114,13 +114,21 @@ export async function patchRound(id: string, number: number, body: RoundPatch) {
   return data.rounds
 }
 
-export type CastRefreshResult = components['schemas']['CastRefreshResult']
+export type Platform = components['schemas']['Platform']
+export type WatchProviders = components['schemas']['WatchProviders']
 
-export async function refreshCast(id: string) {
-  const { data, response } = await api.POST('/api/works/{id}/cast-refresh', { params: { path: { id } } })
-  if (!data) throw new ApiError(response.status)
-  return data
-}
+// The fixed "어디서 봤나요" list with locally stored logos. Logos arrive after the first
+// background run; a `platforms` event refetches it, and so does the next visit.
+export const platformsQuery = queryOptions({
+  queryKey: ['platforms'],
+  retry: false,
+  staleTime: 60_000,
+  queryFn: async ({ signal }) => {
+    const { data, response } = await api.GET('/api/platforms', { signal })
+    if (!data) throw new ApiError(response.status)
+    return data.platforms
+  },
+})
 
 export type Stats = components['schemas']['Stats']
 

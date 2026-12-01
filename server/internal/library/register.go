@@ -374,6 +374,13 @@ func (r *Registrar) insert(ctx context.Context, q *db.Queries, req RegisterReque
 			return Registration{}, fmt.Errorf("enqueue images: %w", err)
 		}
 	}
+	// Streaming providers are fetched after commit by the job queue, so a slow
+	// or failing TMDB never blocks or fails the registration itself.
+	if meta.Source == catalog.TMDB && (meta.Type == catalog.Movie || meta.Type == catalog.TV) {
+		if _, err := jobs.Enqueue(ctx, tx, jobs.KindTMDBWatch, id, jobs.PriorityNew); err != nil {
+			return Registration{}, fmt.Errorf("enqueue watch providers: %w", err)
+		}
+	}
 	row, err := qtx.GetWork(ctx, id)
 	if err != nil {
 		return Registration{}, fmt.Errorf("load new work: %w", err)

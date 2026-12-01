@@ -76,7 +76,8 @@ DELETE FROM work_tags WHERE work_id = ?;
 DELETE FROM entries WHERE work_id = ?;
 
 -- name: DeleteWorkJobs :exec
-DELETE FROM jobs WHERE subject_id = ? AND kind IN ('image.poster', 'image.backdrop');
+-- Every job whose subject is a work. Provider-level jobs (watch.*) are shared and stay.
+DELETE FROM jobs WHERE subject_id = ? AND kind IN ('image.poster', 'image.backdrop', 'tmdb.cast', 'tmdb.watch');
 
 -- name: DeleteWork :execrows
 DELETE FROM works WHERE id = ?;
@@ -120,3 +121,39 @@ SELECT EXISTS (SELECT 1 FROM rounds WHERE work_id = ? AND number > 1);
 -- name: SetWorkCast :execrows
 -- Only extra.cast changes; json_set keeps the other keys, including image job candidates.
 UPDATE works SET extra = json_set(extra, '$.cast', json(sqlc.arg(cast))) WHERE id = sqlc.arg(id);
+
+-- name: ListWatchProviders :many
+SELECT * FROM watch_providers ORDER BY id;
+
+-- name: GetWatchProvider :one
+SELECT * FROM watch_providers WHERE id = ?;
+
+-- name: UpsertWatchProvider :exec
+-- A stored logo is kept even when TMDB later lists a different logo source.
+INSERT INTO watch_providers (id, name, logo_source, updated_at) VALUES (?, ?, ?, ?)
+ON CONFLICT (id) DO UPDATE SET
+    name = excluded.name,
+    logo_source = CASE WHEN watch_providers.logo_path IS NULL THEN excluded.logo_source ELSE watch_providers.logo_source END,
+    updated_at = excluded.updated_at;
+
+-- name: SetWatchProviderLogo :execrows
+UPDATE watch_providers SET logo_path = ?, updated_at = ?
+WHERE id = ? AND logo_source = ? AND logo_path IS NULL;
+
+-- name: SetWorkCastIfEmpty :execrows
+-- Backfill only: never replaces a stored cast. 0 rows means filled meanwhile or deleted.
+UPDATE works SET extra = json_set(extra, '$.cast', json(sqlc.arg(cast)))
+WHERE id = sqlc.arg(id) AND COALESCE(json_array_length(extra, '$.cast'), 0) = 0;
+
+-- name: SetWorkWatch :execrows
+-- Only extra.watch changes; 0 rows means the work was deleted meanwhile.
+UPDATE works SET extra = json_set(extra, '$.watch', json(sqlc.arg(watch))) WHERE id = sqlc.arg(id);
+
+-- name: GetWorkSource :one
+SELECT type, source, source_id, CAST(COALESCE(json_array_length(extra, '$.cast'), 0) AS INTEGER) AS cast_count
+FROM works WHERE id = ?;
+
+-- name: ListTMDBBackfill :many
+SELECT id, CAST(COALESCE(json_array_length(extra, '$.cast'), 0) AS INTEGER) AS cast_count,
+    CAST(json_type(extra, '$.watch') IS NOT NULL AS INTEGER) AS has_watch
+FROM works WHERE source = 'tmdb' AND type IN ('movie', 'tv') ORDER BY created_at DESC, id;

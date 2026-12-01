@@ -1,10 +1,10 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
-import { Bookmark, Check, Pencil, Play, Plus, RefreshCw, Star, Trash2, X } from 'lucide-react'
-import { createContext, useContext, useLayoutEffect, useRef, useState } from 'react'
-import type { FormEvent, KeyboardEvent, PointerEvent } from 'react'
-import { addRound, deleteWork, patchRound, refreshCast, requestKey, roundsQuery, workQuery, worksQuery } from './api'
-import type { Round } from './api'
+import { Bookmark, Check, Clapperboard, Ellipsis, Pencil, Play, Plus, Star, Trash2, X } from 'lucide-react'
+import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import type { FormEvent, KeyboardEvent, PointerEvent, RefObject } from 'react'
+import { addRound, deleteWork, patchRound, platformsQuery, requestKey, roundsQuery, workQuery, worksQuery } from './api'
+import type { Platform, Round, WatchProviders } from './api'
 import { ArtLayer, Artwork, artworkColor } from './artwork'
 import { useEditWork } from './entry-saves'
 import { statusLabel, statuses, workLabels, youtubeMeta } from './library'
@@ -125,28 +125,57 @@ function ReviewInput({ review, change }: { review: string | null; change: (revie
     }} />
 }
 
-const platforms = ['넷플릭스', '티빙', '쿠팡플레이', '웨이브', '디즈니+', '왓챠', 'Apple TV+', '극장']
+// Fallback while /api/platforms loads or fails: the same names, without logos.
+// name is the stored value, so it must match the server list exactly.
+const fixedPlatforms: Platform[] = [
+  { key: 'netflix', name: '넷플릭스' }, { key: 'tving', name: '티빙' }, { key: 'coupangplay', name: '쿠팡플레이' },
+  { key: 'wavve', name: '웨이브' }, { key: 'disneyplus', name: '디즈니+' }, { key: 'watcha', name: '왓챠' },
+  { key: 'appletvplus', name: 'Apple TV+' }, { key: 'theater', name: '극장', theater: true },
+]
+const platformNames = fixedPlatforms.map((platform) => platform.name)
 
-function PlatformPicker({ platform, change }: { platform: string | null; change: (platform: string | null) => void }) {
-  const [custom, setCustom] = useState(false)
-  const [draft, setDraft] = useState('')
-  const other = platform !== null && !platforms.includes(platform)
-  const choices = other ? [...platforms, platform] : platforms
-  const commit = () => {
-    const value = draft.trim().slice(0, 40)
-    if (value) change(value)
-    setCustom(false)
-    setDraft('')
-  }
+function usePlatforms() {
+  const query = useQuery(platformsQuery)
+  return query.data?.length ? query.data : fixedPlatforms
+}
+
+// Logo next to a visible name, so the logo itself stays decorative.
+function PlatformMark({ logoUrl, theater }: { logoUrl?: string | null; theater?: boolean }) {
+  if (theater) return <Clapperboard className="platform-mark" size={16} aria-hidden="true" />
+  return logoUrl ? <img className="platform-mark" src={logoUrl} alt="" width={20} height={20} loading="lazy" decoding="async" /> : null
+}
+
+function PlatformPicker({ platform, available, change }: {
+  platform: string | null; available: ReadonlySet<string>; change: (platform: string | null) => void
+}) {
+  const choices = usePlatforms()
+  const noteId = useId()
+  // A value typed in before the list was fixed stays visible and can be cleared, never edited.
+  const other = platform !== null && !choices.some((choice) => choice.name === platform)
   return <div className="platforms" role="group" aria-label="어디서 봤나요">
-    {choices.map((name) => <button key={name} type="button" aria-pressed={platform === name}
-      onClick={() => change(platform === name ? null : name)}>{name}</button>)}
-    {custom
-      ? <input type="text" aria-label="직접 입력" placeholder="직접 입력" maxLength={40} autoFocus value={draft}
-        onChange={(event) => setDraft(event.currentTarget.value)} onBlur={commit}
-        onKeyDown={(event) => { if (event.key === 'Enter') commit(); if (event.key === 'Escape') { setCustom(false); setDraft('') } }} />
-      : <button type="button" className="platform-add" onClick={() => setCustom(true)}>＋ 직접 입력</button>}
+    {choices.map((choice) => {
+      const offered = available.has(choice.key)
+      return <button key={choice.key} type="button" aria-pressed={platform === choice.name} data-available={offered || undefined}
+        aria-describedby={offered ? noteId : undefined} onClick={() => change(platform === choice.name ? null : choice.name)}>
+        <PlatformMark logoUrl={choice.logoUrl} theater={choice.theater} />{choice.name}
+      </button>
+    })}
+    {other && <button type="button" aria-pressed="true" onClick={() => change(null)}>{platform}</button>}
+    {available.size > 0 && <span id={noteId} hidden>볼 수 있는 곳</span>}
   </div>
+}
+
+function WatchSection({ watch }: { watch: WatchProviders }) {
+  const day = displayDate(watch.fetchedAt.slice(0, 10))
+  return <section className="watch" aria-labelledby="watch-title">
+    <h2 id="watch-title">볼 수 있는 곳</h2>
+    {watch.items.length
+      ? <ul className="watch-list">{watch.items.map((item) => <li key={item.key}>
+        <PlatformMark logoUrl={item.logoUrl} />{item.name}
+      </li>)}</ul>
+      : <p className="watch-note">정액제로 볼 수 있는 곳이 없어요.</p>}
+    <p className="watch-source">{watch.scope === 'series' && '시리즈 기준 · '}{day} 확인 · JustWatch 제공</p>
+  </section>
 }
 
 function EntryDate({ label, value, change }: { label: string; value: string | null; change: (date: string | null) => void }) {
@@ -164,21 +193,20 @@ function localToday() {
 }
 
 type RoundValues = { finishedAt: string; rating: number | null; platform: string | null }
-const customPlatform = '__custom'
 
 function RoundForm({ title, initial, withPlatform, save, close }: {
   title: string; initial: RoundValues; withPlatform: boolean; save: (values: RoundValues) => Promise<void>; close: () => void
 }) {
   const [values, setValues] = useState(initial)
-  const [custom, setCustom] = useState(false)
   const [state, setState] = useState<'idle' | 'busy' | 'failed'>('idle')
-  const known = values.platform === null || platforms.includes(values.platform)
+  // An older free-text value is kept as its own option until the user picks another.
+  const kept = initial.platform !== null && !platformNames.includes(initial.platform) ? initial.platform : null
   const submit = async (event: FormEvent) => {
     event.preventDefault()
     if (state === 'busy' || !values.finishedAt) return
     setState('busy')
     try {
-      await save({ ...values, platform: values.platform?.trim().slice(0, 40) || null })
+      await save(values)
     } catch {
       setState('failed')
     }
@@ -191,17 +219,11 @@ function RoundForm({ title, initial, withPlatform, save, close }: {
         onChange={(event) => setValues({ ...values, finishedAt: event.currentTarget.value })} /></label>
       <Stars rating={values.rating} change={(next) => setValues((current) => ({ ...current, rating: next(current.rating) }))} />
       {withPlatform && <label className="round-platform">어디서
-        <select value={custom || !known ? customPlatform : values.platform ?? ''} onChange={(event) => {
-          const value = event.currentTarget.value
-          setCustom(value === customPlatform)
-          if (value !== customPlatform) setValues({ ...values, platform: value || null })
-        }}>
+        <select value={values.platform ?? ''} onChange={(event) => setValues({ ...values, platform: event.currentTarget.value || null })}>
           <option value="">선택 안 함</option>
-          {platforms.map((name) => <option key={name} value={name}>{name}</option>)}
-          <option value={customPlatform}>직접 입력</option>
+          {platformNames.map((name) => <option key={name} value={name}>{name}</option>)}
+          {kept && <option value={kept}>{kept}</option>}
         </select>
-        {(custom || !known) && <input type="text" aria-label="플랫폼 직접 입력" placeholder="직접 입력" maxLength={40} value={values.platform ?? ''}
-          onChange={(event) => setValues({ ...values, platform: event.currentTarget.value || null })} />}
       </label>}
     </div>
     {state === 'failed' && <p className="round-error" role="alert">저장하지 못했어요. 다시 시도해 주세요.</p>}
@@ -274,38 +296,63 @@ function Rounds({ work }: { work: Work }) {
   </section>
 }
 
-// Fills or updates the billed cast of a TMDB movie or TV work. Only the cast changes.
-function CastRefresh({ work }: { work: Work }) {
-  const client = useQueryClient()
-  const [state, setState] = useState<'idle' | 'busy' | 'done' | 'empty' | 'failed'>('idle')
-  const run = async () => {
-    setState('busy')
-    let result
-    try {
-      result = await refreshCast(work.id)
-    } catch {
-      setState('failed')
-      return
+// ⋯ menu for rarely used actions. Opening it focuses its first item; Esc, Tab or a
+// tap outside closes it and, when focus was inside, returns focus to the trigger.
+function DetailMenu({ trigger, onDelete }: { trigger: RefObject<HTMLButtonElement | null>; onDelete: () => void }) {
+  const [open, setOpen] = useState(false)
+  const menu = useRef<HTMLDivElement>(null)
+  const menuId = useId()
+  useEffect(() => {
+    if (!open) return
+    menu.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus()
+    const outside = (event: globalThis.PointerEvent) => {
+      const target = event.target
+      if (target instanceof Node && !menu.current?.contains(target) && !trigger.current?.contains(target)) setOpen(false)
     }
-    // Only cast comes from the server here; pending entry edits stay as they are.
-    const cast = result.work.cast
-    client.setQueryData(workQuery(work.id).queryKey, (current) => current && { ...current, cast })
-    client.setQueryData(worksQuery.queryKey, (list) => list?.map((item) => item.id === work.id ? { ...item, cast } : item))
-    setState(result.updated ? 'done' : 'empty')
+    document.addEventListener('pointerdown', outside)
+    return () => document.removeEventListener('pointerdown', outside)
+  }, [open, trigger])
+  const close = () => {
+    setOpen(false)
+    trigger.current?.focus()
   }
-  const message = { idle: '', busy: '', done: '출연진을 새로 받았어요.', empty: '받을 출연진 정보가 없어요. 기존 정보는 그대로예요.', failed: '받지 못했어요. 기존 정보는 그대로예요.' }[state]
-  return <div className="cast-refresh">
-    <button type="button" disabled={state === 'busy'} onClick={() => void run()}>
-      <RefreshCw size={15} aria-hidden="true" />{state === 'busy' ? '받는 중…' : '출연진 새로 받기'}
+  const onMenuKey = (event: KeyboardEvent<HTMLDivElement>) => {
+    const items = [...(menu.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])]
+    const index = items.findIndex((item) => item === document.activeElement)
+    const move = { ArrowDown: index + 1, ArrowUp: index - 1, Home: 0, End: items.length - 1 }[event.key]
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      event.stopPropagation()
+      close()
+    } else if (event.key === 'Tab') {
+      setOpen(false)
+    } else if (move !== undefined && items.length) {
+      event.preventDefault()
+      items[(move + items.length) % items.length]?.focus()
+    }
+  }
+  return <div className="detail-menu">
+    <button type="button" ref={trigger} className="detail-menu-trigger" aria-label="더보기" aria-haspopup="menu" aria-expanded={open}
+      aria-controls={open ? menuId : undefined} onClick={() => setOpen(!open)}
+      onKeyDown={(event) => { if (event.key === 'ArrowDown' && !open) { event.preventDefault(); setOpen(true) } }}>
+      <Ellipsis size={20} aria-hidden="true" />
     </button>
-    {message && <span role={state === 'failed' ? 'alert' : 'status'} className={state === 'failed' ? 'cast-error' : undefined}>{message}</span>}
+    {open && <div className="detail-menu-list" role="menu" id={menuId} aria-label="더보기" ref={menu} onKeyDown={onMenuKey}>
+      <button type="button" role="menuitem" tabIndex={-1} className="danger" onClick={() => { setOpen(false); onDelete() }}>
+        <Trash2 size={15} aria-hidden="true" />기록 삭제
+      </button>
+    </div>}
   </div>
 }
 
-function DeleteWork({ work }: { work: Work }) {
-  const [step, setStep] = useState<'idle' | 'confirm' | 'busy' | 'failed'>('idle')
+// The delete confirmation. It opens with focus on 취소, so a held or repeated
+// Enter from the menu can never confirm by itself.
+function DeleteConfirm({ work, close }: { work: Work; close: () => void }) {
+  const [step, setStep] = useState<'confirm' | 'busy' | 'failed'>('confirm')
+  const cancel = useRef<HTMLButtonElement>(null)
   const client = useQueryClient()
   const navigate = useNavigate()
+  useEffect(() => { cancel.current?.focus() }, [])
   const remove = async () => {
     setStep('busy')
     try {
@@ -320,18 +367,19 @@ function DeleteWork({ work }: { work: Work }) {
     void client.invalidateQueries({ queryKey: ['search'] })
     void navigate({ to: '/', replace: true })
   }
-  if (step === 'idle') return <div className="delete-work">
-    <button type="button" onClick={() => setStep('confirm')}><Trash2 size={15} aria-hidden="true" />기록 삭제</button>
-  </div>
-  return <div className="delete-work" role="group" aria-label="기록 삭제 확인">
-    <span>{step === 'failed' ? '삭제하지 못했어요. 다시 시도할까요?' : `‘${work.title}’ 기록을 지울까요? 되돌릴 수 없어요.`}</span>
+  return <div className="delete-work" role="group" aria-label="기록 삭제 확인"
+    onKeyDown={(event) => { if (event.key === 'Escape' && step !== 'busy') { event.stopPropagation(); close() } }}>
+    <span role={step === 'failed' ? 'alert' : undefined}>{step === 'failed' ? '삭제하지 못했어요. 다시 시도할까요?' : `‘${work.title}’ 기록을 지울까요? 되돌릴 수 없어요.`}</span>
     <button type="button" className="danger" disabled={step === 'busy'} onClick={() => void remove()}>삭제</button>
-    <button type="button" disabled={step === 'busy'} onClick={() => setStep('idle')}>취소</button>
+    <button type="button" ref={cancel} disabled={step === 'busy'} onClick={close}>취소</button>
   </div>
 }
 
 export function WorkDetails({ work, artwork }: { work: Work; artwork?: string }) {
   const [playing, setPlaying] = useState(false)
+  const [deleting, setDeleting] = useState<string | null>(null)
+  const menuTrigger = useRef<HTMLButtonElement>(null)
+  const available = new Set(work.watchProviders?.items.map((item) => item.key))
   const update = useEditWork(work.id)
   const video = work.type === 'youtube'
   const screenWork = work.type === 'movie' || work.type === 'tv'
@@ -355,17 +403,21 @@ export function WorkDetails({ work, artwork }: { work: Work; artwork?: string })
           </Artwork>}
       </div>
       <div className="detail-heading">
-        <p className="eyebrow">{workLabels[work.type]}</p>
+        <div className="detail-top">
+          <p className="eyebrow">{workLabels[work.type]}</p>
+          <DetailMenu trigger={menuTrigger} onDelete={() => setDeleting(work.id)} />
+        </div>
         <h1>{work.title}</h1>
         {metadata.some(Boolean) && <p className="detail-meta">{metadata.filter(Boolean).join(' · ')}</p>}
         {!video && creator && <p className="detail-meta">{creator}</p>}
         {screenWork && !!work.cast?.length && <p className="detail-meta detail-cast">출연 {work.cast.join(', ')}</p>}
+        {deleting === work.id && <DeleteConfirm key={work.id} work={work} close={() => { setDeleting(null); menuTrigger.current?.focus() }} />}
       </div>
       <div className="detail-body">
         <Stars rating={work.rating} change={(next) => update((current) => ({ rating: next(current.rating) }))} />
         <StatusControl work={work} change={(status) => update({ status })} />
         <ReviewInput review={work.review} change={(review) => update({ review })} />
-        {(work.type === 'movie' || work.type === 'tv') && <PlatformPicker platform={work.platform} change={(platform) => update({ platform })} />}
+        {screenWork && <PlatformPicker platform={work.platform} available={available} change={(platform) => update({ platform })} />}
         <div className="entry-dates">
           <EntryDate label="시작일" value={work.startedAt} change={(startedAt) => update({ startedAt })} />
           <EntryDate label="완료일" value={work.finishedAt} change={(finishedAt) => update({ finishedAt })} />
@@ -373,8 +425,7 @@ export function WorkDetails({ work, artwork }: { work: Work; artwork?: string })
         <Rounds work={work} />
         {work.description && <Plot description={work.description} />}
         {!!work.genres?.length && <ul className="genres" aria-label="장르">{work.genres.map((genre) => <li key={genre}>{genre}</li>)}</ul>}
-        {screenWork && work.source === 'tmdb' && <CastRefresh key={work.id} work={work} />}
-        <DeleteWork work={work} />
+        {screenWork && work.watchProviders && <WatchSection watch={work.watchProviders} />}
       </div>
     </div>
   </article>

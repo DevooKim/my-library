@@ -15,8 +15,8 @@ import (
 // WorkEvent tells clients to refetch a work (and lists containing it).
 // Events are not replayed: refetch the library after reconnecting.
 type WorkEvent struct {
-	WorkID string `json:"workId"`
-	Change string `json:"change" enum:"created,deleted,image" doc:"image: an artwork job finished; see imageKind and imageStatus."`
+	WorkID string `json:"workId" doc:"Empty for change=platforms."`
+	Change string `json:"change" enum:"created,deleted,image,metadata,platforms" doc:"image: an artwork job finished; see imageKind and imageStatus. metadata: background TMDB data (cast, streaming providers) was stored; refetch the work. platforms: a streaming provider logo or the provider catalog was stored; workId is empty, refetch /api/platforms and open works."`
 	// Set for change=image.
 	ImageKind   string `json:"imageKind,omitempty" enum:"poster,backdrop"`
 	ImageStatus string `json:"imageStatus,omitempty" enum:"done,failed,skipped" doc:"done means posterUrl/backdropUrl, color and thumbhash are already updated."`
@@ -61,6 +61,17 @@ func (h *Hub) JobEvent(ev jobs.Event) {
 		kind = "poster"
 	case jobs.KindImageBackdrop:
 		kind = "backdrop"
+	case jobs.KindTMDBCast, jobs.KindTMDBWatch:
+		if ev.Status == jobs.StatusDone {
+			h.Publish(WorkEvent{WorkID: ev.SubjectID, Change: "metadata"})
+		}
+		return
+	case jobs.KindWatchLogo, jobs.KindWatchCatalog:
+		// Logos are shared by many works, so there is no single work to name.
+		if ev.Status == jobs.StatusDone {
+			h.Publish(WorkEvent{Change: "platforms"})
+		}
+		return
 	default:
 		return
 	}
@@ -109,7 +120,7 @@ func registerEvents(api huma.API, hub *Hub) {
 		Method:      http.MethodGet,
 		Path:        "/api/events",
 		Summary:     "Library change stream",
-		Description: "Server-sent `work` events for registrations, undo and artwork jobs. Comment heartbeats every 25s. Events are not replayed, so refetch after reconnecting.",
+		Description: "Server-sent `work` events for registrations, undo, artwork jobs, background metadata and provider logos. Comment heartbeats every 25s. Events are not replayed, so refetch after reconnecting.",
 	}, map[string]any{"work": WorkEvent{}}, func(ctx context.Context, _ *struct{}, send sse.Sender) {
 		if hub == nil {
 			return

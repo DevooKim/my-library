@@ -44,6 +44,8 @@ type Work struct {
 	StartedAt  *string `json:"startedAt" format:"date"`
 	FinishedAt *string `json:"finishedAt" format:"date"`
 	UpdatedAt  string  `json:"updatedAt" format:"date-time"`
+	// WatchProviders is only on the single-work responses (get-work, patch-entry).
+	WatchProviders *WatchProviders `json:"watchProviders,omitempty" doc:"KR subscription services from TMDB (JustWatch), detail only. Absent until checked or for non-TMDB works."`
 }
 
 func FromRow(work db.Work, entry db.Entry) (Work, error) {

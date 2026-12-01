@@ -192,10 +192,19 @@ func inspect(ctx context.Context, path string, m *Manifest) ([]string, error) {
 	return referencedImages(ctx, conn)
 }
 
-// referencedImages returns stored image file names. Paths that are not
+// referencedImages returns stored image file names (artwork and provider logos). Paths that are not
 // content-hash image names (fixtures, junk) are ignored, as the API does.
 func referencedImages(ctx context.Context, conn *sql.DB) ([]string, error) {
-	rows, err := conn.QueryContext(ctx, `SELECT poster_path FROM works WHERE poster_path IS NOT NULL UNION SELECT backdrop_path FROM works WHERE backdrop_path IS NOT NULL`)
+	query := `SELECT poster_path FROM works WHERE poster_path IS NOT NULL UNION SELECT backdrop_path FROM works WHERE backdrop_path IS NOT NULL`
+	// Provider logos (schema 4+). Older snapshots, checked before migrating on restore, have no such table.
+	var logos int
+	if err := conn.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'watch_providers'`).Scan(&logos); err != nil {
+		return nil, fmt.Errorf("list images: %w", err)
+	}
+	if logos > 0 {
+		query += ` UNION SELECT logo_path FROM watch_providers WHERE logo_path IS NOT NULL`
+	}
+	rows, err := conn.QueryContext(ctx, query)
 	if err != nil {
 		return nil, fmt.Errorf("list images: %w", err)
 	}

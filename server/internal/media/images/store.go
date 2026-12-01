@@ -24,6 +24,7 @@ type Kind string
 const (
 	Poster   Kind = "poster"
 	Backdrop Kind = "backdrop"
+	Logo     Kind = "logo" // streaming service logos
 )
 
 const (
@@ -99,8 +100,11 @@ func (s *Store) Save(ctx context.Context, kind Kind, candidates []string) (Resul
 
 func (s *Store) process(img imageSource, kind Kind) (Result, error) {
 	box := posterBox
-	if kind == Backdrop {
+	switch kind {
+	case Backdrop:
 		box = backdropBox
+	case Logo:
+		box = logoBox
 	}
 	flat := flatten(img)
 	out := resizeFit(flat, box.w, box.h)

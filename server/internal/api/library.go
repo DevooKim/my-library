@@ -131,6 +131,9 @@ func getWork(ctx context.Context, q *db.Queries, id string) (*workOutput, error)
 	if err != nil {
 		return nil, libraryError(err)
 	}
+	if err := library.AttachWatch(ctx, q, &work, row.Work.Extra); err != nil {
+		return nil, libraryError(err)
+	}
 	return &workOutput{Body: work}, nil
 }
 

@@ -111,13 +111,13 @@ INSERT INTO entries (id, work_id, status, rating, review, started_at, finished_a
 		t.Fatal(err)
 	}
 
-	// The real startup path applies 00003.
+	// The real startup path applies 00003 and later.
 	migrated, err := Open(ctx, path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer migrated.Close()
-	if v, err := SchemaVersion(ctx, migrated); err != nil || v != 3 {
+	if v, err := SchemaVersion(ctx, migrated); err != nil || v < 3 {
 		t.Fatalf("schema version = %d, %v", v, err)
 	}
 	if after := dumpEntries(t, migrated); !reflect.DeepEqual(before, after) {
@@ -145,7 +145,7 @@ INSERT INTO entries (id, work_id, status, rating, review, started_at, finished_a
 	if got := dumpRounds(t, migrated); len(got) != len(want) {
 		t.Fatalf("rounds after refused down = %v", got)
 	}
-	if v, err := SchemaVersion(ctx, migrated); err != nil || v != 3 {
+	if v, err := SchemaVersion(ctx, migrated); err != nil || v < 3 {
 		t.Fatalf("schema version after refused down = %d, %v", v, err)
 	}
 }

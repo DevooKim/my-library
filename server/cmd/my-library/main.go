@@ -124,7 +124,19 @@ func run() error {
 
 	// One worker per database. It stops before conn.Close (deferred above runs last).
 	hub := api.NewHub()
-	queue := jobs.New(conn, images.New(dataDir, nil))
+	store := images.New(dataDir, nil)
+	queue := jobs.New(conn, store)
+
+	// Keys come from the environment only; a missing key disables that provider.
+	screen := tmdb.New()
+	providers := library.Providers{
+		Screen: screen, Video: youtube.New(), Watch: screen,
+		Books: []library.BookSource{{Source: catalog.Kakao, Client: books.NewKakao()}, {Source: catalog.Naver, Client: books.NewNaver()}},
+	}
+	// Cast and streaming providers for existing works are filled in the
+	// background. Each work is queued at most once per kind across restarts.
+	library.NewMetadataJobs(conn, providers, store, 0).Register(queue)
+	library.LogBackfill(library.EnqueueBackfill(ctx, conn, providers))
 	workerCtx, stopWorker := context.WithCancel(ctx)
 	workerDone := make(chan struct{})
 	go func() {
@@ -138,11 +150,6 @@ func run() error {
 		<-workerDone
 	}()
 
-	// Keys come from the environment only; a missing key disables that provider.
-	providers := library.Providers{
-		Screen: tmdb.New(), Video: youtube.New(),
-		Books: []library.BookSource{{Source: catalog.Kakao, Client: books.NewKakao()}, {Source: catalog.Naver, Client: books.NewNaver()}},
-	}
 	server := &http.Server{
 		Addr: ":" + port,
 		Handler: api.New(dist, conn, api.Options{

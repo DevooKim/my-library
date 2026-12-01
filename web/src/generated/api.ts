@@ -90,7 +90,7 @@ export interface paths {
         };
         /**
          * Library change stream
-         * @description Server-sent `work` events for registrations, undo and artwork jobs. Comment heartbeats every 25s. Events are not replayed, so refetch after reconnecting.
+         * @description Server-sent `work` events for registrations, undo, artwork jobs, background metadata and provider logos. Comment heartbeats every 25s. Events are not replayed, so refetch after reconnecting.
          */
         get: operations["events"];
         put?: never;
@@ -130,6 +130,26 @@ export interface paths {
          * @description Human-readable JSON of every work with its record and tags. Not a restore format; use /api/backup for that.
          */
         get: operations["export-json"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/platforms": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get API platforms
+         * @description The fixed choices for where a work was watched, in display order. name is the value stored in platform. logoUrl is a locally stored TMDB logo (data by JustWatch) once downloaded; theater has an icon instead.
+         */
+        get: operations["list-platforms"];
         put?: never;
         post?: never;
         delete?: never;
@@ -215,26 +235,6 @@ export interface paths {
          * @description Deletes a work with its entry, rounds and tags. Artwork files stay (they may be shared).
          */
         delete: operations["delete-work"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/works/{id}/cast-refresh": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Post API works by ID cast refresh
-         * @description Fetches the billed cast (top 5) of a TMDB movie or TV work again and stores it. Only extra.cast changes; metadata, record, rounds and artwork stay. A failure or empty credits keeps the stored cast.
-         */
-        post: operations["refresh-cast"];
-        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -348,16 +348,6 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
-        CastRefreshResult: {
-            /**
-             * Format: uri
-             * @description A URL to the JSON Schema for this object.
-             * @example https://example.com/schemas/CastRefreshResult.json
-             */
-            readonly $schema?: string;
-            updated: boolean;
-            work: components["schemas"]["Work"];
-        };
         EntryPatch: {
             /**
              * Format: uri
@@ -559,10 +549,26 @@ export interface components {
             /** @description Client retry key: repeating it never adds a second round. */
             requestId?: string;
         };
+        Platform: {
+            key: string;
+            logoUrl?: string;
+            name: string;
+            /** @description The cinema choice; shown with an icon instead of a logo. */
+            theater?: boolean;
+        };
         PlatformBucket: {
             platform: string;
             /** Format: int64 */
             rounds: number;
+        };
+        PlatformsOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/PlatformsOutputBody.json
+             */
+            readonly $schema?: string;
+            platforms: components["schemas"]["Platform"][];
         };
         RatingBucket: {
             /** Format: int64 */
@@ -809,6 +815,30 @@ export interface components {
             readonly $schema?: string;
             undoToken: string;
         };
+        WatchItem: {
+            /** @description Fixed platform key (netflix, tving, ...) or tmdb-<id>. */
+            key: string;
+            logoUrl?: string;
+            name: string;
+            /** @description The matching fixed platform value for entries.platform, if any. */
+            platform?: string;
+        };
+        WatchProviders: {
+            /**
+             * Format: date-time
+             * @description When TMDB was asked. Availability changes over time.
+             */
+            fetchedAt: string;
+            /** @description Empty means checked and none. */
+            items: components["schemas"]["WatchItem"][];
+            /** @description Always KR. */
+            region: string;
+            /**
+             * @description series: a season shows its series' providers.
+             * @enum {string}
+             */
+            scope: "title" | "series";
+        };
         Work: {
             /**
              * Format: uri
@@ -860,13 +890,15 @@ export interface components {
             /** Format: date-time */
             updatedAt: string;
             videoId?: string;
+            /** @description KR subscription services from TMDB (JustWatch), detail only. Absent until checked or for non-TMDB works. */
+            watchProviders?: components["schemas"]["WatchProviders"];
         };
         WorkEvent: {
             /**
-             * @description image: an artwork job finished; see imageKind and imageStatus.
+             * @description image: an artwork job finished; see imageKind and imageStatus. metadata: background TMDB data (cast, streaming providers) was stored; refetch the work. platforms: a streaming provider logo or the provider catalog was stored; workId is empty, refetch /api/platforms and open works.
              * @enum {string}
              */
-            change: "created" | "deleted" | "image";
+            change: "created" | "deleted" | "image" | "metadata" | "platforms";
             /** @enum {string} */
             imageKind?: "poster" | "backdrop";
             /**
@@ -874,6 +906,7 @@ export interface components {
              * @enum {string}
              */
             imageStatus?: "done" | "failed" | "skipped";
+            /** @description Empty for change=platforms. */
             workId: string;
         };
     };
@@ -1177,6 +1210,35 @@ export interface operations {
             };
         };
     };
+    "list-platforms": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformsOutputBody"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     search: {
         parameters: {
             query: {
@@ -1464,73 +1526,6 @@ export interface operations {
             };
             /** @description Internal Server Error */
             500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ErrorModel"];
-                };
-            };
-        };
-    };
-    "refresh-cast": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CastRefreshResult"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ErrorModel"];
-                };
-            };
-            /** @description Unprocessable Entity */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ErrorModel"];
-                };
-            };
-            /** @description Internal Server Error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ErrorModel"];
-                };
-            };
-            /** @description Bad Gateway */
-            502: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ErrorModel"];
-                };
-            };
-            /** @description Service Unavailable */
-            503: {
                 headers: {
                     [name: string]: unknown;
                 };

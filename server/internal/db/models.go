@@ -30,6 +30,7 @@ type Job struct {
 	Error     *string
 	CreatedAt string
 	UpdatedAt string
+	Priority  int64
 }
 
 type Round struct {
@@ -47,6 +48,14 @@ type Round struct {
 type Tag struct {
 	ID   string
 	Name string
+}
+
+type WatchProvider struct {
+	ID         int64
+	Name       string
+	LogoSource *string
+	LogoPath   *string
+	UpdatedAt  string
 }
 
 type Work struct {

@@ -41,11 +41,18 @@ type BookSource struct {
 	Client BookClient
 }
 
+// WatchClient is the TMDB watch/providers contract (KR flatrate only).
+type WatchClient interface {
+	WatchProviders(ctx context.Context, kind, sourceID string) (catalog.Watch, error)
+	ProviderCatalog(ctx context.Context) ([]catalog.WatchProvider, error)
+}
+
 // Providers holds the external metadata clients. A nil client is treated as not configured.
 type Providers struct {
 	Screen Screen
 	Video  Video
 	Books  []BookSource
+	Watch  WatchClient
 }
 
 func (p Providers) book(source string) BookClient {

@@ -32,9 +32,10 @@ func (q *Queries) DeleteWork(ctx context.Context, id string) (int64, error) {
 }
 
 const deleteWorkJobs = `-- name: DeleteWorkJobs :exec
-DELETE FROM jobs WHERE subject_id = ? AND kind IN ('image.poster', 'image.backdrop')
+DELETE FROM jobs WHERE subject_id = ? AND kind IN ('image.poster', 'image.backdrop', 'tmdb.cast', 'tmdb.watch')
 `
 
+// Every job whose subject is a work. Provider-level jobs (watch.*) are shared and stay.
 func (q *Queries) DeleteWorkJobs(ctx context.Context, subjectID string) error {
 	_, err := q.db.ExecContext(ctx, deleteWorkJobs, subjectID)
 	return err
@@ -178,6 +179,23 @@ func (q *Queries) GetRegistration(ctx context.Context, id string) (GetRegistrati
 	return i, err
 }
 
+const getWatchProvider = `-- name: GetWatchProvider :one
+SELECT id, name, logo_source, logo_path, updated_at FROM watch_providers WHERE id = ?
+`
+
+func (q *Queries) GetWatchProvider(ctx context.Context, id int64) (WatchProvider, error) {
+	row := q.db.QueryRowContext(ctx, getWatchProvider, id)
+	var i WatchProvider
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.LogoSource,
+		&i.LogoPath,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const getWork = `-- name: GetWork :one
 SELECT works.id, works.type, works.source, works.source_id, works.title, works.original_title, works.creators, works.release_date, works.runtime_min, works.episode_count, works.episode_runtime, works.duration_sec, works.page_count, works.description, works.url, works.poster_path, works.backdrop_path, works.thumbhash, works.dominant_color, works.extra, works.created_at, works.updated_at, entries.id, entries.work_id, entries.status, entries.rating, entries.review, entries.started_at, entries.finished_at, entries.seen_in_progress, entries.seen_done, entries.created_at, entries.updated_at, entries.platform
 FROM entries JOIN works ON works.id = entries.work_id
@@ -227,6 +245,30 @@ func (q *Queries) GetWork(ctx context.Context, id string) (GetWorkRow, error) {
 		&i.Entry.CreatedAt,
 		&i.Entry.UpdatedAt,
 		&i.Entry.Platform,
+	)
+	return i, err
+}
+
+const getWorkSource = `-- name: GetWorkSource :one
+SELECT type, source, source_id, CAST(COALESCE(json_array_length(extra, '$.cast'), 0) AS INTEGER) AS cast_count
+FROM works WHERE id = ?
+`
+
+type GetWorkSourceRow struct {
+	Type      string
+	Source    string
+	SourceID  string
+	CastCount int64
+}
+
+func (q *Queries) GetWorkSource(ctx context.Context, id string) (GetWorkSourceRow, error) {
+	row := q.db.QueryRowContext(ctx, getWorkSource, id)
+	var i GetWorkSourceRow
+	err := row.Scan(
+		&i.Type,
+		&i.Source,
+		&i.SourceID,
+		&i.CastCount,
 	)
 	return i, err
 }
@@ -462,6 +504,74 @@ func (q *Queries) ListRounds(ctx context.Context, workID string) ([]Round, error
 	return items, nil
 }
 
+const listTMDBBackfill = `-- name: ListTMDBBackfill :many
+SELECT id, CAST(COALESCE(json_array_length(extra, '$.cast'), 0) AS INTEGER) AS cast_count,
+    CAST(json_type(extra, '$.watch') IS NOT NULL AS INTEGER) AS has_watch
+FROM works WHERE source = 'tmdb' AND type IN ('movie', 'tv') ORDER BY created_at DESC, id
+`
+
+type ListTMDBBackfillRow struct {
+	ID        string
+	CastCount int64
+	HasWatch  int64
+}
+
+func (q *Queries) ListTMDBBackfill(ctx context.Context) ([]ListTMDBBackfillRow, error) {
+	rows, err := q.db.QueryContext(ctx, listTMDBBackfill)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListTMDBBackfillRow
+	for rows.Next() {
+		var i ListTMDBBackfillRow
+		if err := rows.Scan(&i.ID, &i.CastCount, &i.HasWatch); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listWatchProviders = `-- name: ListWatchProviders :many
+SELECT id, name, logo_source, logo_path, updated_at FROM watch_providers ORDER BY id
+`
+
+func (q *Queries) ListWatchProviders(ctx context.Context) ([]WatchProvider, error) {
+	rows, err := q.db.QueryContext(ctx, listWatchProviders)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []WatchProvider
+	for rows.Next() {
+		var i WatchProvider
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.LogoSource,
+			&i.LogoPath,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listWorks = `-- name: ListWorks :many
 SELECT works.id, works.type, works.source, works.source_id, works.title, works.original_title, works.creators, works.release_date, works.runtime_min, works.episode_count, works.episode_runtime, works.duration_sec, works.page_count, works.description, works.url, works.poster_path, works.backdrop_path, works.thumbhash, works.dominant_color, works.extra, works.created_at, works.updated_at, entries.id, entries.work_id, entries.status, entries.rating, entries.review, entries.started_at, entries.finished_at, entries.seen_in_progress, entries.seen_done, entries.created_at, entries.updated_at, entries.platform
 FROM entries JOIN works ON works.id = entries.work_id
@@ -549,6 +659,31 @@ func (q *Queries) NextRoundNumber(ctx context.Context, workID string) (NextRound
 	return i, err
 }
 
+const setWatchProviderLogo = `-- name: SetWatchProviderLogo :execrows
+UPDATE watch_providers SET logo_path = ?, updated_at = ?
+WHERE id = ? AND logo_source = ? AND logo_path IS NULL
+`
+
+type SetWatchProviderLogoParams struct {
+	LogoPath   *string
+	UpdatedAt  string
+	ID         int64
+	LogoSource *string
+}
+
+func (q *Queries) SetWatchProviderLogo(ctx context.Context, arg SetWatchProviderLogoParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setWatchProviderLogo,
+		arg.LogoPath,
+		arg.UpdatedAt,
+		arg.ID,
+		arg.LogoSource,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const setWorkCast = `-- name: SetWorkCast :execrows
 UPDATE works SET extra = json_set(extra, '$.cast', json(?1)) WHERE id = ?2
 `
@@ -561,6 +696,43 @@ type SetWorkCastParams struct {
 // Only extra.cast changes; json_set keeps the other keys, including image job candidates.
 func (q *Queries) SetWorkCast(ctx context.Context, arg SetWorkCastParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, setWorkCast, arg.Cast, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const setWorkCastIfEmpty = `-- name: SetWorkCastIfEmpty :execrows
+UPDATE works SET extra = json_set(extra, '$.cast', json(?1))
+WHERE id = ?2 AND COALESCE(json_array_length(extra, '$.cast'), 0) = 0
+`
+
+type SetWorkCastIfEmptyParams struct {
+	Cast interface{}
+	ID   string
+}
+
+// Backfill only: never replaces a stored cast. 0 rows means filled meanwhile or deleted.
+func (q *Queries) SetWorkCastIfEmpty(ctx context.Context, arg SetWorkCastIfEmptyParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setWorkCastIfEmpty, arg.Cast, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const setWorkWatch = `-- name: SetWorkWatch :execrows
+UPDATE works SET extra = json_set(extra, '$.watch', json(?1)) WHERE id = ?2
+`
+
+type SetWorkWatchParams struct {
+	Watch interface{}
+	ID    string
+}
+
+// Only extra.watch changes; 0 rows means the work was deleted meanwhile.
+func (q *Queries) SetWorkWatch(ctx context.Context, arg SetWorkWatchParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setWorkWatch, arg.Watch, arg.ID)
 	if err != nil {
 		return 0, err
 	}
@@ -677,4 +849,30 @@ func (q *Queries) UpdateRound(ctx context.Context, arg UpdateRoundParams) (int64
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const upsertWatchProvider = `-- name: UpsertWatchProvider :exec
+INSERT INTO watch_providers (id, name, logo_source, updated_at) VALUES (?, ?, ?, ?)
+ON CONFLICT (id) DO UPDATE SET
+    name = excluded.name,
+    logo_source = CASE WHEN watch_providers.logo_path IS NULL THEN excluded.logo_source ELSE watch_providers.logo_source END,
+    updated_at = excluded.updated_at
+`
+
+type UpsertWatchProviderParams struct {
+	ID         int64
+	Name       string
+	LogoSource *string
+	UpdatedAt  string
+}
+
+// A stored logo is kept even when TMDB later lists a different logo source.
+func (q *Queries) UpsertWatchProvider(ctx context.Context, arg UpsertWatchProviderParams) error {
+	_, err := q.db.ExecContext(ctx, upsertWatchProvider,
+		arg.ID,
+		arg.Name,
+		arg.LogoSource,
+		arg.UpdatedAt,
+	)
+	return err
 }

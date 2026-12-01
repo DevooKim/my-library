@@ -16,6 +16,7 @@ type box struct{ w, h int }
 var (
 	posterBox   = box{600, 900}
 	backdropBox = box{1280, 720}
+	logoBox     = box{184, 184}
 )
 
 // flatten converts to opaque RGBA, compositing transparency onto white.

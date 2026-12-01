@@ -7,7 +7,7 @@ import { makeRouter } from './app'
 import { galleryRows } from './artwork'
 import { applyWorkEvent } from './events'
 import { filterWorks, libraryPageSize } from './library'
-import type { EntryPatch, NewRound, Round, RoundPatch, Work } from './api'
+import type { EntryPatch, NewRound, Platform, Round, RoundPatch, Work } from './api'
 
 const book: Work = {
   id: 'human-acts', type: 'book', title: '소년이 온다', creators: [], color: '#c07540', status: 'in_progress',
@@ -434,56 +434,226 @@ describe('보관함 탐색', () => {
 
 describe('주연 출연진', () => {
   const tmdbMovie: Work = { ...book, id: 'dune-2', type: 'movie', title: '듄: 파트 2', source: 'tmdb', status: 'done', rating: 9, platform: '극장' }
-  function castApi(respond: () => Response) {
+
+  it('상세에 출연진을 보여 주고, 새로 받기 버튼은 두지 않는다', async () => {
+    works = [{ ...tmdbMovie, cast: ['티모시 샬라메', '젠데이아'] }]
+    open('/works/dune-2')
+    expect(await screen.findByText('출연 티모시 샬라메, 젠데이아')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /출연진/ })).toBeNull()
+  })
+
+  it('백그라운드에서 출연진이 채워지면 상세가 다시 받아 보여 준다', async () => {
+    works = [tmdbMovie]
+    const { client } = open('/works/dune-2')
+    await screen.findByRole('heading', { name: '듄: 파트 2' })
+    expect(screen.queryByText(/^출연 /)).toBeNull()
+    works = [{ ...tmdbMovie, cast: ['배우'] }]
+    act(() => applyWorkEvent(client, { workId: 'dune-2', change: 'metadata' }))
+    expect(await screen.findByText('출연 배우')).toBeTruthy()
+  })
+})
+
+describe('어디서 봤나요와 볼 수 있는 곳', () => {
+  const tmdbMovie: Work = { ...book, id: 'dune-2', type: 'movie', title: '듄: 파트 2', source: 'tmdb', status: 'done', rating: 9 }
+  const platformList = [
+    { key: 'netflix', name: '넷플릭스', logoUrl: `/api/images/${'a'.repeat(64)}.jpg` }, { key: 'tving', name: '티빙' },
+    { key: 'coupangplay', name: '쿠팡플레이' }, { key: 'wavve', name: '웨이브', logoUrl: `/api/images/${'b'.repeat(64)}.jpg` },
+    { key: 'disneyplus', name: '디즈니+' }, { key: 'watcha', name: '왓챠' }, { key: 'appletvplus', name: 'Apple TV+' },
+    { key: 'theater', name: '극장', theater: true },
+  ]
+  function withPlatforms() {
+    fetchMock.mockImplementation(async (request: Request) => {
+      if (new URL(request.url).pathname === '/api/platforms') return Response.json({ platforms: platformList })
+      return fetchLibrary(request)
+    })
+  }
+
+  it('고정 목록을 로고와 이름으로 보여 주고, 직접 입력은 없다', async () => {
+    withPlatforms()
+    works = [tmdbMovie]
+    const { user, container } = open('/works/dune-2')
+    const group = await screen.findByRole('group', { name: '어디서 봤나요' })
+    const names = within(group).getAllByRole('button').map((button) => button.textContent)
+    expect(names).toEqual(['넷플릭스', '티빙', '쿠팡플레이', '웨이브', '디즈니+', '왓챠', 'Apple TV+', '극장'])
+    await waitFor(() => expect(container.querySelector(`.platforms img[src="${platformList[0]?.logoUrl}"]`)).toBeTruthy())
+    // Logos are decorative; the visible name is the accessible name.
+    expect(within(group).getByRole('button', { name: '넷플릭스' }).querySelector('img')?.getAttribute('alt')).toBe('')
+    expect(screen.queryByText(/직접 입력/)).toBeNull()
+    expect(screen.queryByRole('textbox', { name: /직접 입력/ })).toBeNull()
+    await user.click(within(group).getByRole('button', { name: '웨이브' }))
+    await waitFor(() => expect(persist).toHaveBeenLastCalledWith('dune-2', { platform: '웨이브' }))
+  })
+
+  it('목록을 받지 못해도 이름만으로 고를 수 있다', async () => {
+    works = [tmdbMovie]
+    const { container } = open('/works/dune-2')
+    const group = await screen.findByRole('group', { name: '어디서 봤나요' })
+    expect(within(group).getAllByRole('button')).toHaveLength(8)
+    expect(container.querySelector('.platforms img')).toBeNull()
+  })
+
+  it('예전에 직접 입력한 값은 보여 주고 해제할 수 있다', async () => {
+    works = [{ ...tmdbMovie, platform: '동네 비디오' }]
+    const { user } = open('/works/dune-2')
+    const group = await screen.findByRole('group', { name: '어디서 봤나요' })
+    const kept = within(group).getByRole('button', { name: '동네 비디오' })
+    expect(kept.getAttribute('aria-pressed')).toBe('true')
+    await user.click(kept)
+    await waitFor(() => expect(persist).toHaveBeenLastCalledWith('dune-2', { platform: null }))
+    await waitFor(() => expect(within(group).queryByRole('button', { name: '동네 비디오' })).toBeNull())
+  })
+
+  it('회차 편집은 예전 값을 유지하고, 새 회차에는 직접 입력이 없다', async () => {
+    rounds['dune-2']?.push({ number: 2, finishedAt: '2026-01-02', rating: 6, platform: '동네 비디오', createdAt: 'a', updatedAt: 'a' })
+    const { user } = open('/works/dune-2')
+    await user.click(await screen.findByRole('button', { name: '2회차 고치기' }))
+    const form = screen.getByRole('form', { name: '2회차 고치기' })
+    const select = within(form).getByRole<HTMLSelectElement>('combobox')
+    expect(select.value).toBe('동네 비디오')
+    expect(within(form).queryByRole('textbox')).toBeNull()
+    await user.click(within(form).getByRole('button', { name: '저장' }))
+    await waitFor(() => expect(screen.queryByRole('form')).toBeNull())
+    expect(roundCalls.at(-1)?.body).toMatchObject({ platform: '동네 비디오' })
+    await user.click(screen.getByRole('button', { name: '2회차 고치기' }))
+    await user.selectOptions(within(screen.getByRole('form')).getByRole('combobox'), '')
+    await user.click(within(screen.getByRole('form')).getByRole('button', { name: '저장' }))
+    await waitFor(() => expect(roundCalls.at(-1)?.body).toMatchObject({ platform: null }))
+    await waitFor(() => expect(screen.queryByRole('form')).toBeNull())
+    await user.click(screen.getByRole('button', { name: '새 회차' }))
+    const options = within(screen.getByRole('form', { name: '3회차 남기기' })).getAllByRole('option').map((option) => option.textContent)
+    expect(options).toEqual(['선택 안 함', '넷플릭스', '티빙', '쿠팡플레이', '웨이브', '디즈니+', '왓챠', 'Apple TV+', '극장'])
+  })
+
+  it('볼 수 있는 곳은 출처와 확인 날짜를 함께 보여 주고, 내 기록은 바꾸지 않는다', async () => {
+    withPlatforms()
+    works = [{ ...tmdbMovie, platform: '극장', watchProviders: { region: 'KR', scope: 'title', fetchedAt: '2026-11-30T03:00:00.000Z', items: [
+      { key: 'netflix', name: '넷플릭스', platform: '넷플릭스', logoUrl: platformList[0]?.logoUrl },
+      { key: 'tmdb-999', name: 'Some Service' },
+    ] } }]
+    open('/works/dune-2')
+    const section = await screen.findByRole('region', { name: '볼 수 있는 곳' })
+    expect(within(section).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['넷플릭스', 'Some Service'])
+    expect(section.textContent).toContain('2026.11.30 확인 · JustWatch 제공')
+    expect(section.textContent).not.toContain('시리즈')
+    const group = screen.getByRole('group', { name: '어디서 봤나요' })
+    await waitFor(() => expect(within(group).getByRole('button', { name: '넷플릭스' }).hasAttribute('data-available')).toBe(true))
+    expect(within(group).getByRole('button', { name: '극장' }).getAttribute('aria-pressed')).toBe('true')
+    expect(persist).not.toHaveBeenCalled()
+  })
+
+  it('로고가 나중에 저장되면 열린 상세의 칩과 볼 수 있는 곳에 바로 붙는다', async () => {
+    const logo = platformList[0]?.logoUrl
+    let served: Platform[] = platformList.map(({ key, name, theater }) => ({ key, name, theater }))
+    fetchMock.mockImplementation(async (request: Request) => {
+      if (new URL(request.url).pathname === '/api/platforms') return Response.json({ platforms: served })
+      return fetchLibrary(request)
+    })
+    const providers = (logoUrl?: string) => ({ region: 'KR', scope: 'title' as const, fetchedAt: '2026-11-30T03:00:00.000Z', items: [
+      { key: 'netflix', name: '넷플릭스', platform: '넷플릭스', logoUrl },
+    ] })
+    works = [{ ...tmdbMovie, watchProviders: providers() }]
+    const { client, container } = open('/works/dune-2')
+    const section = await screen.findByRole('region', { name: '볼 수 있는 곳' })
+    const group = screen.getByRole('group', { name: '어디서 봤나요' })
+    await waitFor(() => expect(within(group).getByRole('button', { name: '넷플릭스' }).hasAttribute('data-available')).toBe(true))
+    expect(container.querySelector(`img[src="${logo}"]`)).toBeNull()
+    served = platformList
+    works = [{ ...tmdbMovie, watchProviders: providers(logo) }]
+    act(() => applyWorkEvent(client, { workId: '', change: 'platforms' }))
+    await waitFor(() => expect(within(group).getByRole('button', { name: '넷플릭스' }).querySelector(`img[src="${logo}"]`)).toBeTruthy())
+    await waitFor(() => expect(section.querySelector(`img[src="${logo}"]`)).toBeTruthy())
+    expect(persist).not.toHaveBeenCalled()
+  })
+
+  it('시즌은 시리즈 기준임을, 빈 결과는 없음을 알린다', async () => {
+    works = [{ ...tmdbMovie, type: 'tv', watchProviders: { region: 'KR', scope: 'series', fetchedAt: '2026-11-30T03:00:00.000Z', items: [] } }]
+    open('/works/dune-2')
+    const section = await screen.findByRole('region', { name: '볼 수 있는 곳' })
+    expect(section.textContent).toContain('정액제로 볼 수 있는 곳이 없어요.')
+    expect(section.textContent).toContain('시리즈 기준')
+    cleanup()
+    works = [tmdbMovie]
+    open('/works/dune-2')
+    await screen.findByRole('heading', { name: '듄: 파트 2' })
+    expect(screen.queryByRole('region', { name: '볼 수 있는 곳' })).toBeNull()
+  })
+})
+
+describe('더보기 메뉴', () => {
+  function deleteApi(fail = false) {
     const calls: string[] = []
     fetchMock.mockImplementation(async (request: Request) => {
       const path = new URL(request.url).pathname
-      if (request.method === 'POST' && path.endsWith('/cast-refresh')) {
+      if (request.method === 'DELETE') {
         calls.push(path)
-        return respond()
+        if (fail) return unavailable()
+        works = works.filter((work) => `/api/works/${work.id}` !== path)
+        return new Response(null, { status: 204 })
       }
       return fetchLibrary(request)
     })
     return calls
   }
 
-  it('상세에 출연진을 보여 주고, 새로 받으면 출연진만 바꾼다', async () => {
-    works = [{ ...tmdbMovie, cast: ['예전 배우'] }]
-    const calls = castApi(() => Response.json({ updated: true, work: { ...tmdbMovie, rating: 2, cast: ['티모시 샬라메', '젠데이아'] } }))
-    const { user, client } = open('/works/dune-2')
-    expect(await screen.findByText('출연 예전 배우')).toBeTruthy()
-    await user.click(screen.getByRole('button', { name: '출연진 새로 받기' }))
-    expect(await screen.findByText('출연 티모시 샬라메, 젠데이아')).toBeTruthy()
-    expect(screen.getByRole('status').textContent).toContain('새로 받았어요')
-    expect(calls).toEqual(['/api/works/dune-2/cast-refresh'])
-    // Only cast is taken from the response; the record on screen is untouched.
-    expect(client.getQueryData<Work>(['work', 'dune-2'])).toMatchObject({ rating: 9, platform: '극장', cast: ['티모시 샬라메', '젠데이아'] })
-  })
-
-  it('실패하거나 받을 정보가 없으면 기존 출연진을 그대로 둔다', async () => {
-    works = [{ ...tmdbMovie, cast: ['예전 배우'] }]
-    let fail = true
-    castApi(() => fail ? Response.json({ status: 502 }, { status: 502 }) : Response.json({ updated: false, work: { ...tmdbMovie, cast: ['예전 배우'] } }))
+  it('기록 삭제는 메뉴 안에만 있고, Esc로 닫으면 메뉴 버튼으로 돌아간다', async () => {
     const { user } = open('/works/dune-2')
-    await screen.findByText('출연 예전 배우')
-    await user.click(screen.getByRole('button', { name: '출연진 새로 받기' }))
-    expect((await screen.findByRole('alert')).textContent).toContain('받지 못했어요')
-    expect(screen.getByText('출연 예전 배우')).toBeTruthy()
-    fail = false
-    await user.click(screen.getByRole('button', { name: '출연진 새로 받기' }))
-    expect(await screen.findByText(/받을 출연진 정보가 없어요/)).toBeTruthy()
-    expect(screen.getByText('출연 예전 배우')).toBeTruthy()
+    const trigger = await screen.findByRole('button', { name: '더보기' })
+    expect(screen.queryByRole('menuitem', { name: '기록 삭제' })).toBeNull()
+    expect(screen.queryByRole('button', { name: /기록 삭제/ })).toBeNull()
+    expect(trigger.getAttribute('aria-haspopup')).toBe('menu')
+    expect(trigger.getAttribute('aria-expanded')).toBe('false')
+    await user.click(trigger)
+    const item = await screen.findByRole('menuitem', { name: '기록 삭제' })
+    expect(trigger.getAttribute('aria-expanded')).toBe('true')
+    await waitFor(() => expect(document.activeElement).toBe(item))
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('menu')).toBeNull()
+    expect(document.activeElement).toBe(trigger)
+    // A tap outside closes it too.
+    await user.click(trigger)
+    await screen.findByRole('menu')
+    await user.click(screen.getByRole('heading', { name: '듄: 파트 2' }))
+    expect(screen.queryByRole('menu')).toBeNull()
   })
 
-  it('수동 작품과 책에는 출연진 받기를 두지 않는다', async () => {
-    works = [{ ...tmdbMovie, source: 'manual' }, book]
-    open('/works/dune-2')
-    await screen.findByRole('heading', { name: '듄: 파트 2' })
-    expect(screen.queryByRole('button', { name: '출연진 새로 받기' })).toBeNull()
-    cleanup()
-    open('/works/human-acts')
-    await screen.findByRole('heading', { name: book.title })
-    expect(screen.queryByRole('button', { name: '출연진 새로 받기' })).toBeNull()
+  it('Enter를 연달아 눌러도 확인 단계의 취소에 머물고 삭제하지 않는다', async () => {
+    const calls = deleteApi()
+    const { user } = open('/works/dune-2')
+    const trigger = await screen.findByRole('button', { name: '더보기' })
+    trigger.focus()
+    await user.keyboard('{Enter}')
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: '기록 삭제' })))
+    await user.keyboard('{Enter}')
+    const confirm = await screen.findByRole('group', { name: '기록 삭제 확인' })
+    await waitFor(() => expect(document.activeElement).toBe(within(confirm).getByRole('button', { name: '취소' })))
+    await user.keyboard('{Enter}')
+    expect(screen.queryByRole('group', { name: '기록 삭제 확인' })).toBeNull()
+    expect(document.activeElement).toBe(trigger)
+    expect(calls).toEqual([])
+    // Esc in the confirmation also cancels.
+    await user.keyboard('{ArrowDown}')
+    await user.keyboard('{Enter}')
+    await screen.findByRole('group', { name: '기록 삭제 확인' })
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('group', { name: '기록 삭제 확인' })).toBeNull()
+    expect(calls).toEqual([])
+  })
+
+  it('확인하면 이 작품만 지우고 홈으로 가며, 실패하면 다시 시도할 수 있다', async () => {
+    let calls = deleteApi(true)
+    const { user, router } = open('/works/dune-2')
+    await user.click(await screen.findByRole('button', { name: '더보기' }))
+    await user.click(await screen.findByRole('menuitem', { name: '기록 삭제' }))
+    const confirm = screen.getByRole('group', { name: '기록 삭제 확인' })
+    expect(confirm.textContent).toContain('‘듄: 파트 2’ 기록을 지울까요?')
+    await user.click(within(confirm).getByRole('button', { name: '삭제' }))
+    expect((await within(confirm).findByRole('alert')).textContent).toContain('삭제하지 못했어요')
+    expect(calls).toEqual(['/api/works/dune-2'])
+    calls = deleteApi()
+    await user.click(within(confirm).getByRole('button', { name: '삭제' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/'))
+    expect(calls).toEqual(['/api/works/dune-2'])
+    expect(works.some((work) => work.id === 'dune-2')).toBe(false)
   })
 })
 

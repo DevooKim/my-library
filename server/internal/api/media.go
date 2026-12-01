@@ -49,14 +49,11 @@ type undoInput struct {
 	}
 }
 
-// CastRefreshResult is the work after a cast refresh. updated is false when
-// TMDB had no cast; the stored cast, if any, is then unchanged.
-type CastRefreshResult struct {
-	Work    library.Work `json:"work"`
-	Updated bool         `json:"updated"`
+type platformsOutput struct {
+	Body struct {
+		Platforms []library.Platform `json:"platforms" nullable:"false"`
+	}
 }
-
-type castRefreshOutput struct{ Body CastRefreshResult }
 
 type mediaRoutes struct {
 	registrar *library.Registrar
@@ -75,7 +72,20 @@ func registerMedia(api huma.API, conn *sql.DB, opts Options) {
 		panic(err) // crypto/rand does not fail on supported platforms
 	}
 	queries := db.New(conn)
-	registerCastRefresh(api, m)
+
+	huma.Get(api, "/api/platforms", func(ctx context.Context, _ *struct{}) (*platformsOutput, error) {
+		list, err := library.Platforms(ctx, queries)
+		if err != nil {
+			return nil, libraryError(err)
+		}
+		out := &platformsOutput{}
+		out.Body.Platforms = list
+		return out, nil
+	}, func(op *huma.Operation) {
+		op.OperationID = "list-platforms"
+		op.Description = "The fixed choices for where a work was watched, in display order. name is the value stored in platform. logoUrl is a locally stored TMDB logo (data by JustWatch) once downloaded; theater has an icon instead."
+		op.Errors = []int{500}
+	})
 
 	huma.Get(api, "/api/search", func(ctx context.Context, in *searchInput) (*searchOutput, error) {
 		res, err := library.Search(ctx, queries, m.providers, in.Q, in.Types)
@@ -148,30 +158,6 @@ func registerMedia(api huma.API, conn *sql.DB, opts Options) {
 		op.Description = "Deletes a work created by register-work, only with its undoToken, within 10 minutes and before the entry was edited. Existing works are never deleted."
 		op.Errors = []int{400, 404, 409, 413, 415, 422, 500}
 		op.MaxBodyBytes = 1 << 10
-	})
-}
-
-func registerCastRefresh(api huma.API, m *mediaRoutes) {
-	huma.Post(api, workPath+"/cast-refresh", func(ctx context.Context, in *WorkPathInput) (*castRefreshOutput, error) {
-		res, err := m.registrar.RefreshCast(ctx, in.ID)
-		switch {
-		case errors.Is(err, library.ErrWorkNotFound):
-			return nil, huma.Error404NotFound("작품을 찾을 수 없어요.")
-		case errors.Is(err, library.ErrCastUnsupported):
-			return nil, huma.Error422UnprocessableEntity("출연진을 받을 수 없는 작품이에요.")
-		case errors.Is(err, library.ErrProviderMissing):
-			return nil, huma.Error503ServiceUnavailable("TMDB가 아직 연결되지 않았어요.")
-		case errors.Is(err, library.ErrProviderNotFound), errors.Is(err, library.ErrProviderFailed):
-			log.Printf("cast refresh: %v", err)
-			return nil, huma.Error502BadGateway("출연진을 받지 못했어요. 잠시 뒤 다시 시도해 주세요.")
-		case err != nil:
-			return nil, libraryError(err)
-		}
-		return &castRefreshOutput{Body: CastRefreshResult{Work: res.Work, Updated: res.Updated}}, nil
-	}, func(op *huma.Operation) {
-		op.OperationID = "refresh-cast"
-		op.Description = "Fetches the billed cast (top 5) of a TMDB movie or TV work again and stores it. Only extra.cast changes; metadata, record, rounds and artwork stay. A failure or empty credits keeps the stored cast."
-		op.Errors = []int{404, 422, 500, 502, 503}
 	})
 }
 

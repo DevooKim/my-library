@@ -1,6 +1,6 @@
 import { QueryClient } from '@tanstack/react-query'
 import { describe, expect, it, vi } from 'vitest'
-import { workQuery, worksQuery } from './api'
+import { platformsQuery, workQuery, worksQuery } from './api'
 import type { Work } from './api'
 import { subscribeWorkEvents } from './events'
 
@@ -54,6 +54,17 @@ describe('작품 이벤트', () => {
     expect(client.getQueryData(workQuery('dune').queryKey)).toBeUndefined()
   })
 
+  it('로고 저장 시 플랫폼 목록과 열린 상세를 다시 조회하고, 작품 목록은 그대로 둔다', () => {
+    const { sources, invalidate } = setup()
+    send(at(sources, 0), { workId: '', change: 'metadata' })
+    expect(invalidate).not.toHaveBeenCalled()
+    send(at(sources, 0), { workId: '', change: 'platforms' })
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: platformsQuery.queryKey }, { cancelRefetch: false })
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['work'] }, { cancelRefetch: false })
+    expect(invalidate).not.toHaveBeenCalledWith(expect.objectContaining({ queryKey: worksQuery.queryKey }), expect.anything())
+    expect(invalidate).toHaveBeenCalledTimes(2)
+  })
+
   it('HTTP 오류로 닫히면 다시 연결하고, 연결되면 목록을 다시 조회한다', () => {
     vi.useFakeTimers()
     const { sources, invalidate, stop } = setup()
@@ -66,6 +77,7 @@ describe('작품 이벤트', () => {
     at(sources, 1).emit('open')
     expect(invalidate).toHaveBeenCalledWith({ queryKey: worksQuery.queryKey })
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['work'] })
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: platformsQuery.queryKey })
     stop()
     expect(at(sources, 1).closed).toBe(true)
     vi.useRealTimers()

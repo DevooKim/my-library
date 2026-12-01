@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import type { QueryClient } from '@tanstack/react-query'
 import { useEffect } from 'react'
-import { workQuery, worksQuery } from './api'
+import { platformsQuery, workQuery, worksQuery } from './api'
 import { fetchSession, notifyUnauthorized } from './auth'
 import type { WorkEvent } from './api'
 
@@ -21,8 +21,11 @@ function parseWorkEvent(data: unknown): WorkEvent | undefined {
     const value: unknown = JSON.parse(data)
     if (typeof value !== 'object' || value === null) return
     const { workId, change } = value as Partial<WorkEvent>
-    if (typeof workId !== 'string' || !workId) return
-    if (change !== 'created' && change !== 'deleted' && change !== 'image') return
+    if (typeof workId !== 'string') return
+    // Only a logo update is about no single work.
+    if (change === 'platforms') return { workId: '', change }
+    if (!workId) return
+    if (change !== 'created' && change !== 'deleted' && change !== 'image' && change !== 'metadata') return
     return value as WorkEvent
   } catch {
     return
@@ -31,6 +34,12 @@ function parseWorkEvent(data: unknown): WorkEvent | undefined {
 
 // Optimistic entry edits live in the entry-saves overlay, so refetching never drops them.
 export function applyWorkEvent(client: QueryClient, event: WorkEvent) {
+  if (event.change === 'platforms') {
+    // A catalog run stores several logos in a row; join fetches in flight.
+    void client.invalidateQueries({ queryKey: platformsQuery.queryKey }, { cancelRefetch: false })
+    void client.invalidateQueries({ queryKey: ['work'] }, { cancelRefetch: false })
+    return
+  }
   const detailKey = workQuery(event.workId).queryKey
   if (event.change === 'deleted') {
     void client.cancelQueries({ queryKey: detailKey })
@@ -39,6 +48,12 @@ export function applyWorkEvent(client: QueryClient, event: WorkEvent) {
     return
   }
   if (event.change === 'image' && event.imageStatus !== 'done') return
+  if (event.change === 'metadata') {
+    // A backfill sends many of these; join a list fetch in flight instead of restarting it.
+    void client.invalidateQueries({ queryKey: worksQuery.queryKey }, { cancelRefetch: false })
+    void client.invalidateQueries({ queryKey: detailKey })
+    return
+  }
   void client.invalidateQueries({ queryKey: worksQuery.queryKey })
   if (event.change === 'image') void client.invalidateQueries({ queryKey: detailKey })
 }
@@ -46,6 +61,7 @@ export function applyWorkEvent(client: QueryClient, event: WorkEvent) {
 function refetchAll(client: QueryClient) {
   void client.invalidateQueries({ queryKey: worksQuery.queryKey })
   void client.invalidateQueries({ queryKey: ['work'] })
+  void client.invalidateQueries({ queryKey: platformsQuery.queryKey })
 }
 
 // The server does not replay events, so every reconnect refetches what may have been missed.

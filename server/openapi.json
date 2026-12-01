@@ -1,31 +1,6 @@
 {
   "components": {
     "schemas": {
-      "CastRefreshResult": {
-        "additionalProperties": false,
-        "properties": {
-          "$schema": {
-            "description": "A URL to the JSON Schema for this object.",
-            "examples": [
-              "https://example.com/schemas/CastRefreshResult.json"
-            ],
-            "format": "uri",
-            "readOnly": true,
-            "type": "string"
-          },
-          "updated": {
-            "type": "boolean"
-          },
-          "work": {
-            "$ref": "#/components/schemas/Work"
-          }
-        },
-        "required": [
-          "work",
-          "updated"
-        ],
-        "type": "object"
-      },
       "EntryPatch": {
         "additionalProperties": false,
         "properties": {
@@ -644,6 +619,29 @@
         },
         "type": "object"
       },
+      "Platform": {
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "logoUrl": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "theater": {
+            "description": "The cinema choice; shown with an icon instead of a logo.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "key",
+          "name"
+        ],
+        "type": "object"
+      },
       "PlatformBucket": {
         "additionalProperties": false,
         "properties": {
@@ -658,6 +656,30 @@
         "required": [
           "platform",
           "rounds"
+        ],
+        "type": "object"
+      },
+      "PlatformsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/PlatformsOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "platforms": {
+            "items": {
+              "$ref": "#/components/schemas/Platform"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "platforms"
         ],
         "type": "object"
       },
@@ -1299,6 +1321,66 @@
         ],
         "type": "object"
       },
+      "WatchItem": {
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "description": "Fixed platform key (netflix, tving, ...) or tmdb-\u003cid\u003e.",
+            "type": "string"
+          },
+          "logoUrl": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "platform": {
+            "description": "The matching fixed platform value for entries.platform, if any.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "name"
+        ],
+        "type": "object"
+      },
+      "WatchProviders": {
+        "additionalProperties": false,
+        "properties": {
+          "fetchedAt": {
+            "description": "When TMDB was asked. Availability changes over time.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "items": {
+            "description": "Empty means checked and none.",
+            "items": {
+              "$ref": "#/components/schemas/WatchItem"
+            },
+            "type": "array"
+          },
+          "region": {
+            "description": "Always KR.",
+            "type": "string"
+          },
+          "scope": {
+            "description": "series: a season shows its series' providers.",
+            "enum": [
+              "title",
+              "series"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "region",
+          "scope",
+          "fetchedAt",
+          "items"
+        ],
+        "type": "object"
+      },
       "Work": {
         "additionalProperties": false,
         "properties": {
@@ -1453,6 +1535,10 @@
           },
           "videoId": {
             "type": "string"
+          },
+          "watchProviders": {
+            "$ref": "#/components/schemas/WatchProviders",
+            "description": "KR subscription services from TMDB (JustWatch), detail only. Absent until checked or for non-TMDB works."
           }
         },
         "required": [
@@ -1475,11 +1561,13 @@
         "additionalProperties": false,
         "properties": {
           "change": {
-            "description": "image: an artwork job finished; see imageKind and imageStatus.",
+            "description": "image: an artwork job finished; see imageKind and imageStatus. metadata: background TMDB data (cast, streaming providers) was stored; refetch the work. platforms: a streaming provider logo or the provider catalog was stored; workId is empty, refetch /api/platforms and open works.",
             "enum": [
               "created",
               "deleted",
-              "image"
+              "image",
+              "metadata",
+              "platforms"
             ],
             "type": "string"
           },
@@ -1500,6 +1588,7 @@
             "type": "string"
           },
           "workId": {
+            "description": "Empty for change=platforms.",
             "type": "string"
           }
         },
@@ -1735,7 +1824,7 @@
     },
     "/api/events": {
       "get": {
-        "description": "Server-sent `work` events for registrations, undo and artwork jobs. Comment heartbeats every 25s. Events are not replayed, so refetch after reconnecting.",
+        "description": "Server-sent `work` events for registrations, undo, artwork jobs, background metadata and provider logos. Comment heartbeats every 25s. Events are not replayed, so refetch after reconnecting.",
         "operationId": "events",
         "responses": {
           "200": {
@@ -1891,6 +1980,35 @@
         "tags": [
           "backup"
         ]
+      }
+    },
+    "/api/platforms": {
+      "get": {
+        "description": "The fixed choices for where a work was watched, in display order. name is the value stored in platform. logoUrl is a locally stored TMDB logo (data by JustWatch) once downloaded; theater has an icon instead.",
+        "operationId": "list-platforms",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Get API platforms"
       }
     },
     "/api/search": {
@@ -2262,87 +2380,6 @@
           }
         },
         "summary": "Get API works by ID"
-      }
-    },
-    "/api/works/{id}/cast-refresh": {
-      "post": {
-        "description": "Fetches the billed cast (top 5) of a TMDB movie or TV work again and stores it. Only extra.cast changes; metadata, record, rounds and artwork stay. A failure or empty credits keeps the stored cast.",
-        "operationId": "refresh-cast",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "maxLength": 128,
-              "minLength": 1,
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CastRefreshResult"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorModel"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "422": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorModel"
-                }
-              }
-            },
-            "description": "Unprocessable Entity"
-          },
-          "500": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorModel"
-                }
-              }
-            },
-            "description": "Internal Server Error"
-          },
-          "502": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorModel"
-                }
-              }
-            },
-            "description": "Bad Gateway"
-          },
-          "503": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorModel"
-                }
-              }
-            },
-            "description": "Service Unavailable"
-          }
-        },
-        "summary": "Post API works by ID cast refresh"
       }
     },
     "/api/works/{id}/entry": {

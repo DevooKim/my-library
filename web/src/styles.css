@@ -208,17 +208,31 @@ dialog::backdrop { background: color-mix(in srgb, var(--bg) 75%, transparent); }
 .status-chip { display: block; margin-top: 5px; }
 .review { display: block; width: min(100%, 450px); margin-top: 14px; padding: 8px 1px; border-bottom: 1px dashed var(--line2); min-height: 44px; }
 .platforms { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
-.platforms button, .platforms input { min-height: 34px; padding: 0 10px; border-radius: var(--r-control); font-size: 13px; color: var(--dim); border: 1px solid var(--line); }
+.platforms button { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 10px; border-radius: var(--r-control); font-size: 13px; color: var(--dim); border: 1px solid var(--line); }
+.platforms button:has(img) { padding-left: 6px; }
 .platforms button:hover { color: var(--ink); border-color: var(--line2); }
+.platforms button[data-available] { color: var(--soft); border-color: var(--line2); }
+.platforms button[data-available]::after { content: ''; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--ok); }
 .platforms button[aria-pressed="true"] { color: var(--amber); border-color: var(--amber); }
-.platforms input { width: 9em; color: var(--ink); background: transparent; }
-.platforms .platform-add { border-style: dashed; }
-.cast-refresh { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 20px; color: var(--dim); font-size: 14px; }
-.cast-refresh button { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 10px; border-radius: var(--r-control); color: var(--dim); border: 1px solid var(--line); }
-.cast-refresh button:hover:not(:disabled) { color: var(--ink); border-color: var(--line2); }
-.cast-refresh button:disabled { cursor: progress; opacity: .7; }
-.cast-refresh .cast-error { color: var(--err); }
-.delete-work { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 28px; color: var(--dim); font-size: 14px; }
+.platform-mark { flex: none; display: block; width: 20px; height: 20px; border-radius: var(--r-art); object-fit: cover; background: var(--s2); }
+svg.platform-mark { width: 16px; height: 16px; background: none; }
+.watch { margin-top: 22px; }
+.watch h2 { font-size: 15px; font-weight: 800; letter-spacing: 0; color: var(--soft); }
+.watch-list { display: flex; flex-wrap: wrap; gap: 8px; list-style: none; margin-top: 10px; }
+.watch-list li { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 4px 10px; background: var(--s2); color: var(--soft); border-radius: var(--r-control); font-size: 14px; }
+.watch-list li:has(img) { padding-left: 4px; }
+.watch-list .platform-mark { width: 28px; height: 28px; }
+.watch-note { margin-top: 8px; color: var(--dim); font-size: 14px; }
+.watch-source { margin-top: 8px; color: var(--faint); font-size: 13px; }
+.detail-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.detail-menu { position: relative; flex: none; margin: -10px -10px 0 0; }
+.detail-menu-trigger { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; border-radius: var(--r-control); color: var(--dim); }
+.detail-menu-trigger:hover, .detail-menu-trigger[aria-expanded="true"] { color: var(--ink); background: var(--s2); }
+.detail-menu-list { position: absolute; z-index: 2; top: calc(100% + 4px); right: 0; min-width: 168px; padding: 6px; background: var(--s1); border: 1px solid var(--line2); border-radius: var(--r-panel); box-shadow: 0 12px 32px color-mix(in srgb, var(--bg) 80%, transparent); }
+.detail-menu-list [role="menuitem"] { display: flex; width: 100%; align-items: center; gap: 8px; min-height: 44px; padding: 0 10px; border-radius: var(--r-control); font-size: 15px; color: var(--soft); white-space: nowrap; }
+.detail-menu-list [role="menuitem"]:hover, .detail-menu-list [role="menuitem"]:focus-visible { background: var(--s2); }
+.detail-menu-list .danger { color: var(--err); }
+.delete-work { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 14px; padding: 12px 14px; background: color-mix(in srgb, var(--s1) 88%, transparent); border: 1px solid var(--line2); border-radius: var(--r-panel); color: var(--dim); font-size: 14px; }
 .delete-work button { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 10px; border-radius: var(--r-control); color: var(--dim); border: 1px solid var(--line); }
 .delete-work button:hover { color: var(--ink); border-color: var(--line2); }
 .delete-work .danger { color: var(--err); border-color: var(--err); }
@@ -247,8 +261,7 @@ dialog::backdrop { background: color-mix(in srgb, var(--bg) 75%, transparent); }
 .round-fields { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin-top: 4px; }
 .round-fields label.entry-date { gap: 6px; }
 .round-platform { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--dim); font-size: 14px; }
-.round-platform select, .round-platform input { min-width: 0; min-height: 40px; padding: 0 8px; color: var(--soft); background: var(--s1); border: 1px solid var(--line); border-radius: var(--r-control); font-size: 14px; }
-.round-platform input { width: 9em; color: var(--ink); background: transparent; }
+.round-platform select { min-width: 0; min-height: 40px; padding: 0 8px; color: var(--soft); background: var(--s1); border: 1px solid var(--line); border-radius: var(--r-control); font-size: 14px; }
 .round-error { margin-top: 6px; color: var(--err); font-size: 14px; }
 .round-actions { display: flex; gap: 8px; margin-top: 10px; }
 .round-actions button { min-height: 40px; padding: 0 14px; border-radius: var(--r-control); border: 1px solid var(--line2); color: var(--soft); font-size: 14px; }
