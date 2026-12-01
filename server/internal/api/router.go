@@ -78,6 +78,7 @@ func register(r chi.Router, conn *sql.DB, opts Options) huma.API {
 	registerAI(api, opts.LLM)
 	registerAISummary(api, conn, opts)
 	registerQuickParse(api, conn, opts)
+	registerCurate(api, conn, opts)
 	return api
 }
 

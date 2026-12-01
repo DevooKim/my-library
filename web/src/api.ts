@@ -227,3 +227,16 @@ export async function quickParse(text: string, signal?: AbortSignal): Promise<Qu
   if (!data) throw new ApiError(response.status)
   return { ...data, items: Array.isArray(data.items) ? data.items.map((item) => ({ ...item, candidates: item.candidates ?? [] })) : [] }
 }
+
+export type CurateResult = Omit<components['schemas']['CurateResult'], '$schema'>
+export type CurateMode = CurateResult['mode']
+export type WishlistPick = components['schemas']['WishlistPick']
+export type DiscoverPick = components['schemas']['DiscoverPick']
+
+// "뭘 볼까?": one question, one answer. Nothing is stored on the server; the page keeps
+// the answers only until it reloads.
+export async function curate(prompt: string, mode: CurateMode, signal?: AbortSignal): Promise<CurateResult> {
+  const { data, response } = await api.POST('/api/ai/curate', { body: { prompt, mode }, signal })
+  if (!data) throw new ApiError(response.status)
+  return { ...data, picks: Array.isArray(data.picks) ? data.picks : [], finds: Array.isArray(data.finds) ? data.finds : [] }
+}

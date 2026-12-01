@@ -3,11 +3,12 @@ import {
 } from '@tanstack/react-router'
 import type { RouterHistory } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, ArrowRight, LibraryBig, Plus } from 'lucide-react'
+import { ArrowLeft, ArrowRight, LibraryBig, Plus, Sparkles } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { AccountMenu, BackupPage, LoginPage, OfflineBanner, ServerNeeded } from './account'
 import { ApiError } from './api'
 import { ArtLayer, artworkColor, GalleryWall, RatingMark, WorkCard } from './artwork'
+import { CuratorPage } from './curator'
 import { WorkDetails } from './detail'
 import { useWorkEvents } from './events'
 import { useExpiryWatch, useResetWhenSignedOut, useSession } from './session'
@@ -60,6 +61,7 @@ function AuthedShell() {
             <Link to="/" activeOptions={{ exact: true }}>홈</Link>
             <Link to="/library">보관함</Link>
             <Link to="/stats">통계</Link>
+            <Link to="/curator">추천</Link>
           </nav>
           <div className="header-actions">
             <AccountMenu />
@@ -142,6 +144,7 @@ function Home() {
           <span>{[featured.releaseDate?.slice(0, 4), ...featured.creators].filter(Boolean).join(' · ')}</span>
           <RatingMark rating={featured.rating} />
         </div>
+        <Link to="/curator" className="hero-curator"><Sparkles size={15} aria-hidden="true" />뭘 볼까? AI에게 묻기</Link>
       </div>
     </section> : <div className="shell page-message"><h1>홈</h1><Empty message="아직 작품이 없어요." /></div>}
     {featured && <div className="shell home-shelves">
@@ -334,6 +337,7 @@ const statsRoute = createRoute({
   component: StatsRoute,
   validateSearch: (search: Record<string, unknown>): StatsSearch => ({ period: validStatsPeriod(search.period) }),
 })
+const curatorRoute = createRoute({ getParentRoute: () => rootRoute, path: '/curator', component: CuratorPage })
 const backupRoute = createRoute({ getParentRoute: () => rootRoute, path: '/backup', component: BackupPage })
 const settingsRoute = createRoute({ getParentRoute: () => rootRoute, path: '/settings', component: SettingsPage })
 const loginRoute = createRoute({
@@ -345,7 +349,7 @@ const loginRoute = createRoute({
     reason: search.reason === 'expired' || search.reason === 'logout' ? search.reason : undefined,
   }),
 })
-const routeTree = rootRoute.addChildren([homeRoute, libraryRoute, workRoute, statsRoute, backupRoute, settingsRoute, loginRoute])
+const routeTree = rootRoute.addChildren([homeRoute, libraryRoute, workRoute, statsRoute, curatorRoute, backupRoute, settingsRoute, loginRoute])
 
 export function makeRouter(history?: RouterHistory) {
   return createRouter({ routeTree, history, scrollRestoration: true, defaultViewTransition: true })

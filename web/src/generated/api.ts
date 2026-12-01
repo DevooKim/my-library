@@ -4,6 +4,26 @@
  */
 
 export interface paths {
+    "/api/ai/curate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Post API ai curate
+         * @description AI curator. wishlist: the fast model reads conditions from the question, SQL filters the wishlist (relaxing runtime, then type, when fewer than 3 match), and the model picks at most 3 of those candidates; the server rejects any other ID (one retry, then invalid_output). discover: the model suggests new movies and TV, and only titles found in TMDB and not in the library are returned (at most 3). Both use a cached taste summary of records rated 3.0 stars or higher. Nothing is stored except llm_calls metadata. Disabled or not configured: state says so and nothing is sent. An empty wishlist answers state empty without a model call.
+         */
+        post: operations["curate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/ai/quick-parse": {
         parameters: {
             query?: never;
@@ -550,6 +570,77 @@ export interface components {
             readonly $schema?: string;
             /** @description Make a new summary even when the input is unchanged (다시 요약). */
             regenerate?: boolean;
+        };
+        CurateFilter: {
+            /**
+             * Format: int64
+             * @description Longest sitting asked for (movie runtime, TV episode, video length).
+             */
+            maxRuntimeMin?: number;
+            moodKeywords: string[];
+            preferShort: boolean;
+            /** @description Conditions dropped because too few wishlist works matched: runtime, then type. */
+            relaxed: ("runtime" | "type")[];
+            /** @description Types asked for; empty means all. */
+            types: string[];
+        };
+        CurateInputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/CurateInputBody.json
+             */
+            readonly $schema?: string;
+            /**
+             * @description wishlist: pick from the wishlist. discover: suggest new movies and TV found in TMDB.
+             * @enum {string}
+             */
+            mode: "wishlist" | "discover";
+            /** @description What the person asked. Never logged or stored. */
+            prompt: string;
+        };
+        CurateResult: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/CurateResult.json
+             */
+            readonly $schema?: string;
+            /**
+             * Format: int64
+             * @description Wishlist mode: works the model could choose from.
+             */
+            candidates: number;
+            /** @description Discover mode: at least one lookup failed (no TMDB key, timeout, provider error), so a suggestion may be missing only for that reason. Try again later. */
+            catalogFailed: boolean;
+            /**
+             * Format: int64
+             * @description Discover mode: suggestions left out (not found in the catalog, already in the library, or repeated).
+             */
+            dropped: number;
+            /** @enum {string} */
+            errorKind?: "invalid_output" | "truncated" | "refused" | "canceled" | "timeout" | "rate_limited" | "quota" | "auth" | "bad_request" | "provider" | "network";
+            /** @description Wishlist mode: the conditions read from the question. */
+            filter?: components["schemas"]["CurateFilter"];
+            /** @description Discover mode: at most 3, each found in the catalog and not in the library. */
+            finds: components["schemas"]["DiscoverPick"][];
+            /** @description The model's one-line introduction (Korean); empty when there is none. */
+            message: string;
+            /** @enum {string} */
+            mode: "wishlist" | "discover";
+            /** @description Wishlist mode: at most 3, all from the wishlist. */
+            picks: components["schemas"]["WishlistPick"][];
+            /**
+             * @description empty: the wishlist has no works (wishlist mode); nothing was sent. disabled/not_configured: nothing was sent. failed: see errorKind.
+             * @enum {string}
+             */
+            state: "ok" | "empty" | "failed" | "disabled" | "not_configured";
+            /** @description A taste summary of records rated ★3.0 or higher was part of the request. */
+            tasteUsed: boolean;
+        };
+        DiscoverPick: {
+            item: components["schemas"]["SearchItem"];
+            reason: string;
         };
         EntryPatch: {
             /**
@@ -1134,6 +1225,10 @@ export interface components {
              */
             scope: "title" | "series";
         };
+        WishlistPick: {
+            reason: string;
+            work: components["schemas"]["Work"];
+        };
         Work: {
             /**
              * Format: uri
@@ -1218,6 +1313,66 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    curate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CurateInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CurateResult"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "quick-parse": {
         parameters: {
             query?: never;
