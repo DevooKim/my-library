@@ -1,0 +1,2865 @@
+{
+  "components": {
+    "schemas": {
+      "CastRefreshResult": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/CastRefreshResult.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "updated": {
+            "type": "boolean"
+          },
+          "work": {
+            "$ref": "#/components/schemas/Work"
+          }
+        },
+        "required": [
+          "work",
+          "updated"
+        ],
+        "type": "object"
+      },
+      "EntryPatch": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/EntryPatch.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "finishedAt": {
+            "format": "date",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "platform": {
+            "maxLength": 40,
+            "minLength": 1,
+            "pattern": "^[^\\r\\n]*$",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "rating": {
+            "format": "int64",
+            "maximum": 10,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "review": {
+            "maxLength": 1000,
+            "pattern": "^[^\\r\\n]*$",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "startedAt": {
+            "format": "date",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "enum": [
+              "wishlist",
+              "in_progress",
+              "done",
+              "dropped"
+            ],
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "ErrorDetail": {
+        "additionalProperties": false,
+        "properties": {
+          "location": {
+            "description": "Where the error occurred, e.g. 'body.items[3].tags' or 'path.thing-id'",
+            "type": "string"
+          },
+          "message": {
+            "description": "Error message text",
+            "type": "string"
+          },
+          "value": {
+            "description": "The value at the given location"
+          }
+        },
+        "type": "object"
+      },
+      "ErrorModel": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/ErrorModel.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "detail": {
+            "description": "A human-readable explanation specific to this occurrence of the problem.",
+            "examples": [
+              "Property foo is required but is missing."
+            ],
+            "type": "string"
+          },
+          "errors": {
+            "description": "Optional list of individual error details",
+            "items": {
+              "$ref": "#/components/schemas/ErrorDetail"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "instance": {
+            "description": "A URI reference that identifies the specific occurrence of the problem.",
+            "examples": [
+              "https://example.com/error-log/abc123"
+            ],
+            "format": "uri",
+            "type": "string"
+          },
+          "status": {
+            "description": "HTTP status code",
+            "examples": [
+              400
+            ],
+            "format": "int64",
+            "type": "integer"
+          },
+          "title": {
+            "description": "A short, human-readable summary of the problem type. This value should not change between occurrences of the error.",
+            "examples": [
+              "Bad Request"
+            ],
+            "type": "string"
+          },
+          "type": {
+            "default": "about:blank",
+            "description": "A URI reference to human-readable documentation for the error.",
+            "examples": [
+              "https://example.com/errors/example"
+            ],
+            "format": "uri",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "Export": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/Export.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "exportedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "format": {
+            "type": "string"
+          },
+          "version": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "works": {
+            "items": {
+              "$ref": "#/components/schemas/ExportWork"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "format",
+          "version",
+          "exportedAt",
+          "works"
+        ],
+        "type": "object"
+      },
+      "ExportEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "createdAt": {
+            "type": "string"
+          },
+          "finishedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "platform": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "rating": {
+            "description": "Half-star units, 1-10 (2 = one star).",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "review": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "startedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "enum": [
+              "wishlist",
+              "in_progress",
+              "done",
+              "dropped"
+            ],
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "rating",
+          "review",
+          "platform",
+          "startedAt",
+          "finishedAt",
+          "createdAt",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
+      "ExportRound": {
+        "additionalProperties": false,
+        "properties": {
+          "createdAt": {
+            "type": "string"
+          },
+          "finishedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "number": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "platform": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "rating": {
+            "description": "Half-star units, 1-10.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "updatedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "number",
+          "finishedAt",
+          "rating",
+          "platform",
+          "createdAt",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
+      "ExportTag": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "ai",
+              "user"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "source"
+        ],
+        "type": "object"
+      },
+      "ExportWork": {
+        "additionalProperties": false,
+        "properties": {
+          "backdropPath": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "cast": {
+            "description": "Billed cast from extra.cast (TMDB), in order.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "creators": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "durationSec": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "entry": {
+            "$ref": "#/components/schemas/ExportEntry"
+          },
+          "episodeCount": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "episodeRuntime": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "extra": {
+            "description": "Provider metadata object."
+          },
+          "id": {
+            "type": "string"
+          },
+          "originalTitle": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "pageCount": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "posterPath": {
+            "description": "DATA_DIR-relative stored image, if any.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "releaseDate": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "rounds": {
+            "items": {
+              "$ref": "#/components/schemas/ExportRound"
+            },
+            "type": "array"
+          },
+          "runtimeMin": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "source": {
+            "type": "string"
+          },
+          "sourceId": {
+            "type": "string"
+          },
+          "tags": {
+            "items": {
+              "$ref": "#/components/schemas/ExportTag"
+            },
+            "type": "array"
+          },
+          "title": {
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "movie",
+              "tv",
+              "youtube",
+              "book"
+            ],
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string"
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "source",
+          "sourceId",
+          "title",
+          "originalTitle",
+          "creators",
+          "releaseDate",
+          "runtimeMin",
+          "episodeCount",
+          "episodeRuntime",
+          "durationSec",
+          "pageCount",
+          "description",
+          "url",
+          "posterPath",
+          "backdropPath",
+          "cast",
+          "extra",
+          "createdAt",
+          "updatedAt",
+          "entry",
+          "tags",
+          "rounds"
+        ],
+        "type": "object"
+      },
+      "HealthOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/HealthOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "type": "object"
+      },
+      "LoginInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/LoginInputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "password": {
+            "maxLength": 1024,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "password"
+        ],
+        "type": "object"
+      },
+      "ManualWork": {
+        "additionalProperties": false,
+        "properties": {
+          "creators": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "type": "array"
+          },
+          "description": {
+            "maxLength": 5000,
+            "type": "string"
+          },
+          "durationSec": {
+            "format": "int64",
+            "maximum": 10000000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "episodeCount": {
+            "format": "int64",
+            "maximum": 100000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "episodeRuntime": {
+            "format": "int64",
+            "maximum": 100000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "originalTitle": {
+            "maxLength": 300,
+            "type": "string"
+          },
+          "pageCount": {
+            "format": "int64",
+            "maximum": 100000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "releaseDate": {
+            "format": "date",
+            "type": "string"
+          },
+          "runtimeMin": {
+            "format": "int64",
+            "maximum": 100000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "title": {
+            "maxLength": 300,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "type": "object"
+      },
+      "NewRoundBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/NewRoundBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "finishedAt": {
+            "description": "Defaults to today (server local date).",
+            "format": "date",
+            "type": "string"
+          },
+          "platform": {
+            "maxLength": 40,
+            "minLength": 1,
+            "pattern": "^[^\\r\\n]*$",
+            "type": "string"
+          },
+          "rating": {
+            "format": "int64",
+            "maximum": 10,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "requestId": {
+            "description": "Client retry key: repeating it never adds a second round.",
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "PlatformBucket": {
+        "additionalProperties": false,
+        "properties": {
+          "platform": {
+            "type": "string"
+          },
+          "rounds": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "platform",
+          "rounds"
+        ],
+        "type": "object"
+      },
+      "RatingBucket": {
+        "additionalProperties": false,
+        "properties": {
+          "rating": {
+            "format": "int64",
+            "maximum": 10,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "rounds": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "rating",
+          "rounds"
+        ],
+        "type": "object"
+      },
+      "RegisterRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/RegisterRequest.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "manual": {
+            "$ref": "#/components/schemas/ManualWork",
+            "description": "Required when source is manual, forbidden otherwise."
+          },
+          "rating": {
+            "format": "int64",
+            "maximum": 10,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "review": {
+            "maxLength": 1000,
+            "pattern": "^[^\\r\\n]*$",
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "tmdb",
+              "youtube",
+              "kakao",
+              "naver",
+              "manual"
+            ],
+            "type": "string"
+          },
+          "sourceId": {
+            "description": "Provider ID from search. For manual works, an optional client request ID that makes retries return the same work.",
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "type": "string"
+          },
+          "status": {
+            "description": "Defaults to done with a rating, wishlist without.",
+            "enum": [
+              "wishlist",
+              "in_progress",
+              "done",
+              "dropped"
+            ],
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "movie",
+              "tv",
+              "youtube",
+              "book"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "source"
+        ],
+        "type": "object"
+      },
+      "RegisterResult": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/RegisterResult.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "created": {
+            "type": "boolean"
+          },
+          "undoToken": {
+            "description": "Pass to undo-registration within 10 minutes, before any edit. Invalid after a server restart.",
+            "type": "string"
+          },
+          "work": {
+            "$ref": "#/components/schemas/Work"
+          }
+        },
+        "required": [
+          "work",
+          "created"
+        ],
+        "type": "object"
+      },
+      "Round": {
+        "additionalProperties": false,
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "finishedAt": {
+            "format": "date",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "number": {
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "platform": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "rating": {
+            "format": "int64",
+            "maximum": 10,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "number",
+          "finishedAt",
+          "rating",
+          "platform",
+          "createdAt",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
+      "RoundListBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/RoundListBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "rounds": {
+            "items": {
+              "$ref": "#/components/schemas/Round"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "rounds"
+        ],
+        "type": "object"
+      },
+      "RoundPatch": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/RoundPatch.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "finishedAt": {
+            "format": "date",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "platform": {
+            "maxLength": 40,
+            "minLength": 1,
+            "pattern": "^[^\\r\\n]*$",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "rating": {
+            "format": "int64",
+            "maximum": 10,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "SearchFailure": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "enum": [
+              "not_configured",
+              "timeout",
+              "unavailable",
+              "not_found"
+            ],
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "tmdb",
+              "youtube",
+              "kakao",
+              "naver"
+            ],
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "movie",
+              "tv",
+              "youtube",
+              "book"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "source",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "SearchItem": {
+        "additionalProperties": false,
+        "properties": {
+          "creators": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "description": {
+            "description": "Shortened to 300 characters.",
+            "type": "string"
+          },
+          "durationSec": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "episodeCount": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "episodeRuntime": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "more": {
+            "description": "Hidden until the user asks for more results: less relevant, over the per-type limit, or an extra season.",
+            "type": "boolean"
+          },
+          "originalTitle": {
+            "type": "string"
+          },
+          "pageCount": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "previewUrl": {
+            "description": "Remote provider image on an allowlisted HTTPS CDN, for search previews only. Library artwork is served from /api/images after registration.",
+            "type": "string"
+          },
+          "releaseDate": {
+            "format": "date",
+            "type": "string"
+          },
+          "runtimeMin": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "source": {
+            "enum": [
+              "tmdb",
+              "youtube",
+              "kakao",
+              "naver"
+            ],
+            "type": "string"
+          },
+          "sourceId": {
+            "description": "Provider ID: TMDB number (TV seasons as \u003cseries\u003e-s\u003cseason\u003e), YouTube video ID, or ISBN.",
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "movie",
+              "tv",
+              "youtube",
+              "book"
+            ],
+            "type": "string"
+          },
+          "workId": {
+            "description": "Set when this item is already in the library.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "source",
+          "sourceId",
+          "title",
+          "creators",
+          "more"
+        ],
+        "type": "object"
+      },
+      "SearchResult": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/SearchResult.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "failures": {
+            "items": {
+              "$ref": "#/components/schemas/SearchFailure"
+            },
+            "type": "array"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SearchItem"
+            },
+            "type": "array"
+          },
+          "mode": {
+            "enum": [
+              "text",
+              "youtube"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "mode",
+          "items",
+          "failures"
+        ],
+        "type": "object"
+      },
+      "SessionStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/SessionStatus.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "authenticated": {
+            "type": "boolean"
+          },
+          "expiresAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "authenticated"
+        ],
+        "type": "object"
+      },
+      "Stats": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/Stats.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "byType": {
+            "description": "Always movie, tv, youtube, book in that order.",
+            "items": {
+              "$ref": "#/components/schemas/TypeStats"
+            },
+            "type": "array"
+          },
+          "from": {
+            "description": "First date in the period.",
+            "format": "date",
+            "type": "string"
+          },
+          "pages": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "pagesUnknown": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "period": {
+            "description": "2026-12 or 2026.",
+            "type": "string"
+          },
+          "platformUnknown": {
+            "description": "Movie and TV rounds in the period without a platform. YouTube and book rounds without one are not counted.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "platforms": {
+            "description": "Most rounds first.",
+            "items": {
+              "$ref": "#/components/schemas/PlatformBucket"
+            },
+            "type": "array"
+          },
+          "ratings": {
+            "description": "Ratings 1..10, zeros included.",
+            "items": {
+              "$ref": "#/components/schemas/RatingBucket"
+            },
+            "type": "array"
+          },
+          "rounds": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "timeSec": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "timeUnknown": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "to": {
+            "description": "First date after the period (excluded).",
+            "format": "date",
+            "type": "string"
+          },
+          "trend": {
+            "description": "Every day (month) or month (year) of the period, zeros included.",
+            "items": {
+              "$ref": "#/components/schemas/TrendBucket"
+            },
+            "type": "array"
+          },
+          "undatedAllTime": {
+            "description": "Rounds without a finish date in the whole library; they belong to no period.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "unit": {
+            "enum": [
+              "month",
+              "year"
+            ],
+            "type": "string"
+          },
+          "unrated": {
+            "description": "Rounds in the period without a rating (not in ratings).",
+            "format": "int64",
+            "type": "integer"
+          },
+          "works": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "period",
+          "unit",
+          "from",
+          "to",
+          "rounds",
+          "works",
+          "timeSec",
+          "timeUnknown",
+          "pages",
+          "pagesUnknown",
+          "byType",
+          "trend",
+          "ratings",
+          "unrated",
+          "platforms",
+          "platformUnknown",
+          "undatedAllTime"
+        ],
+        "type": "object"
+      },
+      "TrendBucket": {
+        "additionalProperties": false,
+        "properties": {
+          "bucket": {
+            "description": "YYYY-MM-DD in a month period, YYYY-MM in a year period.",
+            "type": "string"
+          },
+          "rounds": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "bucket",
+          "rounds"
+        ],
+        "type": "object"
+      },
+      "TypeStats": {
+        "additionalProperties": false,
+        "properties": {
+          "pages": {
+            "description": "Known book pages, once per round.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "pagesUnknown": {
+            "description": "Book rounds left out of pages.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "rounds": {
+            "description": "Rounds finished in the period.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "timeSec": {
+            "description": "Known time, once per round: movie runtime, TV episodeCount × episodeRuntime, YouTube duration. 0 for books.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "timeUnknown": {
+            "description": "Rounds left out of timeSec because the length is missing or 0 (not books).",
+            "format": "int64",
+            "type": "integer"
+          },
+          "type": {
+            "enum": [
+              "movie",
+              "tv",
+              "youtube",
+              "book"
+            ],
+            "type": "string"
+          },
+          "works": {
+            "description": "Distinct works among those rounds.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "type",
+          "rounds",
+          "works",
+          "timeSec",
+          "timeUnknown",
+          "pages",
+          "pagesUnknown"
+        ],
+        "type": "object"
+      },
+      "UndoInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/UndoInputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "undoToken": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "undoToken"
+        ],
+        "type": "object"
+      },
+      "Work": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/Work.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "backdropUrl": {
+            "type": "string"
+          },
+          "cast": {
+            "description": "Billed cast in order, up to 5 (TMDB movies and TV).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "color": {
+            "type": "string"
+          },
+          "creators": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "description": {
+            "type": "string"
+          },
+          "durationSec": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "episodeCount": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "episodeRuntime": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "finishedAt": {
+            "format": "date",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "genres": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "id": {
+            "type": "string"
+          },
+          "originalTitle": {
+            "type": "string"
+          },
+          "pageCount": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "platform": {
+            "description": "Where it was watched, e.g. 넷플릭스 or 극장.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "posterUrl": {
+            "type": "string"
+          },
+          "rating": {
+            "format": "int64",
+            "maximum": 10,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "releaseDate": {
+            "format": "date",
+            "type": "string"
+          },
+          "review": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "runtimeMin": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "source": {
+            "enum": [
+              "tmdb",
+              "youtube",
+              "aladin",
+              "kakao",
+              "naver",
+              "manual"
+            ],
+            "type": "string"
+          },
+          "sourceUrl": {
+            "description": "Provider page for the work, from server-side metadata.",
+            "type": "string"
+          },
+          "startedAt": {
+            "format": "date",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "enum": [
+              "wishlist",
+              "in_progress",
+              "done",
+              "dropped"
+            ],
+            "type": "string"
+          },
+          "thumbhash": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "movie",
+              "tv",
+              "youtube",
+              "book"
+            ],
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "videoId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "title",
+          "creators",
+          "color",
+          "status",
+          "rating",
+          "review",
+          "platform",
+          "startedAt",
+          "finishedAt",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
+      "WorkEvent": {
+        "additionalProperties": false,
+        "properties": {
+          "change": {
+            "description": "image: an artwork job finished; see imageKind and imageStatus.",
+            "enum": [
+              "created",
+              "deleted",
+              "image"
+            ],
+            "type": "string"
+          },
+          "imageKind": {
+            "enum": [
+              "poster",
+              "backdrop"
+            ],
+            "type": "string"
+          },
+          "imageStatus": {
+            "description": "done means posterUrl/backdropUrl, color and thumbhash are already updated.",
+            "enum": [
+              "done",
+              "failed",
+              "skipped"
+            ],
+            "type": "string"
+          },
+          "workId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workId",
+          "change"
+        ],
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "title": "my-library",
+    "version": "0.1.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/auth/login": {
+      "post": {
+        "description": "Checks APP_PASSWORD and sets the HttpOnly session cookie. 429 with Retry-After after 5 failures per client in 15 minutes (50 overall).",
+        "operationId": "login",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content",
+            "headers": {
+              "Set-Cookie": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Post API auth login",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/auth/logout": {
+      "post": {
+        "description": "Revokes the current session and clears the cookie. Always succeeds.",
+        "operationId": "logout",
+        "responses": {
+          "204": {
+            "description": "No Content",
+            "headers": {
+              "Set-Cookie": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Post API auth logout",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/auth/session": {
+      "get": {
+        "description": "Public. Always 200. Renews the cookie when less than half of its 30 days remain.",
+        "operationId": "get-session",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionStatus"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "Set-Cookie": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get API auth session",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/backup": {
+      "get": {
+        "description": "ZIP with manifest.json, a VACUUM INTO snapshot (library.db) and the images it references. Built completely before sending. 409 while another backup runs. Restore with `my-library restore \u003czip\u003e` into an empty DATA_DIR.",
+        "operationId": "backup",
+        "responses": {
+          "200": {
+            "content": {
+              "application/zip": {
+                "schema": {
+                  "contentMediaType": "application/octet-stream",
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Backup archive"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "tags": [
+          "backup"
+        ]
+      }
+    },
+    "/api/events": {
+      "get": {
+        "description": "Server-sent `work` events for registrations, undo and artwork jobs. Comment heartbeats every 25s. Events are not replayed, so refetch after reconnecting.",
+        "operationId": "events",
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "description": "Each oneOf object in the array represents one possible Server Sent Events (SSE) message, serialized as UTF-8 text according to the SSE specification.",
+                  "items": {
+                    "oneOf": [
+                      {
+                        "properties": {
+                          "data": {
+                            "$ref": "#/components/schemas/WorkEvent"
+                          },
+                          "event": {
+                            "const": "work",
+                            "description": "The event name.",
+                            "type": "string"
+                          },
+                          "id": {
+                            "description": "The event ID.",
+                            "oneOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "retry": {
+                            "description": "The retry time in milliseconds.",
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "data",
+                          "event"
+                        ],
+                        "title": "Event work",
+                        "type": "object"
+                      }
+                    ]
+                  },
+                  "title": "Server Sent Events",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Library change stream"
+      }
+    },
+    "/api/export.csv": {
+      "get": {
+        "description": "UTF-8 CSV with BOM, one row per work. rating is half stars 1-10, stars is rating/2. Text cells starting with = + - @ are prefixed with an apostrophe.",
+        "operationId": "export-csv",
+        "responses": {
+          "200": {
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "CSV export",
+            "headers": {
+              "Content-Disposition": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Type": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "tags": [
+          "backup"
+        ]
+      }
+    },
+    "/api/export.json": {
+      "get": {
+        "description": "Human-readable JSON of every work with its record and tags. Not a restore format; use /api/backup for that.",
+        "operationId": "export-json",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Export"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "Content-Disposition": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get API export JSON",
+        "tags": [
+          "backup"
+        ]
+      }
+    },
+    "/api/search": {
+      "get": {
+        "description": "Searches providers in parallel with a 3s limit each. Providers that fail or have no key are listed in failures; the rest still return items.",
+        "operationId": "search",
+        "parameters": [
+          {
+            "description": "Text, or a YouTube video URL (resolves that video only).",
+            "explode": false,
+            "in": "query",
+            "name": "q",
+            "required": true,
+            "schema": {
+              "description": "Text, or a YouTube video URL (resolves that video only).",
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Text-search types, comma separated. Default movie,tv,book.",
+            "explode": false,
+            "in": "query",
+            "name": "types",
+            "schema": {
+              "description": "Text-search types, comma separated. Default movie,tv,book.",
+              "items": {
+                "enum": [
+                  "movie",
+                  "tv",
+                  "book"
+                ],
+                "type": "string"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get API search"
+      }
+    },
+    "/api/stats": {
+      "get": {
+        "description": "Statistics of the rounds finished in one month or year (from \u003c= finishedAt \u003c to). Counts rounds, not entries: a work watched twice counts twice. Rounds without a finish date are only reported as undatedAllTime.",
+        "operationId": "get-stats",
+        "parameters": [
+          {
+            "description": "Calendar month (YYYY-MM) or year (YYYY). The server has no default: clients send the viewer's local current month.",
+            "explode": false,
+            "in": "query",
+            "name": "period",
+            "required": true,
+            "schema": {
+              "description": "Calendar month (YYYY-MM) or year (YYYY). The server has no default: clients send the viewer's local current month.",
+              "pattern": "^[0-9]{4}(-(0[1-9]|1[0-2]))?$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Stats"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Get API stats"
+      }
+    },
+    "/api/works": {
+      "get": {
+        "operationId": "list-works",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Work"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List API works"
+      },
+      "post": {
+        "description": "Provider items are fetched again on the server; client metadata, URLs and artwork are never stored. Manual works need no keys. Status defaults to done (finished today) with a rating, else wishlist. Returns 201 for a new work, 200 with the untouched existing work for a duplicate.",
+        "operationId": "register-work",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegisterResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "415": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unsupported Media Type"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Post API works"
+      }
+    },
+    "/api/works/{id}": {
+      "delete": {
+        "description": "Deletes a work with its entry, rounds and tags. Artwork files stay (they may be shared).",
+        "operationId": "delete-work",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Delete API works by ID"
+      },
+      "get": {
+        "operationId": "get-work",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Work"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Get API works by ID"
+      }
+    },
+    "/api/works/{id}/cast-refresh": {
+      "post": {
+        "description": "Fetches the billed cast (top 5) of a TMDB movie or TV work again and stores it. Only extra.cast changes; metadata, record, rounds and artwork stay. A failure or empty credits keeps the stored cast.",
+        "operationId": "refresh-cast",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CastRefreshResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Post API works by ID cast refresh"
+      }
+    },
+    "/api/works/{id}/entry": {
+      "patch": {
+        "description": "Omitted fields stay unchanged. Null clears a nullable field. On first entry into in_progress or done, an omitted and unset corresponding date defaults to today.",
+        "operationId": "patch-entry",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EntryPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Work"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "415": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unsupported Media Type"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Patch API works by ID entry"
+      }
+    },
+    "/api/works/{id}/rounds": {
+      "get": {
+        "description": "Rounds of one work, oldest first. Round 1 mirrors the entry's finishedAt, rating and platform.",
+        "operationId": "list-rounds",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoundListBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Get API works by ID rounds"
+      },
+      "post": {
+        "description": "Adds the next round without changing the entry's status, rating, dates or review. Refused with 409 until round 1 exists (record a rating, finish date or done status first).",
+        "operationId": "add-round",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewRoundBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoundListBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "415": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unsupported Media Type"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Post API works by ID rounds"
+      }
+    },
+    "/api/works/{id}/rounds/{number}": {
+      "patch": {
+        "description": "Edits round 2 or later. Round 1 is edited through patch-entry (422 here).",
+        "operationId": "patch-round",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "number",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "maximum": 100000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoundPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoundListBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "415": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unsupported Media Type"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Patch API works by ID rounds by number"
+      }
+    },
+    "/api/works/{id}/undo-registration": {
+      "post": {
+        "description": "Deletes a work created by register-work, only with its undoToken, within 10 minutes and before the entry was edited. Existing works are never deleted.",
+        "operationId": "undo-registration",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UndoInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "415": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unsupported Media Type"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Post API works by ID undo registration"
+      }
+    },
+    "/healthz": {
+      "get": {
+        "description": "Public. 200 {status: ok}, or 503 {status: unavailable} when the database does not answer.",
+        "operationId": "healthz",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get healthz"
+      }
+    }
+  }
+}

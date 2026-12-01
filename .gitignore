@@ -1,0 +1,29 @@
+# secrets — never commit
+.env
+.env.*
+!.env.example
+
+# runtime data (SQLite DB, cached images, dev seed downloads)
+data/
+
+# build output / deps
+node_modules/
+web/dist/
+server/web/dist/
+bin/
+dist/
+*.test
+coverage/
+
+# local agent task logs
+.pi/tasks/
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
+
+# private operations log (kept locally, not published)
+docs/progress/
+docs/ORCHESTRATOR.md
+docs/ORCHESTRATOR-PHASE2.md

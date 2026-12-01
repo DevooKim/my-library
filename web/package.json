@@ -1,0 +1,43 @@
+{
+  "name": "my-library-web",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "lint": "tsc --noEmit && eslint .",
+    "test": "vitest run",
+    "gen:api": "openapi-typescript ../server/openapi.json -o src/generated/api.ts"
+  },
+  "dependencies": {
+    "@tanstack/react-query": "^5",
+    "@tanstack/react-router": "^1",
+    "cmdk": "^1.1.1",
+    "lucide-react": "^0.577.0",
+    "openapi-fetch": "^0.17.0",
+    "react": "^19",
+    "react-dom": "^19"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9",
+    "@tailwindcss/vite": "^4",
+    "@testing-library/react": "^16",
+    "@testing-library/user-event": "^14",
+    "@types/node": "^24",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "@vitejs/plugin-react": "^6",
+    "eslint": "^9",
+    "eslint-plugin-react-hooks": "^7",
+    "jsdom": "^29",
+    "openapi-typescript": "^7.13.0",
+    "tailwindcss": "^4",
+    "typescript": "^5.9",
+    "typescript-eslint": "^8",
+    "vite": "^8",
+    "vite-plugin-pwa": "^1",
+    "vitest": "^4"
+  }
+}

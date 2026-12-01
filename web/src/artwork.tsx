@@ -1,0 +1,116 @@
+import { Link } from '@tanstack/react-router'
+import { Star } from 'lucide-react'
+import { useLayoutEffect, useRef, useState } from 'react'
+import type { CSSProperties } from 'react'
+import { workLabels, youtubeMeta } from './library'
+import type { Work } from './library'
+
+type Shape = 'poster' | 'video' | 'landscape'
+
+export function artworkColor(work: Work): CSSProperties {
+  return /^#[0-9a-f]{6}$/i.test(work.color) ? { '--art-color': work.color } as CSSProperties : {}
+}
+
+export function artworkName(scope: string, id: string) {
+  return `art-${scope}-${encodeURIComponent(id).replace(/%/g, '_')}`
+}
+
+const localImage = (url?: string) => url?.startsWith('/') && !url.startsWith('//') && !/[\s\\]/.test(url) ? url : undefined
+
+export function ArtLayer({ url, className = '', eager = false, onError }: { url?: string; className?: string; eager?: boolean; onError?: () => void }) {
+  const src = localImage(url)
+  return <div className={`art-layer ${className}`} aria-hidden="true">
+    {src && <img key={src} src={src} alt="" decoding="async" loading={eager ? 'eager' : 'lazy'} onError={(event) => { event.currentTarget.hidden = true; onError?.() }} />}
+  </div>
+}
+
+export function Artwork({ work, shape, name, eager, children }: {
+  work: Work; shape: Shape; name?: string; eager?: boolean; children?: React.ReactNode;
+}) {
+  const isBook = work.type === 'book'
+  const isVideo = work.type === 'youtube'
+  const landscape = shape === 'landscape'
+  const still = landscape && !isBook && !isVideo ? localImage(work.backdropUrl) : undefined
+  const [failedStill, setFailedStill] = useState<string>()
+  const hasStill = still && failedStill !== still
+  const insetCover = landscape && !isVideo && !hasStill
+  const bookPoster = shape === 'poster' && isBook
+  const image = hasStill ? still : localImage(work.posterUrl)
+  return <div className={`artwork ${shape}${insetCover ? ' inset-cover' : ''}`} style={{ ...artworkColor(work), viewTransitionName: name }}>
+    <ArtLayer url={image} className={insetCover || bookPoster ? 'blur-fill' : ''} eager={eager} onError={hasStill ? () => setFailedStill(still) : undefined} />
+    {(insetCover || bookPoster) && <ArtLayer url={work.posterUrl} className={bookPoster ? 'book-cover' : 'landscape-cover'} eager={eager} />}
+    {!image && (isVideo || (!landscape && !isBook)) && <div className={`art-placeholder ${isVideo ? 'video-bars' : ''}`} aria-hidden="true"><i /><i /></div>}
+    {children}
+  </div>
+}
+
+export function RatingMark({ rating }: { rating: number | null }) {
+  if (!rating) return null
+  return <span className="rating-mark" aria-label={`별점 ${(rating / 2).toFixed(1)}점`}><Star size={14} fill="currentColor" aria-hidden="true" />{(rating / 2).toFixed(1)}</span>
+}
+
+export function WorkCard({ work, shape, scope, gallery = false }: { work: Work; shape: Shape; scope: string; gallery?: boolean }) {
+  const name = artworkName(scope, work.id)
+  const meta = shape === 'video' ? youtubeMeta(work) : ''
+  return <Link to="/works/$id" params={{ id: work.id }} state={{ artwork: name, fromApp: true }}
+    className={`work-card card-${shape}${gallery ? ' gallery-card' : ''}`} aria-label={work.title}
+    aria-description={[meta, work.rating ? `별점 ${(work.rating / 2).toFixed(1)}점` : ''].filter(Boolean).join(' · ') || undefined}>
+    <Artwork work={work} shape={shape} name={name}>
+      <div className="card-overlay" aria-hidden="true">
+        {shape === 'landscape' && <span className="overlay-type">{workLabels[work.type]}</span>}
+        <span className="overlay-title">{work.title}</span>
+        <RatingMark rating={work.rating} />
+      </div>
+    </Artwork>
+    <div className="card-caption">
+      <span className="caption-title">{work.title}</span>
+      {meta && <span className="caption-meta">{meta}</span>}
+      <RatingMark rating={work.rating} />
+    </div>
+  </Link>
+}
+
+const aspect = (work: Work) => work.type === 'youtube' ? 16 / 9 : 2 / 3
+const gap = 10
+
+export function galleryRows(works: Work[], width: number) {
+  const target = Math.max(124, Math.min(width / 3.5, 232))
+  const rows: Work[][] = []
+  let row: Work[] = []
+  let ratio = 0
+  for (const work of works) {
+    row.push(work)
+    ratio += aspect(work)
+    if (target * ratio + gap * (row.length - 1) >= width) {
+      rows.push(row)
+      row = []
+      ratio = 0
+    }
+  }
+  if (row.length) {
+    const previous = rows.at(-1)
+    if (previous && ratio * target < width / 2) previous.push(...row)
+    else rows.push(row)
+  }
+  return rows
+}
+
+export function GalleryWall({ works }: { works: Work[] }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const [width, setWidth] = useState(0)
+  useLayoutEffect(() => {
+    const wall = ref.current
+    if (!wall) return
+    const update = () => setWidth(wall.clientWidth)
+    const observer = new ResizeObserver(update)
+    update()
+    observer.observe(wall)
+    return () => observer.disconnect()
+  }, [])
+  return <div className="gallery-wall" data-layout="b" ref={ref}>
+    {width > 0 && galleryRows(works, width).map((row) => <div className="gallery-row" key={row[0]?.id}
+      style={{ gap, maxWidth: row.reduce((sum, work) => sum + 320 * aspect(work), gap * (row.length - 1)), gridTemplateColumns: row.map((work) => `minmax(0, ${aspect(work)}fr)`).join(' ') }}>
+      {row.map((work) => <WorkCard key={work.id} work={work} shape={work.type === 'youtube' ? 'video' : 'poster'} scope="wall" gallery />)}
+    </div>)}
+  </div>
+}

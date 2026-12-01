@@ -1,0 +1,25 @@
+# secrets and runtime data never enter the build context
+.env
+.env.*
+!.env.example
+data/
+*.log
+*.db
+*.db-wal
+*.db-shm
+
+# VCS, agents, docs
+.git/
+.pi/
+docs/
+AGENTS.md
+**/.DS_Store
+
+# build output and dependencies (rebuilt inside the image)
+bin/
+**/node_modules/
+web/dist/
+server/web/static/dist/
+dist/
+coverage/
+*.test

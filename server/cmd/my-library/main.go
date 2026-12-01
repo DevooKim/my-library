@@ -1,0 +1,171 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"log"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"syscall"
+	"time"
+
+	"my-library/server/internal/api"
+	"my-library/server/internal/auth"
+	"my-library/server/internal/backup"
+	"my-library/server/internal/db"
+	"my-library/server/internal/jobs"
+	"my-library/server/internal/library"
+	"my-library/server/internal/media/books"
+	"my-library/server/internal/media/catalog"
+	"my-library/server/internal/media/images"
+	"my-library/server/internal/media/tmdb"
+	"my-library/server/internal/media/youtube"
+	"my-library/server/web"
+)
+
+const usage = `usage:
+  my-library [serve]                       run the server (needs APP_PASSWORD, SESSION_SECRET)
+  my-library healthcheck                   GET http://127.0.0.1:$PORT/healthz, exit 0 if healthy
+  my-library restore [-data DIR] <zip>     restore a backup into an empty DIR (default $DATA_DIR)`
+
+func main() {
+	args := os.Args[1:]
+	cmd := "serve"
+	if len(args) > 0 {
+		cmd, args = args[0], args[1:]
+	}
+	var err error
+	switch cmd {
+	case "serve":
+		err = run()
+	case "healthcheck":
+		err = healthcheck()
+	case "restore":
+		err = restore(args)
+	case "-h", "--help", "help":
+		fmt.Println(usage)
+		return
+	default:
+		fmt.Fprintln(os.Stderr, usage)
+		os.Exit(2)
+	}
+	if err != nil {
+		log.Fatal(err)
+	}
+}
+
+func envOr(key, fallback string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return fallback
+}
+
+func healthcheck() error {
+	client := &http.Client{Timeout: 3 * time.Second}
+	resp, err := client.Get("http://127.0.0.1:" + envOr("PORT", "8080") + "/healthz")
+	if err != nil {
+		return fmt.Errorf("healthcheck: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("healthcheck: status %d", resp.StatusCode)
+	}
+	return nil
+}
+
+func restore(args []string) error {
+	fs := flag.NewFlagSet("restore", flag.ContinueOnError)
+	dataDir := fs.String("data", envOr("DATA_DIR", "./data"), "empty data directory to restore into")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() != 1 {
+		return fmt.Errorf("restore needs exactly one backup zip\n%s", usage)
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	m, err := backup.Restore(ctx, fs.Arg(0), *dataDir)
+	if err != nil {
+		return fmt.Errorf("restore: %w", err)
+	}
+	log.Printf("restored %d works, %d entries, %d images into %s (backup %s, schema %d, %d images were missing at backup time)",
+		m.Works, m.Entries, len(m.Files)-1, *dataDir, m.CreatedAt, m.SchemaVersion, len(m.MissingImages))
+	return nil
+}
+
+func run() error {
+	// Refuse to serve without login configured.
+	authCfg, err := auth.FromEnv(os.Getenv)
+	if err != nil {
+		return err
+	}
+	guard, err := auth.New(authCfg)
+	if err != nil {
+		return err
+	}
+	dist, err := web.Dist()
+	if err != nil {
+		return err
+	}
+	port := envOr("PORT", "8080")
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	dataDir := envOr("DATA_DIR", "./data")
+	conn, err := db.Open(ctx, filepath.Join(dataDir, "library.db"))
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+
+	// One worker per database. It stops before conn.Close (deferred above runs last).
+	hub := api.NewHub()
+	queue := jobs.New(conn, images.New(dataDir, nil))
+	workerCtx, stopWorker := context.WithCancel(ctx)
+	workerDone := make(chan struct{})
+	go func() {
+		defer close(workerDone)
+		if err := queue.Run(workerCtx, hub.JobEvent); err != nil {
+			log.Printf("job worker stopped: %v", err)
+		}
+	}()
+	defer func() {
+		stopWorker()
+		<-workerDone
+	}()
+
+	// Keys come from the environment only; a missing key disables that provider.
+	providers := library.Providers{
+		Screen: tmdb.New(), Video: youtube.New(),
+		Books: []library.BookSource{{Source: catalog.Kakao, Client: books.NewKakao()}, {Source: catalog.Naver, Client: books.NewNaver()}},
+	}
+	server := &http.Server{
+		Addr: ":" + port,
+		Handler: api.New(dist, conn, api.Options{
+			Auth: guard, DataDir: dataDir, Providers: providers, Hub: hub, Wake: queue.Wake,
+		}),
+		ReadHeaderTimeout: 5 * time.Second,
+		IdleTimeout:       60 * time.Second,
+	}
+	server.RegisterOnShutdown(hub.Close)
+	done := make(chan error, 1)
+	go func() { done <- server.ListenAndServe() }()
+	log.Printf("my-library listening on :%s", port)
+	select {
+	case err := <-done:
+		if !errors.Is(err, http.ErrServerClosed) {
+			return fmt.Errorf("serve HTTP: %w", err)
+		}
+	case <-ctx.Done():
+		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := server.Shutdown(shutdown); err != nil {
+			return fmt.Errorf("shutdown HTTP: %w", err)
+		}
+	}
+	return nil
+}

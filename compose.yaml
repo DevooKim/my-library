@@ -1,0 +1,44 @@
+# my-library: single container + one /data volume (SQLite DB and images).
+# Secrets come from the shell or a .env file next to this file; this file holds only variable names.
+name: my-library
+
+services:
+  app:
+    image: my-library:local
+    build:
+      context: .
+    ports:
+      # Default binds loopback only (least exposure). Set BIND_ADDR to the NAS LAN or Tailscale IP (or 0.0.0.0) to reach it from other devices.
+      - "${BIND_ADDR:-127.0.0.1}:${HOST_PORT:-8080}:8080"
+    environment:
+      APP_PASSWORD: ${APP_PASSWORD:?set APP_PASSWORD}
+      SESSION_SECRET: ${SESSION_SECRET:?set SESSION_SECRET}
+      DATA_DIR: /data
+      PORT: "8080"
+      COOKIE_SECURE: ${COOKIE_SECURE:-auto}
+      TZ: ${TZ:-Asia/Seoul}
+      TMDB_API_KEY: ${TMDB_API_KEY:-}
+      TMDB_READ_TOKEN: ${TMDB_READ_TOKEN:-}
+      YOUTUBE_API_KEY: ${YOUTUBE_API_KEY:-}
+      KAKAO_REST_API_KEY: ${KAKAO_REST_API_KEY:-}
+      NAVER_CLIENT_ID: ${NAVER_CLIENT_ID:-}
+      NAVER_CLIENT_SECRET: ${NAVER_CLIENT_SECRET:-}
+    volumes:
+      - data:/data
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 15s
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/my-library", "healthcheck"]
+      interval: 30s
+      timeout: 3s
+      start_period: 10s
+      retries: 3
+
+volumes:
+  data:

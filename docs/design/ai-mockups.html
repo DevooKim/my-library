@@ -1,0 +1,773 @@
+<title>my-library AI 기능 검토</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&display=swap">
+<style>
+/* VOICE everyday: a personal side project's design review, calm and cinematic
+   IDEA the proposed app itself: each decision is a poster on a dark shelf, answering lights it up
+   PICTURE per step, a mini mockup of the AI feature in the app (summary block, quick-log preview, curator chat, wrapped card) or its pipeline
+   COLOUR fixed dark: ground #0b0b0e, ink #ededf0, star amber #ffb547 as the one accent; artwork gradients carry the rest
+   TYPE Noto Sans KR 900 for titles, 400/500/700 for text
+   LAYOUT laptop: title + notice left, poster-shelf progress right; mockup (60%) beside the question panel. phone: title, shelf, mockup, questions */
+:root{color-scheme:dark;--bg:#0b0b0e;--s1:#131318;--s2:#1a1a21;--s3:#24242d;--line:#2a2a34;--line2:#3b3b48;--ink:#ededf0;--soft:#cfcfd7;--dim:#a3a3ae;--faint:#7a7a87;--amber:#ffb547;--amber-ink:#1c1305;--ok:#6ad6a0;--err:#ff8f80}
+:root[data-theme=light],:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans KR",system-ui,-apple-system,sans-serif;overflow-x:clip;-webkit-font-smoothing:antialiased}
+button,input,textarea{font:inherit;color:inherit}
+.wrap{max-width:1240px;margin:0 auto;padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+header.wrap{padding-top:28px;padding-bottom:22px}
+.top{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:18px 32px}
+h1{font-size:clamp(30px,4vw,44px);font-weight:900;line-height:1.08;letter-spacing:-.02em;margin:0}
+.sub{color:var(--dim);margin:10px 0 0;max-width:52ch}
+.notice{margin:18px 0 0;background:color-mix(in srgb,var(--amber) 9%,var(--s1));border:1px solid color-mix(in srgb,var(--amber) 35%,transparent);border-radius:12px;padding:12px 16px;font-size:15px;color:var(--soft)}
+.notice b{color:var(--amber);margin-right:8px}
+.prog{font-size:13px;color:var(--dim);margin:8px 0 0;text-align:right}
+.shelf{display:flex;gap:5px;align-items:flex-end}
+.sh{background:none;border:0;padding:0;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:5px}
+.sh i{display:block;width:24px;aspect-ratio:2/3;border-radius:4px;border:1px dashed var(--line2);transition:transform .2s}
+.sh.done i{border:0;background:var(--g)}
+.sh.cur i{transform:translateY(-5px);outline:2px solid var(--amber);outline-offset:2px}
+.sh span{font-size:13px;color:var(--faint);font-variant-numeric:tabular-nums}
+.sh.cur span{color:var(--amber);font-weight:700}
+.sh:focus-visible{outline:2px solid var(--amber);outline-offset:3px;border-radius:4px}
+main.wrap{padding-bottom:56px}
+.stage{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:20px;align-items:start}
+@media(max-width:900px){.stage{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--s1);border:1px solid var(--line);border-radius:14px}
+.visual{padding:20px;overflow:hidden}
+.panel{padding:22px;display:flex;flex-direction:column;gap:18px}
+.pbody{display:flex;flex-direction:column;gap:18px}
+.count{font-size:13px;color:var(--dim);font-variant-numeric:tabular-nums}
+h2{font-size:26px;line-height:1.15;letter-spacing:-.01em;margin:2px 0 0;font-weight:900}
+.lead{margin:0;color:var(--soft)}
+form{display:flex;flex-direction:column;gap:22px;margin:0}
+fieldset{border:0;margin:0;padding:0}
+legend,.tf label{display:block;font-weight:700;font-size:15px;margin-bottom:8px;padding:0}
+.opts{display:grid;gap:8px}
+.opt{position:relative;display:flex;align-items:flex-start;gap:10px;padding:11px 14px;border:1px solid var(--line);border-radius:10px;background:var(--s2);cursor:pointer;min-height:44px}
+.opt:hover{border-color:var(--line2)}
+.opt input{position:absolute;opacity:0;pointer-events:none}
+.opt .dot{width:18px;height:18px;border-radius:50%;border:2px solid var(--faint);flex:none;margin-top:3px}
+.opt:has(input:checked){border-color:var(--amber);background:color-mix(in srgb,var(--amber) 9%,var(--s2))}
+.opt:has(input:checked) .dot{border-color:var(--amber);background:radial-gradient(circle,var(--amber) 42%,transparent 47%)}
+.opt:has(input:focus-visible){outline:2px solid var(--amber);outline-offset:2px}
+.opt b{font-weight:500}
+.opt small{display:block;color:var(--dim);font-size:13px;margin-top:1px}
+.rec{font-style:normal;font-size:13px;color:var(--amber-ink);background:var(--amber);border-radius:999px;padding:0 8px;margin-left:6px;font-weight:700;white-space:nowrap}
+textarea{width:100%;font-size:16px;line-height:1.5;background:var(--s2);border:1px solid var(--line2);border-radius:10px;padding:10px 12px;resize:vertical}
+textarea:focus{outline:2px solid var(--amber);outline-offset:1px}
+.hint{font-size:14px;margin:6px 0 0;color:var(--dim)}
+.hint.warn{color:var(--amber)}
+.hint.okc{color:var(--ok)}
+.sent{background:color-mix(in srgb,var(--ok) 12%,var(--s2));border:1px solid color-mix(in srgb,var(--ok) 40%,transparent);border-radius:10px;padding:12px 14px;margin:0}
+.nav{display:flex;justify-content:space-between;gap:10px;border-top:1px solid var(--line);padding-top:16px}
+.btn{min-height:44px;padding:0 18px;border-radius:10px;border:1px solid var(--line2);background:var(--s2);font-weight:500;font-size:15px;cursor:pointer}
+.btn:hover{border-color:var(--faint)}
+.btn:disabled{opacity:.35;cursor:default}
+.btn.primary{background:var(--amber);color:var(--amber-ink);border-color:var(--amber);font-weight:700}
+.btn.ghost{align-self:flex-start}
+.btn:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+.save{font-size:13px;color:var(--dim);margin:-6px 0 0}
+.save.ok{color:var(--ok)}
+.save.err{color:var(--err)}
+.copybox{min-height:170px;font-size:14px}
+/* visual building blocks */
+.vh{font-size:15px;font-weight:700;margin:22px 0 10px}
+.vh:first-child{margin-top:0}
+.note{font-size:14px;color:var(--dim);margin:14px 0 0}
+.sp{flex:1}
+.amber{color:var(--amber)}
+.dim{color:var(--dim)}
+code{font-family:ui-monospace,Menlo,monospace;font-size:13px;background:var(--s3);padding:1px 6px;border-radius:5px}
+.scroll{overflow-x:auto}
+.blist{margin:0;padding:0;list-style:none;display:grid;gap:7px;font-size:14px;color:var(--soft)}
+.blist li{padding-left:16px;position:relative}
+.blist li::before{content:"";position:absolute;left:2px;top:.62em;width:6px;height:6px;border-radius:50%;background:var(--amber)}
+.blist.v li::before{background:var(--faint)}
+.chg .r{display:grid;grid-template-columns:6.5em minmax(0,1fr);gap:12px;padding:9px 0;border-bottom:1px solid var(--line);font-size:15px;align-items:baseline}
+.chg .k{color:var(--dim);font-size:14px}
+.chg s{color:var(--faint)}
+.chg .to{color:var(--amber);margin:0 4px}
+.chg p{margin:2px 0 0;font-size:13px;color:var(--dim)}
+.art{position:relative;overflow:hidden;border-radius:6px;background:var(--g);flex:none}
+.mini{width:30px;aspect-ratio:2/3;border-radius:3px}
+.pv{width:64px;aspect-ratio:2/3}
+.art .t{position:absolute;left:12%;bottom:10%;width:60%;height:4px;border-radius:2px;background:rgba(255,255,255,.85)}
+.art .t2{position:absolute;left:12%;bottom:calc(10% + 8px);width:36%;height:3px;border-radius:2px;background:rgba(255,255,255,.55)}
+.mini .t,.mini .t2{display:none}
+.yt .bar{position:absolute;left:8%;top:16%;width:50%;height:15%;background:rgba(255,255,255,.92);border-radius:2px}
+.yt .bar2{position:absolute;left:8%;top:36%;width:32%;height:12%;background:#ffd166;border-radius:2px}
+.fill{position:absolute;inset:-14px;background:var(--g);filter:blur(12px) brightness(.55)}
+.kb{border:1px solid var(--line2);border-radius:6px;padding:0 7px;color:var(--ink);white-space:nowrap;font-size:13px}
+.seg{display:flex;flex-wrap:wrap;gap:4px;background:rgba(0,0,0,.35);padding:4px;border-radius:9px;width:max-content;max-width:100%}
+.seg span{padding:4px 11px;border-radius:6px;font-size:13px;color:var(--soft);min-height:32px;display:grid;place-items:center}
+.seg span.on{background:rgba(255,255,255,.15);color:#fff;font-weight:700}
+.det{position:relative;border-radius:10px;overflow:hidden;border:1px solid var(--line);background:#08080b}
+.det .fill{inset:-40px;filter:blur(30px) brightness(.55) saturate(1.2)}
+.vig{position:absolute;inset:0;background:radial-gradient(130% 100% at 25% 15%,transparent,rgba(8,8,11,.88) 72%)}
+.det-in{position:relative;display:grid;grid-template-columns:minmax(0,1fr);gap:16px;padding:20px}
+.det-y{width:100%;max-width:340px;aspect-ratio:16/9;box-shadow:0 12px 30px rgba(0,0,0,.55)}
+.det h4{font-size:22px;font-weight:900;margin:0;line-height:1.2}
+.meta{font-size:14px;color:var(--soft);margin:4px 0 0}
+/* llm layers */
+.layers{display:grid;gap:6px}
+.ly{background:var(--s2);border:1px solid var(--line);border-radius:10px;padding:10px 14px;display:grid}
+.ly.hi{border-color:var(--amber)}
+.ly small{font-size:13px;color:var(--faint)}
+.ly b{font-size:16px}
+.ly>span{font-size:13px;color:var(--dim)}
+.pills{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
+.pills span{background:var(--s3);border-radius:999px;padding:2px 10px;font-size:13px}
+.down{font-size:13px;color:var(--amber);padding-left:14px}
+.prov{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.prov div{background:var(--s2);border:1px solid var(--line);border-radius:10px;padding:10px 12px;display:grid}
+.prov b{font-size:15px}
+.prov span{font-size:13px;color:var(--dim)}
+@media(max-width:600px){.prov{grid-template-columns:minmax(0,1fr)}}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--dim);font-weight:500;white-space:nowrap}
+.envt td:first-child{font-family:ui-monospace,Menlo,monospace;font-size:13px;white-space:nowrap}
+.envt td:nth-child(2){color:var(--amber);white-space:nowrap;font-size:13px}
+.envt td:last-child{color:var(--soft);min-width:13em}
+/* pipelines */
+.flow{list-style:none;margin:0;padding:0;counter-reset:f}
+.flow li{position:relative;padding:0 0 14px 40px;counter-increment:f}
+.flow li::before{content:counter(f);position:absolute;left:0;top:0;width:26px;height:26px;border-radius:50%;background:var(--s3);border:1px solid var(--line2);display:grid;place-items:center;font-size:13px;font-weight:700;color:var(--amber)}
+.flow li::after{content:"";position:absolute;left:13px;top:28px;bottom:2px;width:1px;background:var(--line2)}
+.flow li:last-child{padding-bottom:0}
+.flow li:last-child::after{display:none}
+.flow li.alt{counter-increment:none}
+.flow li.alt::before{content:"↳";color:var(--dim)}
+.flow b{display:block;font-size:15px}
+.flow span{font-size:14px;color:var(--soft)}
+.chain{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:13px}
+.chain span{background:var(--s2);border:1px solid var(--line);border-radius:8px;padding:5px 10px}
+.chain i{font-style:normal;color:var(--amber)}
+.chain span.bad{border-color:color-mix(in srgb,var(--err) 50%,transparent);color:var(--err)}
+/* schema */
+.tbls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+@media(max-width:600px){.tbls{grid-template-columns:minmax(0,1fr)}}
+.tb{background:var(--s2);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+.tb h4{margin:0;font:700 15px ui-monospace,Menlo,monospace;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.badge{font:700 13px "Noto Sans KR",sans-serif;border-radius:999px;padding:0 8px;background:var(--amber);color:var(--amber-ink)}
+.badge.m{background:var(--s3);color:var(--soft)}
+.tb code{display:block;background:none;padding:0;margin-top:6px;color:var(--soft);line-height:1.6;overflow-wrap:anywhere}
+.tb p{margin:6px 0 0;font-size:13px;color:var(--dim)}
+/* feature mocks */
+.aisum{margin-top:14px;background:rgba(0,0,0,.4);border:1px solid rgba(255,255,255,.08);border-radius:10px;padding:12px 14px;max-width:540px}
+.ah{margin:0 0 6px;font-size:13px;font-weight:700;color:var(--amber);display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.ah span{font-weight:400;color:var(--dim)}
+.aisum ol{margin:0;padding-left:18px;font-size:14px;color:var(--soft);display:grid;gap:3px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.chips span{font-size:13px;border-radius:999px;padding:2px 10px;background:rgba(255,255,255,.1)}
+.chips span.u{background:none;border:1px dashed var(--line2);color:var(--dim)}
+.pal{max-width:560px;margin:0 auto;background:#17171d;border:1px solid var(--line2);border-radius:12px;box-shadow:0 20px 60px rgba(0,0,0,.6);overflow:hidden}
+.pal-in{display:flex;align-items:flex-start;gap:10px;padding:14px 16px;border-bottom:1px solid var(--line);font-size:16px;line-height:1.45}
+.caret{display:inline-block;width:2px;height:18px;background:var(--amber);margin-left:2px;vertical-align:-3px;animation:blink 1s steps(1) infinite}
+.grp{font-size:13px;color:var(--faint);padding:10px 16px 4px}
+.res{display:flex;align-items:center;gap:12px;padding:8px 16px;font-size:14px;line-height:1.4}
+.res.sel{background:rgba(255,181,71,.1);box-shadow:inset 3px 0 0 var(--amber)}
+.res span{color:var(--dim)}
+.aiic{width:30px;height:30px;border-radius:7px;display:grid;place-items:center;background:var(--amber);color:var(--amber-ink);font-weight:900;font-size:13px;flex:none}
+.down2{text-align:center;color:var(--amber);font-size:13px;margin:12px 0}
+.prev{max-width:560px;margin:0 auto;background:#17171d;border:1px solid var(--amber);border-radius:12px;overflow:hidden}
+.prev-h{font-size:13px;color:var(--dim);padding:10px 16px;border-bottom:1px solid var(--line)}
+.prev-b{display:grid;grid-template-columns:64px minmax(0,1fr);gap:14px;padding:14px 16px;font-size:14px}
+.pf{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:3px 12px;margin:8px 0 0}
+.pf dt{color:var(--dim)}
+.pf dd{margin:0}
+.okm{color:var(--ok);font-size:13px;margin-left:6px}
+.alt2{margin:8px 0 0;font-size:13px;color:var(--dim)}
+.prev-f{display:flex;flex-wrap:wrap;gap:12px;align-items:center;padding:10px 16px;border-top:1px solid var(--line);font-size:13px;background:#121217}
+.chat{display:grid;gap:10px}
+.bub{max-width:90%;border-radius:14px;padding:10px 14px;font-size:14px}
+.bub.me{justify-self:end;background:var(--amber);color:var(--amber-ink);border-bottom-right-radius:4px}
+.bub.ai{background:var(--s2);border:1px solid var(--line);border-bottom-left-radius:4px}
+.bub.ai>p{margin:0 0 10px}
+.trace{display:grid;gap:4px;font-size:13px;color:var(--dim);padding-left:12px;border-left:2px solid var(--line2);margin-left:4px}
+.picks{display:grid;gap:10px}
+.pk{display:grid;grid-template-columns:64px minmax(0,1fr);gap:12px;align-items:start}
+.pk .po{width:40px;aspect-ratio:2/3}
+.pk .yo{width:64px;aspect-ratio:16/9}
+.pk b{display:block}
+.pk span{color:var(--dim);font-size:13px}
+.pk p{margin:2px 0 0;color:var(--soft)}
+.wrapc{position:relative;border-radius:14px;overflow:hidden;border:1px solid var(--line);background:#08080b}
+.wbg{position:absolute;inset:-40px -20px;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;transform:rotate(-8deg);opacity:.5}
+.wbg i{aspect-ratio:2/3;border-radius:6px;background:var(--g)}
+.wshade{position:absolute;inset:0;background:linear-gradient(90deg,rgba(8,8,11,.96) 35%,rgba(8,8,11,.55))}
+.win{position:relative;padding:24px}
+.wk{margin:0;font-size:13px;color:var(--amber)}
+.wrapc h4{font-size:clamp(24px,3.2vw,34px);font-weight:900;line-height:1.12;letter-spacing:-.02em;margin:6px 0 4px;max-width:14em}
+.wp{margin:0;font-size:14px;color:var(--soft)}
+.wstats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:18px 0 14px;max-width:470px}
+.wstats b{display:block;font-size:26px;font-weight:900;font-variant-numeric:tabular-nums;line-height:1.1}
+.wstats span{font-size:13px;color:var(--dim)}
+@media(max-width:600px){.wstats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.wtxt{margin:0;font-size:14px;color:var(--soft);max-width:32em}
+.src{font-style:normal;font-size:13px;border-radius:5px;padding:0 6px;margin-left:8px;font-weight:700;vertical-align:middle;letter-spacing:0}
+.src.s{background:color-mix(in srgb,var(--ok) 20%,transparent);color:var(--ok)}
+.src.l{background:color-mix(in srgb,var(--amber) 20%,transparent);color:var(--amber)}
+/* roadmap */
+.ms{display:grid;gap:8px}
+.ms h3{font-size:15px;margin:8px 0 0}
+.ms h3:first-child{margin-top:0}
+.ms h3 span{font-weight:400;font-size:13px;color:var(--dim);margin-left:8px}
+.row{display:grid;grid-template-columns:40px minmax(0,1fr);gap:14px;background:var(--s2);border-radius:10px;padding:12px 14px}
+.row.ai{border:1px solid color-mix(in srgb,var(--amber) 45%,transparent)}
+.row.later{background:transparent;border:1px dashed var(--line2)}
+.num{width:40px;height:56px;border-radius:5px;background:var(--g);display:grid;place-items:center;font-weight:900;font-size:14px;color:#fff;text-shadow:0 1px 4px rgba(0,0,0,.7)}
+.row.ai .num{background:var(--amber);color:var(--amber-ink);text-shadow:none;font-size:13px}
+.row.later .num{background:none;border:1px dashed var(--line2);color:var(--dim);text-shadow:none}
+.row.later.ai .num{border-color:var(--amber);color:var(--amber)}
+.row b{display:block;font-size:15px}
+.row p{margin:2px 0 0;font-size:14px;color:var(--soft)}
+.need{font-style:normal;font-size:13px;color:var(--amber)}
+/* summary */
+.sum{display:grid;gap:10px}
+.sum section{background:var(--s2);border-radius:10px;padding:12px 14px}
+.sum h3{font-size:15px;margin:0 0 6px;display:flex;gap:8px;align-items:center}
+.sum h3 i{width:12px;aspect-ratio:2/3;border-radius:2px;background:var(--g);display:inline-block;flex:none}
+.sum dl{display:grid;grid-template-columns:minmax(0,8em) minmax(0,1fr);gap:4px 12px;margin:0;font-size:14px}
+.sum dt{color:var(--dim)}
+.sum dd{margin:0;overflow-wrap:anywhere;white-space:pre-wrap}
+.miss{color:var(--faint)}
+@media(max-width:600px){.sum dl{grid-template-columns:minmax(0,1fr);gap:0}.sum dd{margin-bottom:6px}}
+@keyframes blink{50%{opacity:0}}
+@media(prefers-reduced-motion:reduce){.caret{animation:none}.sh i{transition:none}}
+</style>
+
+<header class="wrap">
+  <div class="top">
+    <div>
+      <h1>my-library AI 기능 검토</h1>
+      <p class="sub">LLM 기능 4가지를 어떻게 붙일지 한 장씩 보고 답해 줘. 답은 자동으로 저장되고, 제출하면 터미널에서 내가 읽어 갈게.</p>
+    </div>
+    <div>
+      <nav class="shelf" id="shelf" aria-label="단계"></nav>
+      <p class="prog" id="prog"></p>
+    </div>
+  </div>
+  <p class="notice"><b>먼저 알아 둘 것</b>붙여 준 요청은 "이미 구현된 서비스"를 전제로 하지만, 프로젝트 폴더는 아직 비어 있어. 그래서 코드베이스 분석 대신 1차 피드백까지 확정된 설계를 기준으로 검토했고, AI 기능은 각자 필요한 기본 Step이 끝난 뒤에 붙도록 로드맵에 넣었어.</p>
+</header>
+
+<main class="wrap">
+  <div class="stage">
+    <section class="card visual" id="visual" aria-label="제안 내용"></section>
+    <aside class="card panel" aria-label="답변">
+      <div class="pbody" id="pbody"></div>
+      <div class="nav">
+        <button type="button" class="btn" id="prev">← 이전</button>
+        <button type="button" class="btn primary" id="next">다음 →</button>
+      </div>
+      <p class="save" id="save" role="status"></p>
+    </aside>
+  </div>
+</main>
+
+<script>
+(() => {
+const G = [
+  'linear-gradient(165deg,#f2b66c,#b45d2a 45%,#2a1209)',
+  'linear-gradient(165deg,#86d6dd,#2c6f90 50%,#0b1828)',
+  'linear-gradient(165deg,#f47a72,#8e2140 55%,#1c0711)',
+  'linear-gradient(165deg,#cde480,#4d8a3b 50%,#0e2311)',
+  'linear-gradient(165deg,#c3b3ff,#5b42b8 50%,#140d2d)',
+  'linear-gradient(165deg,#ffe28e,#cf8a20 50%,#2a1905)',
+  'linear-gradient(165deg,#a6b9cc,#3f556b 55%,#0e151f)',
+  'linear-gradient(165deg,#ffa6c8,#b0477c 50%,#290b1c)'
+];
+const BD = i => G[i % G.length].replace('165deg', '100deg');
+const g = i => `--g:${G[i % G.length]}`;
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const poster = (i, cls) => `<div class="art ${cls}" style="${g(i)}"><i class="t"></i><i class="t2"></i></div>`;
+const ytArt = (i, cls) => `<div class="art ${cls} yt" style="${g(i)}"><i class="bar"></i><i class="bar2"></i></div>`;
+const ul = (items, cls = '') => `<ul class="blist ${cls}">${items.map(t => `<li>${t}</li>`).join('')}</ul>`;
+
+/* ---------- step visuals ---------- */
+const CHG = [
+  ['서버', 'Node + Hono', 'Go', '단일 바이너리. 빌드된 React 앱도 embed로 같이 서빙'],
+  ['API 타입', 'Hono RPC', 'OpenAPI', 'Go 구조체 → OpenAPI 문서 → TS 타입 자동 생성 (Huma + chi 후보)'],
+  ['DB 접근', 'Drizzle', 'sqlc + goose', 'SQL을 직접 쓰고 타입 안전한 Go 코드를 생성, 마이그레이션은 goose'],
+  ['폰트', 'Pretendard', 'SUIT', '직접 호스팅'],
+  ['PWA', 'Step 9', 'MVP 안으로', 'Step 1에 매니페스트, Step 6에 설치와 오프라인 셸'],
+  ['홈 화면', '보는 중 · 타입별 줄', '+ 찜 목록 줄', '보고 싶어요 상태인 작품을 한 줄로']
+];
+const KEEP = [
+  '프론트: React 19 + Vite, TanStack Router/Query, Tailwind v4, shadcn/ui, cmdk, Motion',
+  '배포: Docker 컨테이너 1개 + /data 볼륨 (Go 바이너리 하나라 이미지가 더 작아짐)',
+  '"전체" 탭은 Step 1에서 A/B 토글로 비교해서 결정',
+  '접속은 내부망·Tailscale만 → 로그인은 간단한 비밀번호',
+  '책은 국내서 위주 → 알라딘·카카오·네이버 중에서 고름',
+  '폰과 PC 반반 → 두 화면 모두 똑같이 신경 씀',
+  'Mac 앱은 지금은 아님. 서버가 Go라서 나중에 Wails 같은 Go 데스크톱 래퍼를 검토'
+];
+const VERIFY = [
+  'SQLite 드라이버: CGO 없는 순수 Go 드라이버(modernc.org/sqlite)를 먼저 검토. Docker와 Mac 빌드가 쉬워져. 성능은 실측',
+  'WebP: Go 표준 라이브러리엔 WebP 인코더가 없어. CGO 없이 되는 방법을 실측하고, 안 되면 리사이즈한 JPEG로 저장'
+];
+const vFb1 = () => `
+<p class="vh">바뀐 것</p>
+<div class="chg">${CHG.map(([k, a, b, d]) => `<div class="r"><span class="k">${k}</span><div><s>${a}</s><span class="to">→</span><b>${b}</b><p>${d}</p></div></div>`).join('')}</div>
+<p class="vh">그대로 가는 것</p>
+${ul(KEEP)}
+<p class="vh">구현할 때 확인할 것</p>
+${ul(VERIFY, 'v')}
+<p class="vh">"상태 이름" 메모 확인</p>
+<p class="note" style="margin-top:0">"타입은 좋은데 UI가 약간 안 어울리는 느낌"이라고 남겨 줬어. 어느 쪽 얘기인지 오른쪽에서 골라 줘. 지난번 모습은 이랬어.</p>
+<div class="det" style="margin-top:10px"><i class="fill" style="--g:${BD(0)}"></i><i class="vig"></i><div class="det-in" style="padding:16px 18px"><div><p class="meta" style="margin:0 0 8px">상세 화면의 상태 버튼</p><div class="seg"><span>보고 싶어요</span><span>보는 중</span><span class="on">봤어요</span><span>하차</span></div></div></div></div>`;
+
+const ENV = [
+  ['LLM_ENABLED', 'true', 'false면 AI 메뉴만 숨겨지고 나머지는 그대로 동작'],
+  ['LLM_FAST_BASE_URL', '클라우드 주소', '퀵 입력처럼 사람이 기다리는 기능용'],
+  ['LLM_FAST_MODEL · _API_KEY', '모델 이름 · 키', '모델 이름은 그때 확인해서 여기만 바꿈'],
+  ['LLM_BATCH_BASE_URL', 'http://내-mac:11434/v1', '요약·리포트처럼 느려도 되는 작업용 (Tailscale 너머 Ollama)'],
+  ['LLM_BATCH_MODEL', 'gpt-oss:20b', 'Ollama는 키가 필요 없음'],
+  ['LLM_ROUTE_<기능>', 'fast | batch', '기능마다 어느 프로필을 쓸지'],
+  ['LLM_BATCH_CONCURRENCY', '1', '로컬 모델은 한 번에 하나씩'],
+  ['LLM_TIMEOUT', '60s', '넘으면 실패로 처리하고 나중에 재시도']
+];
+const vLlm = () => `
+<div class="layers">
+  <div class="ly"><small>기능</small><div class="pills"><span>유튜브 요약</span><span>퀵 입력</span><span>큐레이터</span><span>리포트</span></div></div>
+  <div class="down">↓ 기능마다 FAST 또는 BATCH 프로필을 지정</div>
+  <div class="ly hi"><small>Go 인터페이스</small><b>llm.Client</b><span>GenerateJSON(스키마) · Generate(텍스트)</span></div>
+  <div class="down">↓</div>
+  <div class="ly"><small>어댑터</small><b>OpenAI 호환 어댑터</b><span>공식 openai-go SDK. base URL과 키만 바꾸면 프로바이더가 바뀜</span></div>
+  <div class="down">↓</div>
+  <div class="prov"><div><b>Ollama</b><span>이 Mac에 gpt-oss:20b 설치돼 있음</span></div><div><b>Gemini</b><span>OpenAI 호환 엔드포인트</span></div><div><b>OpenAI 등</b><span>같은 형식이면 무엇이든</span></div></div>
+</div>
+<p class="vh">환경 변수</p>
+<div class="scroll"><table class="envt"><thead><tr><th>이름</th><th>예시</th><th>용도</th></tr></thead><tbody>${ENV.map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td></tr>`).join('')}</tbody></table></div>
+<p class="vh">알아 둘 것</p>
+${ul([
+  'gpt-oss:20b는 추론형 모델이라 응답이 느린 편이야. 사람이 기다리는 퀵 입력엔 안 맞을 가능성이 커서, 빠른 클라우드 + 로컬 배치로 나누는 걸 추천해 (AI-0에서 실측).',
+  '서버가 NAS에 있고 Ollama가 이 Mac에 있으면, Mac이 잠든 동안 배치 작업은 대기열에서 기다렸다가 Mac이 깨면 처리돼. 기록은 언제나 LLM 없이 저장돼.',
+  'Ollama를 다른 기기(NAS)에서 부르려면 Ollama가 외부 접속을 받도록 설정해야 해.',
+  '키는 .env에만 두고 DB나 화면에는 저장하지 않아.'
+])}
+<p class="vh">구현할 때 확인할 것</p>
+${ul([
+  'Gemini와 Ollama의 OpenAI 호환 엔드포인트에서 JSON Schema 강제가 제대로 되는지. 안 되는 곳만 네이티브 어댑터를 따로 붙여.',
+  'Ollama는 기본 컨텍스트 길이가 짧은 편이라 긴 자막을 넣으려면 늘려야 해.',
+  '모델 이름과 가격은 기억에 기대지 않고 그때 확인해서 환경 변수에만 적어.'
+], 'v')}`;
+
+const vBase = () => `
+<p class="vh">LLM이 기록을 느리게 만들지 않는 흐름</p>
+<ol class="flow">
+  <li><b>즉시 저장</b><span>유튜브 링크를 넣으면 카드는 바로 생겨. 여기까진 LLM을 안 기다려.</span></li>
+  <li><b>작업 등록</b><span>llm_jobs 테이블에 "대기" 상태로 한 줄 추가. 서버가 재시작돼도 안 사라져.</span></li>
+  <li><b>워커가 처리</b><span>Go 고루틴이 대기열에서 꺼내 처리. 프로필마다 동시 실행 수를 제한하고, 실패하면 간격을 늘려 가며 재시도.</span></li>
+  <li><b>결과 저장과 재사용</b><span>기능 + 프롬프트 버전 + 모델 + 입력의 해시가 같으면 다시 부르지 않고 저장된 결과를 써.</span></li>
+  <li><b>화면 갱신</b><span>서버가 SSE로 "요약 끝남"을 알려 주면 그 카드만 다시 불러와. 새로고침할 필요 없음.</span></li>
+</ol>
+<p class="vh">구조화 출력 (JSON Schema 강제)</p>
+<div class="chain"><span>Go 구조체</span><i>→</i><span>JSON Schema 생성</span><i>→</i><span>LLM 호출 (스키마 강제)</span><i>→</i><span>서버에서 스키마 검증</span><i>→</i><span>DB 저장</span></div>
+<div class="chain" style="margin-top:8px"><span class="bad">검증 실패</span><i>→</i><span>오류 내용을 붙여 1회 재시도</span><i>→</i><span class="bad">또 실패</span><i>→</i><span>작업 실패로 기록, 화면엔 결과 블록이 안 보임</span></div>
+<p class="vh">원칙</p>
+${ul([
+  'Go 구조체 하나가 API 문서, LLM 출력 스키마, 검증의 기준이 돼. 따로 관리할 스키마 파일이 없어.',
+  '스키마는 단순하게: 평평한 객체, enum, 모든 필드 필수에 빈 값은 null. 프로바이더마다 지원하는 JSON Schema 범위가 달라서 복잡한 문법은 안 써.',
+  '프롬프트는 파일로 관리하고 버전을 붙여. 프롬프트를 고치면 버전만 올려서 필요한 결과만 다시 만들어.',
+  '모든 호출을 llm_calls에 기록해(기능, 모델, 걸린 시간, 토큰 수, 성공 여부). 설정 화면에서 사용량과 "연결 테스트"를 볼 수 있게.'
+])}`;
+
+const TB = [
+  ['works', 'm', '+ description', '유튜브 설명·영화 줄거리. 자막이 없을 때 요약 재료'],
+  ['tags', 'n', 'id · name (정규화, 유일)', 'AI 없이 직접 태그를 달 때도 써서 Step 2에 미리 만들어'],
+  ['work_tags', 'n', 'work_id · tag_id · source(ai | user)', 'AI가 태그를 다시 만들어도 내가 단 태그는 안 지워져'],
+  ['transcripts', 'n', 'work_id · lang · kind(수동 | 자동 자막) · text · fetched_at', '자막을 로컬에 보관. 원본 영상이 사라져도 남고, 다시 요약할 때 재다운로드 안 함'],
+  ['ai_summaries', 'n', 'work_id · lines(3줄 JSON) · basis(자막 | 설명) · model · prompt_version · input_hash · created_at', '어떤 모델·프롬프트로 만든 건지 남겨서 골라서 재생성'],
+  ['llm_jobs', 'n', 'id · kind · subject_id · status · attempts · run_after · input_hash · error', '백그라운드 작업 대기열. Step 3의 썸네일 저장도 같은 테이블을 써'],
+  ['reports', 'n', 'period_type(month | year) · period_key(2026-11) · stats(JSON) · content(JSON) · model · prompt_version · input_hash', '기간마다 하나. 숫자는 stats, 글은 content에 따로'],
+  ['llm_calls', 'n', 'feature · model · latency_ms · tokens_in · tokens_out · ok · error · created_at', '사용량과 실패 원인을 확인하는 로그']
+];
+const vSchema = () => `
+<div class="tbls">${TB.map(([n, k, f, d]) => `<div class="tb"><h4>${n}<span class="badge${k === 'm' ? ' m' : ''}">${k === 'm' ? '변경' : '신규'}</span></h4><code>${f}</code><p>${d}</p></div>`).join('')}</div>
+<p class="vh">따로 저장하지 않는 것</p>
+${ul([
+  '퀵 입력: 확인하고 저장하면 일반 기록(entries)이 될 뿐, 해석 결과를 따로 남기지 않아.',
+  '큐레이터 대화: 첫 버전에선 기록하지 않아. 필요해지면 그때 테이블을 추가.'
+])}
+<p class="note">AI가 만든 요약·태그·리포트와 자막도 백업과 내보내기에 포함돼.</p>`;
+
+const vYt = () => `
+<ol class="flow">
+  <li><b>링크 붙여넣기 → 카드 바로 생성</b><span>제목·채널·썸네일·길이. LLM은 안 기다려.</span></li>
+  <li><b>자막 가져오기 (백그라운드)</b><span>yt-dlp로 한국어 → 영어 → 자동 생성 자막 순서로 시도</span></li>
+  <li class="alt"><b>자막이 없으면 영상 설명으로</b><span>설명도 짧으면 조용히 건너뛰어. 상세 화면에 요약 블록이 안 보일 뿐이야.</span></li>
+  <li><b>LLM 호출 (BATCH 프로필)</b><span>{ summary: 3줄, tags: 3~5개 } JSON. 요약은 항상 한국어로</span></li>
+  <li><b>상세 화면에 표시</b><span>AI 요약 블록과 태그 칩. 태그는 지우거나 직접 더할 수 있어.</span></li>
+</ol>
+<p class="vh">상세 화면에선 이렇게</p>
+<div class="det"><i class="fill" style="${g(1)}"></i><i class="vig"></i><div class="det-in">
+  ${ytArt(1, 'det-y')}
+  <div><h4>도쿄 3박 4일 브이로그</h4><p class="meta">여행 채널 · 24:10</p>
+    <div class="aisum"><p class="ah">AI 요약 <span>자막 기반 · 다시 만들기</span></p>
+      <ol><li>첫날은 아사쿠사와 우에노 위주로 걸어서 도는 동선</li><li>둘째 날 시부야 근처 숙소를 잡아 이동 시간을 줄인 팁</li><li>마지막 날 공항 가기 전 들르기 좋은 역 근처 맛집 3곳</li></ol>
+      <div class="chips"><span>#도쿄</span><span>#여행코스</span><span>#맛집</span><span>#3박4일</span><span class="u">＋ 태그</span></div>
+    </div>
+  </div>
+</div></div>
+<p class="note">목업 예시야. 영상과 요약 내용은 지어낸 거야.</p>
+<p class="vh">구현할 때 확인할 것</p>
+${ul([
+  '유튜브 Data API로는 남의 영상 자막을 못 받아 (영상 주인의 OAuth가 필요). 그래서 yt-dlp를 쓰는데, 유튜브 쪽 변경으로 가끔 깨져. 그래서 "못 가져오면 건너뛰기"가 기본 동작이고, yt-dlp는 앱과 따로 업데이트할 수 있게 둬.',
+  '설명으로 대신하려면 Data API 키가 필요해. 키 없이 쓰는 oEmbed는 설명을 안 줘.',
+  '1시간 넘는 영상은 자막을 나눠서 요약한 뒤 합쳐. 로컬 모델은 컨텍스트가 짧아서 특히 필요해.',
+  '태그는 기존 태그 목록을 같이 넘겨서 되도록 재사용하게 해. 비슷한 태그가 늘어나는 걸 막으려고.'
+], 'v')}`;
+
+const vQuick = () => `
+<div class="pal">
+  <div class="pal-in"><span class="dim">⌕</span><span>방금 듄 파트2 다 봤음. 영상미 미쳤고 사운드 대박. 4.5점<i class="caret"></i></span></div>
+  <div class="res sel"><span class="aiic">AI</span><div><b>AI로 해석</b><br><span>문장에서 작품·상태·별점·한줄평을 뽑아 줘</span></div><span class="sp"></span><span class="kb">Tab</span></div>
+  <div class="grp">일반 검색 결과 (지금처럼 바로 뜸)</div>
+  <div class="res">${poster(0, 'mini')}<div><b>듄: 파트 2</b><br><span>2024 · 드니 빌뇌브</span></div></div>
+</div>
+<div class="down2">↓ Tab → FAST 프로필로 해석 → TMDB에서 매칭</div>
+<div class="prev">
+  <div class="prev-h">확인하고 저장</div>
+  <div class="prev-b">${poster(0, 'pv')}<div><b style="display:inline">듄: 파트 2</b><span class="okm">✓ 매칭됨</span><br><span class="dim">2024 · 영화 · 2시간 46분</span>
+    <dl class="pf"><dt>상태</dt><dd>봤어요 · 완료일 오늘</dd><dt>별점</dt><dd class="amber">★★★★½ 4.5</dd><dt>한줄평</dt><dd>"영상미 미쳤고 사운드 대박"</dd></dl>
+    <p class="alt2">다른 후보: 듄 (2021) · 듄 (1984)</p></div></div>
+  <div class="prev-f"><span class="kb">↵ 저장</span><span class="dim">항목을 누르면 바로 고칠 수 있어</span></div>
+</div>
+<p class="vh">안전장치</p>
+${ul([
+  'LLM은 문장에서 필드만 뽑아 (작품명, 타입, 연도, 상태, 별점, 한줄평, 날짜). 작품을 고르는 건 코드가 TMDB·책 검색 결과에서 하고, 최종 확인은 네가 해.',
+  '별점은 1~10 정수(반 칸 단위)나 null로만 받아. "별 넷 반", "10점 만점에 9" 같은 표현도 여기로 변환.',
+  '한줄평은 네가 쓴 말 그대로 둬. LLM이 다듬지 못하게 해.',
+  '"어제", "지난주 토요일" 같은 표현은 오늘 날짜를 같이 넘겨서 날짜로 바꿔.',
+  '시간 제한을 넘기면 일반 검색 결과로 돌아가. 한 문장에 작품이 여러 개면 최대 3개까지.'
+])}`;
+
+const vCur = () => `
+<div class="chat">
+  <div class="bub me">오늘 야근해서 머리 쓰기 싫어. 찜 목록 중에 1시간 반 이내로 가볍게 볼 영화나 유튜브 골라줘</div>
+  <div class="trace"><span>① 조건 추출 → <code>90분 이하 · 영화, 유튜브 · 가벼운 분위기</code></span><span>② SQL로 찜 목록 거르기 → 후보 23개</span><span>③ 후보 + 취향 요약(★4 이상 기록) → LLM</span><span>④ 후보 안에서만 3개 고르고 이유 쓰기</span></div>
+  <div class="bub ai">
+    <p>머리 비우기 좋은 걸로 골라 봤어.</p>
+    <div class="picks">
+      <div class="pk">${poster(3, 'po')}<div><b>주말의 레시피</b><span>영화 · 1시간 25분</span><p>네가 ★4.5를 준 잔잔한 요리 영화들과 결이 같아. 생각할 거리 없이 보기 좋아.</p></div></div>
+      <div class="pk">${ytArt(1, 'yo')}<div><b>도쿄 3박 4일 브이로그</b><span>유튜브 · 24분</span><p>여행 브이로그는 늘 끝까지 봤어. 짧고 가벼워.</p></div></div>
+      <div class="pk">${ytArt(7, 'yo')}<div><b>고양이의 하루</b><span>유튜브 · 12분</span><p>제일 짧고 머리 쓸 일이 전혀 없어.</p></div></div>
+    </div>
+  </div>
+  <div class="seg" style="background:var(--s2)"><span class="on">내 찜 목록에서</span><span>새 작품 찾기</span></div>
+</div>
+<p class="note">목업 예시야. 작품과 추천 이유는 지어낸 거야.</p>
+<p class="vh">안전장치</p>
+${ul([
+  '러닝타임·타입 같은 조건은 LLM이 아니라 SQL이 걸러.',
+  'LLM은 서버가 넘긴 후보 ID 중에서만 골라. 목록에 없는 ID가 오면 버려.',
+  '"새 작품 찾기"에선 LLM이 낸 제목을 TMDB에서 검색해서 실제로 있는 것만 보여 주고, 바로 찜할 수 있게 해.',
+  '취향 요약(★4 이상 작품의 태그와 한줄평을 정리한 글)은 미리 만들어 두고 기록이 쌓이면 갱신해. 매번 전체 기록을 보내지 않으려고.',
+  '첫 버전은 한 번 묻고 답하는 형태에 이어서 묻기 정도만. 대화는 저장하지 않아.'
+])}`;
+
+const vRep = () => `
+<div class="wrapc">
+  <div class="wbg">${Array.from({length: 18}, (_, k) => `<i style="${g(k * 5)}"></i>`).join('')}</div>
+  <i class="wshade"></i>
+  <div class="win">
+    <p class="wk">2026년 11월 리포트</p>
+    <h4>묵직한 SF에 푹 빠진 한 달 <em class="src l">LLM</em></h4>
+    <p class="wp">이번 달의 너 · <b>사운드에 진심인 관객</b></p>
+    <div class="wstats"><div><b>14</b><span>편</span></div><div><b>31</b><span>시간</span></div><div><b>3.9</b><span>평균 별점</span></div><div><b>5</b><span>★4.5 이상 <em class="src s">SQL</em></span></div></div>
+    <p class="wtxt">별점을 아끼는 편인데, 이번 달엔 영상미 좋은 SF에만 4.5를 줬어. 한줄평에 "사운드"가 다섯 번 나왔어.</p>
+    <div class="chips"><span>#SF</span><span>#영상미</span><span>#사운드</span><span>#여행브이로그</span></div>
+  </div>
+</div>
+<p class="note">목업 예시야. 숫자와 문장은 지어낸 거야.</p>
+<p class="vh">만드는 흐름</p>
+<ol class="flow">
+  <li><b>SQL 집계</b><span>편수, 시간, 별점 분포, 많이 붙은 태그, 최고·최저 평점, 한줄평 발췌</span></li>
+  <li><b>LLM 호출 (BATCH 프로필)</b><span>{ headline, persona, summary, highlights, keywords } JSON. 숫자는 이미 계산된 값을 인용만 해.</span></li>
+  <li><b>reports에 저장</b><span>숫자(stats)와 글(content)을 따로 저장. 다시 만들기를 눌러도 숫자는 그대로야.</span></li>
+  <li><b>리포트 카드</b><span>그 기간 고평점 포스터로 배경을 깔고, 헤드라인과 키워드를 크게</span></li>
+</ol>
+<p class="note">숫자 집계는 2단계 통계 대시보드(Step 8)와 같은 쿼리를 써. 그래서 통계를 먼저 만들고, 데이터도 한 달은 쌓여야 의미가 있어.</p>`;
+
+const RM = [
+  ['MVP', 'Step 1~6, 각 Step 끝에 화면 확인', [
+    ['1', '디자인 시스템 + 정적 화면', 'SUIT, PWA 매니페스트, 찜 목록 줄, "전체" 탭 A/B 토글'],
+    ['2', 'DB + 기록', 'Go + SQLite. tags 테이블도 미리'],
+    ['3', '메타데이터 자동 수집', '백그라운드 작업 대기열도 여기서 만듦. 썸네일 저장에 먼저 쓰고 AI가 재사용'],
+    ['4', '3초 기록', '⌘K 등록 창'],
+    ['5', '탐색', '필터·정렬·검색'],
+    ['6', '셀프 호스팅 마무리', 'Docker, 백업·내보내기, PWA 설치']
+  ]],
+  ['AI 기능', '각자 필요한 Step 뒤에', [
+    ['AI-0', 'LLM 기반층', '프로바이더 어댑터, 환경 변수, 연결 테스트, 사용량 로그', 'Step 3', 1],
+    ['AI-1', '유튜브 요약·태그', '등록 뒤 백그라운드에서 돌아서 3초 기록을 전혀 안 건드리고, 실패해도 요약 블록만 안 보일 뿐이야. 그러면서 추상화·구조화 출력·캐싱·대기열을 전부 실제로 검증해서 나머지 기능의 바닥이 돼.', 'Step 3', 1],
+    ['AI-2', '퀵 입력', '⌘K에 "AI로 해석" 길 추가', 'Step 3, 4', 1],
+    ['AI-3', 'AI 큐레이터', 'AI-1의 태그·요약이 있으면 추천이 좋아짐', '찜·평가 데이터', 1]
+  ]],
+  ['2단계', 'MVP 이후', [
+    ['7', 'N회차 감상 기록', 'MVP 기간의 완료일·별점이 1회차로 자동 이관'],
+    ['8', '통계 대시보드', '월·연도별 소비량, 별점 분포, 총 소비 시간'],
+    ['AI-4', '월간·연간 리포트', 'Step 8 집계를 그대로 씀', 'Step 8 + 한 달치 데이터', 1],
+    ['9', '편의 기능', 'Mac 앱 검토, CSV 가져오기, 작품 정보 새로 받기']
+  ]]
+];
+const vRoad = () => `<div class="ms">${RM.map(([h, sub, rows], gi) => `<h3>${h}<span>${sub}</span></h3>${rows.map(([n, t, d, need, ai], k) => `<div class="row${ai ? ' ai' : ''}${gi === 2 ? ' later' : ''}"><div class="num" style="${g(gi * 3 + k)}">${n}</div><div><b>${t}</b><p>${d}</p>${need ? `<em class="need">필요: ${need}</em>` : ''}</div></div>`).join('')}`).join('')}</div>`;
+
+/* ---------- steps ---------- */
+const MEMO = {id: 'memo', type: 'text', label: '메모 (선택)', short: '메모', ph: '덧붙일 말이 있으면 적어 줘'};
+const yn = (id, label, short) => ({id, type: 'choice', label, short, options: [{v: 'ok', t: '좋아'}, {v: 'change', t: '바꾸고 싶어', d: '어떻게 바꿀지 메모에 적어 줘'}]});
+const STEPS = [
+  {id: 'fb1', title: '1차 피드백 반영', lead: '보내 준 답을 반영해서 바뀐 부분이야. 서버가 Go로 바뀌면서 API 타입 공유와 DB 도구도 같이 바뀌었고, 이후 LLM 설계도 전부 Go 기준이야.', visual: vFb1, fields: [
+    yn('stack', '바뀐 스택 (Go 서버 중심)', '바뀐 스택'),
+    {id: 'statusUi', type: 'choice', label: '"상태 이름"에서 어색했던 건 어디야?', short: '어색한 부분', options: [
+      {v: 'shape', t: '상태 버튼 모양', d: '반투명 배경 위에 알약처럼 붙은 버튼'},
+      {v: 'words', t: '단어 말투', d: '보고 싶어요, 봤어요 같은 표현'},
+      {v: 'place', t: '위치나 크기', d: '별점·한줄평과의 배치'},
+      {v: 'other', t: '다른 곳', d: '메모에 적어 줘'}]},
+    MEMO]},
+  {id: 'llm', title: 'LLM 프로바이더', lead: '환경 변수만 바꾸면 클라우드와 로컬 Ollama를 오갈 수 있게 만들어. 무엇을 어디에 둘지는 서버 위치에 따라 달라져서 그것부터 물어볼게.', visual: vLlm, fields: [
+    {id: 'host', type: 'choice', label: '서버(Docker)는 어디서 돌릴 거야?', short: '서버 위치', options: [
+      {v: 'nas', t: 'NAS나 홈서버', d: '24시간 켜져 있고 이 Mac과는 별개'},
+      {v: 'mac', t: '이 Mac'},
+      {v: 'undecided', t: '아직 미정'}]},
+    {id: 'provider', type: 'choice', label: 'LLM은 어떻게 나눌까?', short: '프로바이더 구성', options: [
+      {v: 'split', t: '빠른 건 클라우드, 배치는 로컬 Ollama', rec: true, d: '퀵 입력은 빠르게, 요약·리포트는 무료로'},
+      {v: 'cloud', t: '전부 클라우드', d: '설정이 가장 간단하고, 쓴 만큼 비용'},
+      {v: 'local', t: '전부 로컬 Ollama', d: '비용 0, 기록이 밖으로 안 나감. 대신 느림'}]},
+    {id: 'cloud', type: 'choice', label: '클라우드를 쓴다면 어디가 좋아?', short: '클라우드', options: [
+      {v: 'any', t: '상관없어, 실측해서 골라 줘', rec: true},
+      {v: 'gemini', t: 'Gemini'},
+      {v: 'openai', t: 'OpenAI'},
+      {v: 'none', t: '클라우드는 안 써'}]},
+    {id: 'privacy', type: 'choice', label: '내 시청 기록과 한줄평을 클라우드 LLM에 보내도 돼?', short: '기록 전송', options: [
+      {v: 'yes', t: '괜찮아'},
+      {v: 'partial', t: '기록 전체가 들어가는 큐레이터·리포트만 로컬로', d: '퀵 입력과 유튜브 요약은 클라우드도 OK'},
+      {v: 'no', t: '안 돼, 내 기록이 들어가는 건 전부 로컬로'}]},
+    MEMO]},
+  {id: 'base', title: '공통 기반', lead: 'LLM 응답을 기다리느라 3초 기록이 느려지면 안 되니까, 오래 걸리는 일은 전부 백그라운드 작업으로 돌리고 결과는 DB에 저장해서 다시 써.', visual: vBase, fields: [yn('base', '비동기 작업 · 결과 재사용 · 구조화 출력 방식', '공통 기반'), MEMO]},
+  {id: 'schema', title: 'DB 스키마 변경', lead: '1차 설계의 works·entries에 더할 테이블이야. LLM 결과에는 어떤 모델과 프롬프트로 만들었는지 같이 남겨.', visual: vSchema, fields: [yn('schema', '스키마 변경안', '스키마'), MEMO]},
+  {id: 'yt', title: '① 유튜브 요약·태그', lead: '링크를 저장하는 순간엔 LLM을 기다리지 않아. 요약과 태그는 뒤에서 만들어서 상세 화면에 붙여.', visual: vYt, fields: [
+    yn('flow', '요약·태그 흐름', '흐름'),
+    {id: 'ytdlp', type: 'choice', label: '자막을 가져오려고 Docker 이미지에 yt-dlp를 넣어도 될까?', short: 'yt-dlp', options: [
+      {v: 'yes', t: '좋아', rec: true, d: '자막 기반 요약이 가장 정확해'},
+      {v: 'no', t: '아니, 영상 설명만으로 요약', d: '더 단순하지만 요약 품질이 떨어져'}]},
+    MEMO]},
+  {id: 'quick', title: '② 퀵 입력', lead: '문장 한 줄로 기록하는 길을 ⌘K 안에 하나 더 만드는 거야. 기존 검색은 지금처럼 바로 동작해.', visual: vQuick, fields: [
+    yn('flow', '퀵 입력 흐름과 안전장치', '흐름'),
+    {id: 'trigger', type: 'choice', label: '"AI로 해석"은 언제 돌릴까?', short: '해석 시점', options: [
+      {v: 'pick', t: '문장이면 항목만 띄우고, 고르면 실행', rec: true, d: 'LLM 호출은 필요할 때만'},
+      {v: 'pre', t: '문장이면 미리 해석해 두기', d: '고르는 순간 바로 뜨지만 호출이 늘어나'}]},
+    MEMO]},
+  {id: 'cur', title: '③ AI 큐레이터', lead: '조건은 SQL이 거르고, LLM은 걸러진 후보 안에서만 고르고 이유를 써. 내 목록에 없는 걸 지어내지 못하게 막는 구조야.', visual: vCur, fields: [
+    yn('flow', '큐레이터 흐름과 안전장치', '흐름'),
+    {id: 'newmode', type: 'choice', label: '"새 작품 찾기" 모드는 언제 넣을까?', short: '새 작품 모드', options: [
+      {v: 'v1', t: '첫 버전에 같이'},
+      {v: 'later', t: '내 목록 추천부터, 새 작품은 나중에'}]},
+    MEMO]},
+  {id: 'rep', title: '④ 월간·연간 리포트', lead: '숫자는 전부 SQL로 계산하고, LLM은 그 숫자와 한줄평을 보고 문장만 써. 그래서 숫자가 틀릴 일이 없어.', visual: vRep, fields: [
+    yn('flow', '리포트 구성', '구성'),
+    {id: 'gen', type: 'choice', label: '리포트는 언제 만들까?', short: '생성 시점', options: [
+      {v: 'auto', t: '매월 1일 자동 + 다시 만들기 버튼', rec: true, d: '연간 리포트는 1월 1일'},
+      {v: 'manual', t: '내가 버튼을 누를 때만'}]},
+    MEMO]},
+  {id: 'road', title: '로드맵', lead: 'AI 기능은 각자 필요한 기본 Step 뒤에 붙어. 가장 먼저 붙일 건 유튜브 요약이야.', visual: vRoad, fields: [
+    {id: 'order', type: 'choice', label: 'AI 기능은 언제 붙일까?', short: 'AI 시점', options: [
+      {v: 'after', t: 'MVP(Step 1~6)를 끝내고 AI-0~3', rec: true, d: '먼저 실제로 쓰면서 데이터가 쌓이는 동안 AI를 붙여'},
+      {v: 'inter', t: '필요한 Step이 끝나는 대로 바로', d: 'AI-1은 Step 3 직후, AI-2는 Step 4 직후'}]},
+    MEMO]},
+  {id: 'go', title: '확인하고 제출', lead: '왼쪽에서 답을 확인하고 제출해 줘. 제출한 다음 터미널에 "피드백 완료"라고 보내 주면 바로 읽어 갈게.', visual: null, fields: [
+    {id: 'go', type: 'choice', label: '이 검토대로 확정하고 Step 1을 시작할까?', short: '시작', options: [
+      {v: 'yes', t: '시작해', d: 'Step 1: 디자인 시스템 + 정적 화면'},
+      {v: 'wait', t: '아직, 더 이야기하고 싶어', d: '메모에 적어 줘'}]},
+    MEMO]}
+];
+
+/* ---------- state, render ---------- */
+const state = {answers: {}, step: 0, submitted: false};
+let ref = null, loaded = false, dirty = false, writing = false, readOnly = false, saveTimer = 0;
+
+const $ = s => document.querySelector(s);
+const shelf = $('#shelf'), vis = $('#visual'), pbody = $('#pbody');
+const ans = s => state.answers[s.id] || {};
+const answered = s => s.fields.filter(f => f.type === 'choice').every(f => ans(s)[f.id]);
+const setSave = (t, cls = '') => { const el = $('#save'); el.textContent = t; el.className = 'save ' + cls; };
+
+const summaryText = () => {
+  const out = ['[my-library AI 기능 검토]'];
+  STEPS.forEach((s, i) => {
+    out.push('', `${i + 1}. ${s.title}`);
+    s.fields.forEach(f => {
+      const v = ans(s)[f.id];
+      if (f.type === 'choice') { const o = f.options.find(o => o.v === v); out.push(`- ${f.short}: ${o ? o.t : '(미응답)'}`); }
+      else if (v && v.trim()) out.push(`- ${f.short}: ${v.trim()}`);
+    });
+  });
+  return out.join('\n');
+};
+
+const summaryHTML = () => `<div class="sum">${STEPS.map((s, i) => `<section><h3><i style="${g(i)}"></i>${i + 1}. ${s.title}</h3><dl>${s.fields.map(f => {
+  const v = ans(s)[f.id];
+  if (f.type === 'choice') { const o = f.options.find(o => o.v === v); return `<dt>${f.short}</dt><dd>${o ? esc(o.t) : '<span class="miss">미응답</span>'}</dd>`; }
+  return v && v.trim() ? `<dt>${f.short}</dt><dd>${esc(v.trim())}</dd>` : '';
+}).join('')}</dl></section>`).join('')}</div>`;
+
+const fieldHTML = (s, f) => {
+  const id = `${s.id}-${f.id}`, val = ans(s)[f.id];
+  if (f.type === 'choice') return `<fieldset><legend>${f.label}</legend><div class="opts">${f.options.map(o => `<label class="opt" for="${id}-${o.v}"><input type="radio" id="${id}-${o.v}" name="${id}" value="${o.v}" data-f="${f.id}"${val === o.v ? ' checked' : ''}><i class="dot"></i><span><b>${o.t}</b>${o.rec ? '<em class="rec">추천</em>' : ''}${o.d ? `<small>${o.d}</small>` : ''}</span></label>`).join('')}</div></fieldset>`;
+  return `<div class="tf"><label for="${id}">${f.label}</label><textarea id="${id}" data-f="${f.id}" rows="${f.rows || 3}" placeholder="${f.ph || ''}"></textarea>${f.id === 'memo' ? `<p class="hint warn" id="${s.id}-memo-hint" hidden>바꾸고 싶은 걸 골랐으면 어떻게 바꿀지 여기에 적어 줘</p>` : ''}</div>`;
+};
+
+const doneHTML = () => {
+  const missing = STEPS.filter(s => !answered(s)).map(s => s.title);
+  return `${missing.length ? `<p class="hint warn">아직 다 안 고른 단계: ${missing.join(', ')}. 비워 둔 채로 제출해도 돼.</p>` : '<p class="hint okc">모든 단계에 답했어.</p>'}${state.submitted ? '<p class="sent">제출했어. 터미널로 돌아가서 <b>"피드백 완료"</b>라고 보내 줘.</p>' : ''}<button type="button" class="btn ghost" id="copy">요약 복사</button><textarea id="copybox" class="copybox" readonly hidden aria-label="요약"></textarea>`;
+};
+
+const updateHint = () => {
+  const s = STEPS[state.step], h = document.getElementById(`${s.id}-memo-hint`);
+  if (!h) return;
+  const a = ans(s);
+  h.hidden = !(s.fields.some(f => f.type === 'choice' && ['change', 'other', 'wait'].includes(a[f.id])) && !(a.memo || '').trim());
+};
+
+const isDone = s => s.visual ? answered(s) : answered(s) && state.submitted;
+const renderShelf = () => {
+  let n = 0;
+  shelf.innerHTML = STEPS.map((s, i) => {
+    const done = isDone(s);
+    if (answered(s)) n++;
+    const cur = i === state.step;
+    return `<button type="button" class="sh${done ? ' done' : ''}${cur ? ' cur' : ''}" style="${g(i)}" data-i="${i}" aria-label="${i + 1}단계 ${s.title}${done ? ', 답함' : ''}"${cur ? ' aria-current="step"' : ''}><i></i><span>${i + 1}</span></button>`;
+  }).join('');
+  $('#prog').textContent = `${n}/${STEPS.length}단계 답함${state.submitted ? ' · 제출됨' : ''}`;
+};
+
+const render = () => {
+  const s = STEPS[state.step], last = state.step === STEPS.length - 1;
+  renderShelf();
+  vis.innerHTML = s.visual ? s.visual() : summaryHTML();
+  pbody.innerHTML = `<div><div class="count">${state.step + 1} / ${STEPS.length}</div><h2>${s.title}</h2></div><p class="lead">${s.lead}</p><form id="f" novalidate>${s.fields.map(f => fieldHTML(s, f)).join('')}</form>${last ? doneHTML() : ''}`;
+  s.fields.filter(f => f.type === 'text').forEach(f => { const el = document.getElementById(`${s.id}-${f.id}`); if (el) el.value = ans(s)[f.id] || ''; });
+  updateHint();
+  $('#prev').disabled = state.step === 0;
+  $('#next').textContent = last ? (state.submitted ? '다시 제출' : '제출하기') : '다음 →';
+};
+
+/* ---------- saving ---------- */
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const flush = async () => {
+  clearTimeout(saveTimer);
+  if (!ref || !loaded || readOnly || !dirty || writing) return;
+  writing = true; dirty = false; setSave('저장 중…');
+  let ok = false;
+  for (let attempt = 0; attempt < 2 && !ok; attempt++) {
+    try {
+      await ref.set({answers: state.answers, step: state.step, submitted: state.submitted, updatedAt: new Date().toISOString()});
+      ok = true;
+    } catch (e) {
+      const code = (e && e.code) || '오류';
+      if (code === 'unavailable' && attempt === 0) { await wait(600 + Math.random() * 900); continue; }
+      if (code === 'invalid_argument' || code === 'not_granted' || code === 'revoked') { readOnly = true; setSave('이 보기에선 저장할 수 없어 · 마지막 단계에서 요약을 복사해 줘', 'err'); }
+      else { dirty = true; setSave(`저장 안 됨 (${code}) · 다음에 다시 시도할게`, 'err'); }
+      break;
+    }
+  }
+  writing = false;
+  if (ok) setSave(state.submitted ? '저장됨 · 제출 상태' : '저장됨', 'ok');
+  if (ok && dirty) flush();
+};
+const queueSave = ms => { dirty = true; clearTimeout(saveTimer); saveTimer = setTimeout(flush, ms); };
+
+const go = i => {
+  if (i < 0 || i >= STEPS.length || i === state.step) return;
+  state.step = i; queueSave(400); render();
+  const top = $('main').getBoundingClientRect().top;
+  if (top < 0) window.scrollTo({top: window.scrollY + top - 8});
+};
+
+pbody.addEventListener('change', e => {
+  const t = e.target;
+  if (t.type !== 'radio' || !t.dataset.f) return;
+  const sid = STEPS[state.step].id;
+  (state.answers[sid] = state.answers[sid] || {})[t.dataset.f] = t.value;
+  renderShelf(); updateHint(); queueSave(300);
+});
+pbody.addEventListener('input', e => {
+  const t = e.target;
+  if (t.tagName !== 'TEXTAREA' || !t.dataset.f) return;
+  const sid = STEPS[state.step].id;
+  (state.answers[sid] = state.answers[sid] || {})[t.dataset.f] = t.value;
+  updateHint(); queueSave(1200);
+});
+pbody.addEventListener('click', async e => {
+  const b = e.target.closest('#copy');
+  if (!b) return;
+  const txt = summaryText(), box = $('#copybox');
+  try { await navigator.clipboard.writeText(txt); b.textContent = '복사했어'; setTimeout(() => { if (b.isConnected) b.textContent = '요약 복사'; }, 1800); }
+  catch (_) { box.hidden = false; box.value = txt; box.focus(); box.select(); b.textContent = '아래 내용을 직접 복사해 줘'; }
+});
+$('#prev').addEventListener('click', () => go(state.step - 1));
+$('#next').addEventListener('click', () => {
+  if (state.step === STEPS.length - 1) { state.submitted = true; queueSave(0); render(); }
+  else go(state.step + 1);
+});
+shelf.addEventListener('click', e => { const b = e.target.closest('.sh'); if (b) go(+b.dataset.i); });
+document.addEventListener('keydown', e => {
+  if (e.metaKey || e.ctrlKey || e.altKey || (e.target.closest && e.target.closest('input,textarea'))) return;
+  if (e.key === 'ArrowRight') go(state.step + 1);
+  else if (e.key === 'ArrowLeft') go(state.step - 1);
+});
+
+const mergeRemote = d => {
+  const ra = d && typeof d.answers === 'object' && d.answers ? d.answers : {};
+  for (const s of STEPS) {
+    const r = ra[s.id];
+    if (!r || typeof r !== 'object') continue;
+    const l = state.answers[s.id] = state.answers[s.id] || {};
+    for (const f of s.fields) {
+      const v = r[f.id];
+      if (typeof v !== 'string' || f.id in l) continue;
+      if (f.type === 'choice' && !f.options.some(o => o.v === v)) continue;
+      l[f.id] = v;
+    }
+  }
+  if (!dirty && state.step === 0 && Number.isInteger(d.step)) state.step = Math.min(Math.max(d.step, 0), STEPS.length - 1);
+  if (d.submitted === true) state.submitted = true;
+};
+
+const connect = async () => {
+  setSave('저장소 연결 중…');
+  const timer = setTimeout(() => { if (!loaded) setSave('저장소 응답이 늦어. 답은 계속 써도 돼', 'err'); }, 10000);
+  let db = null;
+  try { db = window.claude && window.claude.use ? await window.claude.use('db') : null; } catch (_) { db = null; }
+  if (!db) { clearTimeout(timer); setSave('이 화면에선 자동 저장이 안 돼 · 마지막 단계에서 요약을 복사해 줘', 'err'); return; }
+  try {
+    ref = db.doc('feedback/ai1');
+    const snap = await ref.get();
+    if (snap.exists) mergeRemote(snap.data() || {});
+    loaded = true; clearTimeout(timer);
+    setSave(snap.exists ? '이전 답을 불러왔어 · 자동 저장 중' : '자동 저장 켜짐', 'ok');
+    render();
+    if (dirty) flush();
+  } catch (e) {
+    clearTimeout(timer);
+    setSave(`불러오기 실패 (${(e && e.code) || '오류'}) · 마지막 단계에서 요약을 복사해 줘`, 'err');
+  }
+};
+
+const boot = data => {
+  if (data && typeof data === 'object') {
+    if (data.answers && typeof data.answers === 'object') state.answers = data.answers;
+    if (Number.isInteger(data.step)) state.step = Math.min(Math.max(data.step, 0), STEPS.length - 1);
+    if (data.submitted === true) state.submitted = true;
+  }
+  render();
+  connect();
+};
+const hot = window.claude && window.claude.hot;
+if (hot && hot.snapshot) hot.snapshot(() => ({answers: state.answers, step: state.step, submitted: state.submitted}));
+if (hot && hot.ready) hot.ready(boot); else boot((hot && hot.data) || {});
+})();
+</script>

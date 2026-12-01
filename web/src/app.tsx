@@ -1,0 +1,373 @@
+import {
+  createRootRoute, createRoute, createRouter, Link, Navigate, notFound, Outlet, useElementScrollRestoration, useRouter, useRouterState,
+} from '@tanstack/react-router'
+import type { RouterHistory } from '@tanstack/react-router'
+import { useQueryClient } from '@tanstack/react-query'
+import { ArrowLeft, ArrowRight, LibraryBig, Plus, SlidersHorizontal } from 'lucide-react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { AccountMenu, BackupPage, LoginPage, OfflineBanner, ServerNeeded } from './account'
+import { ApiError } from './api'
+import { ArtLayer, artworkColor, GalleryWall, RatingMark, WorkCard } from './artwork'
+import { StatusViewContext, WorkDetails } from './detail'
+import type { StatusView } from './detail'
+import { useWorkEvents } from './events'
+import { useExpiryWatch, useResetWhenSignedOut, useSession } from './session'
+import { isMac, openQuickAdd, QuickAdd } from './quick-add'
+import { currentMonth, StatsPage, validStatsPeriod } from './stats'
+import type { StatsSearch } from './stats'
+import { discardFailedSave, retryEntrySave, useEntrySaves } from './entry-saves'
+import { collectionLabels, filterWorks, libraryPageSize, statuses, useWork, useWorks } from './library'
+import type { Collection, Sort, Status, Work } from './library'
+
+interface LibrarySearch {
+  type?: Collection
+  layout?: 'a' | 'b'
+  sort?: Sort
+  status?: Status
+  q?: string
+}
+
+const collections = ['all', 'screen', 'youtube', 'book'] as const
+const shelves = ['screen', 'youtube', 'book'] as const
+const statusFilters = { wishlist: '찜 목록', in_progress: '진행 중', done: '완료', dropped: '중단' } satisfies Record<Status, string>
+const statusViews = { v1: 'V1 밑줄', v2: 'V2 아이콘', v3: 'V3 메뉴' } satisfies Record<StatusView, string>
+
+// Personal screens only mount while signed in, so the event stream and quick-add close on sign-out.
+function Root() {
+  useExpiryWatch()
+  const { state, session, refetch } = useSession()
+  useResetWhenSignedOut(state === 'anon')
+  const { pathname, href } = useRouterState({ select: (router) => router.location })
+  if (pathname === '/login') return <Outlet />
+  if (state === 'loading') return <p className="boot-message" role="status">확인하는 중…</p>
+  if (state === 'offline') return <ServerNeeded retry={() => void refetch()} />
+  if (state === 'anon') {
+    return <Navigate to="/login" replace search={session?.ended === 'logout' || href === '/' ? { reason: session?.ended }
+      : { next: href, reason: session?.ended }} />
+  }
+  return <AuthedShell />
+}
+
+function AuthedShell() {
+  useWorkEvents()
+  const [showTitles, setShowTitles] = useState(false)
+  const [statusView, setStatusView] = useState<StatusView>('v1')
+  return <StatusViewContext value={statusView}>
+    <div className={showTitles ? 'always-titles' : undefined}>
+      <a className="skip-link" href="#content">본문 바로가기</a>
+      <header className="topbar">
+        <div className="shell topbar-inner">
+          <Link to="/" className="brand" aria-label="my-library 홈"><LibraryBig size={22} aria-hidden="true" />my-library</Link>
+          <nav className="main-nav" aria-label="주 메뉴">
+            <Link to="/" activeOptions={{ exact: true }}>홈</Link>
+            <Link to="/library">보관함</Link>
+            <Link to="/stats">통계</Link>
+          </nav>
+          <div className="header-actions">
+            <details className="view-options">
+              <summary aria-label="보기 옵션"><SlidersHorizontal size={18} aria-hidden="true" /><span>보기 옵션</span></summary>
+              <div className="options-panel">
+                <label className="check-option"><input type="checkbox" checked={showTitles} onChange={(event) => setShowTitles(event.target.checked)} /> 제목 항상 표시</label>
+                <fieldset><legend>상태 표시</legend>
+                  {Object.entries(statusViews).map(([view, label]) => <label key={view}><input type="radio" name="status-view" value={view}
+                    checked={statusView === view} onChange={() => {
+                      if (view === 'v1' || view === 'v2' || view === 'v3') setStatusView(view)
+                    }} /> {label}</label>)}
+                </fieldset>
+              </div>
+            </details>
+            <AccountMenu />
+            <AddButton className="add-button" shortcut />
+          </div>
+        </div>
+      </header>
+      <OfflineBanner />
+      <main id="content" tabIndex={-1}><Outlet /></main>
+      <SaveFeedback />
+      <QuickAdd />
+    </div>
+  </StatusViewContext>
+}
+
+function SaveFeedback() {
+  const client = useQueryClient()
+  const saves = useEntrySaves()
+  const unsaved = saves.size > 0
+  useEffect(() => {
+    if (!unsaved) return
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = true }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [unsaved])
+  if (!unsaved) return null
+  const failed = [...saves].filter(([, save]) => save.failed)
+  return <div className="save-feedback">
+    {saves.size > failed.length && <p role="status">기록을 저장하는 중…</p>}
+    {failed.map(([id, save]) => <div key={id} className="save-error">
+      <p role="alert">{save.title}: 저장하지 못했어요.</p>
+      <button type="button" className="button" onClick={() => retryEntrySave(client, id)}>다시 저장</button>
+      <button type="button" className="button" onClick={() => discardFailedSave(client, id)}>이번 변경 취소</button>
+    </div>)}
+  </div>
+}
+
+function LoadMessage({ error, retry }: { error: Error | null; retry: () => void }) {
+  return <div className="shell page-message">
+    {error ? <><p role="alert">작품을 불러오지 못했어요.</p><button type="button" className="button" onClick={retry}>다시 불러오기</button></>
+      : <p role="status">작품을 불러오는 중…</p>}
+  </div>
+}
+
+function AddButton({ className, shortcut = false }: { className: string; shortcut?: boolean }) {
+  return <button type="button" className={className} aria-label="작품 기록" aria-keyshortcuts={shortcut ? (isMac() ? 'Meta+K' : 'Control+K') : undefined} onClick={openQuickAdd}>
+    <Plus size={19} aria-hidden="true" />{shortcut && <span className="add-label" aria-hidden="true">기록 <kbd>{isMac() ? '⌘K' : 'Ctrl K'}</kbd></span>}
+  </button>
+}
+
+function Empty({ message }: { message: string }) {
+  return <div className="empty"><p>{message}</p><AddButton className="button" /></div>
+}
+
+function Shelf({ title, items, shape, scope, collection }: {
+  title: string; items: Work[]; shape: 'landscape' | 'poster' | 'video'; scope: string; collection?: Collection;
+}) {
+  return <section className="shelf" aria-labelledby={`shelf-${scope}`}>
+    <div className="shelf-heading">
+      <h2 id={`shelf-${scope}`}>{title}</h2>
+      {collection && <Link to="/library" search={{ type: collection }} aria-label={`${title} 모두 보기`}>모두 보기 <ArrowRight size={15} aria-hidden="true" /></Link>}
+    </div>
+    {items.length ? <div className={`shelf-rail rail-${shape}`} data-scroll-restoration-id={`rail-${scope}`}>
+      {items.map((work) => <WorkCard key={work.id} work={work} shape={shape} scope={scope} />)}
+    </div> : <Empty message="아직 작품이 없어요." />}
+  </section>
+}
+
+function Home() {
+  const { data, error, refetch } = useWorks()
+  if (!data) return <LoadMessage error={error} retry={() => void refetch()} />
+  const works = filterWorks(data, 'all')
+  const featured = works[0]
+  return <>
+    {featured ? <section className="hero" style={artworkColor(featured)} aria-labelledby="hero-title">
+      <div className="hero-backdrop"><ArtLayer url={featured.backdropUrl || featured.posterUrl} className="hero-fill" eager /></div>
+      <div className="shell hero-content">
+        <p className="eyebrow">최근 기록</p>
+        <h1 id="hero-title"><Link to="/works/$id" params={{ id: featured.id }} state={{ fromApp: true }}>{featured.title}</Link></h1>
+        <div className="hero-meta">
+          <span>{[featured.releaseDate?.slice(0, 4), ...featured.creators].filter(Boolean).join(' · ')}</span>
+          <RatingMark rating={featured.rating} />
+        </div>
+      </div>
+    </section> : <div className="shell page-message"><h1>홈</h1><Empty message="아직 작품이 없어요." /></div>}
+    {featured && <div className="shell home-shelves">
+      <Shelf title="보는 중" items={works.filter((work) => work.status === 'in_progress')} shape="landscape" scope="watching" />
+      <Shelf title="찜 목록" items={works.filter((work) => work.status === 'wishlist')} shape="landscape" scope="wishlist" />
+      {shelves.map((type) => <Shelf key={type} title={collectionLabels[type]} items={filterWorks(works, type)}
+        shape={type === 'youtube' ? 'video' : 'poster'} scope={`home-${type}`} collection={type} />)}
+    </div>}
+  </>
+}
+
+const visibleKey = 'library-visible:'
+
+function readVisible(key: string) {
+  try {
+    const value = Number(sessionStorage.getItem(visibleKey + key))
+    return Number.isInteger(value) && value > libraryPageSize ? value : libraryPageSize
+  } catch {
+    return libraryPageSize
+  }
+}
+
+function writeVisible(key: string, count: number) {
+  try { sessionStorage.setItem(visibleKey + key, String(count)) } catch { /* storage may be blocked */ }
+}
+
+// The router restores scroll once, right after render. A short page (data still loading, first batch
+// only) would clamp it, so keep re-applying the saved offset while the page grows, until the user scrolls.
+function useRestoreScroll(saved: number, hasMore: boolean, showMore: () => void) {
+  const latest = useRef({ hasMore, showMore })
+  useEffect(() => { latest.current = { hasMore, showMore } })
+  useLayoutEffect(() => {
+    if (saved <= 0) return
+    let stopped = false
+    // Growing waits for the observer: a child may still be measuring (the gallery wall) and look short.
+    const apply = (grow = true) => {
+      if (stopped) return
+      const max = document.documentElement.scrollHeight - window.innerHeight
+      if (max < saved - 1 && grow && latest.current.hasMore) latest.current.showMore()
+      else window.scrollTo({ top: Math.min(saved, Math.max(max, 0)), behavior: 'instant' })
+    }
+    const stop = () => {
+      stopped = true
+      observer.disconnect()
+      window.clearTimeout(timer)
+      for (const type of interactions) window.removeEventListener(type, stop)
+    }
+    const interactions = ['wheel', 'touchstart', 'keydown', 'pointerdown'] as const
+    const observer = new ResizeObserver(() => apply())
+    const timer = window.setTimeout(stop, 3000)
+    for (const type of interactions) window.addEventListener(type, stop, { passive: true })
+    observer.observe(document.body)
+    apply(false)
+    return stop
+  }, [saved])
+}
+
+function LibraryResults({ works, total, type, layout, signature, reset }: {
+  works: Work[]; total: number; type: Collection; layout: 'a' | 'b'; signature: string; reset: () => void;
+}) {
+  const router = useRouter()
+  const locationKey = () => router.latestLocation.state.__TSR_key ?? router.latestLocation.href
+  const [view, setView] = useState(() => ({ signature, count: readVisible(locationKey()) }))
+  const savedScroll = useElementScrollRestoration({ getElement: () => window })
+  const [saved] = useState(savedScroll?.scrollY ?? 0)
+  const count = view.signature === signature ? view.count : libraryPageSize
+  if (view.signature !== signature) setView({ signature, count })
+  const hasMore = count < works.length
+  const showMore = useCallback(() => setView((previous) => ({ ...previous, count: previous.count + libraryPageSize })), [])
+  const first = useRef(true)
+  useEffect(() => {
+    if (first.current) { first.current = false; return }
+    window.scrollTo({ top: 0, behavior: 'instant' })
+  }, [signature])
+  useEffect(() => writeVisible(locationKey(), count))
+  useRestoreScroll(saved, hasMore, showMore)
+  const sentinel = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const node = sentinel.current
+    if (!node || !hasMore || typeof IntersectionObserver === 'undefined') return
+    const observer = new IntersectionObserver((entries) => { if (entries.some((entry) => entry.isIntersecting)) showMore() }, { rootMargin: '900px 0px' })
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [hasMore, count, showMore])
+  const shown = works.slice(0, count)
+  const shape = type === 'all' ? 'landscape' : type === 'youtube' ? 'video' : 'poster'
+  if (!works.length) return <div className="empty"><p>{total ? '조건에 맞는 작품이 없어요.' : '아직 작품이 없어요.'}</p>
+    {total ? <button type="button" className="button" onClick={reset}>조건 지우기</button> : <AddButton className="button" />}</div>
+  return <>
+    <p className="result-count" role="status">{works.length}개{hasMore ? ` 중 ${shown.length}개 표시` : ''}</p>
+    {type === 'all' && layout === 'b' ? <GalleryWall works={shown} />
+      : <div className={`work-grid grid-${shape}`} data-layout={type === 'all' ? 'a' : undefined}>
+        {shown.map((work) => <WorkCard key={work.id} work={work} shape={shape} scope={`grid-${type}`} />)}
+      </div>}
+    {hasMore && <div className="load-more" ref={sentinel}><button type="button" className="button" onClick={showMore}>더 보기</button></div>}
+  </>
+}
+
+function Library() {
+  const { type = 'all', layout = 'a', sort = 'recent', status, q = '' } = libraryRoute.useSearch()
+  const navigate = libraryRoute.useNavigate()
+  const { data, error, refetch } = useWorks()
+  // Only an active IME composition is local; completed input belongs to the current history entry.
+  const [composition, setComposition] = useState<string>()
+  const composing = useRef(false)
+  const draft = composition ?? q
+  const works = useMemo(() => data ? filterWorks(data, type, status, sort, draft) : [], [data, type, status, sort, draft])
+  if (!data) return <LoadMessage error={error} retry={() => void refetch()} />
+  const setSearch = (patch: LibrarySearch) => void navigate({ search: (previous) => ({ ...previous, ...patch }), replace: true, resetScroll: false, viewTransition: false })
+  const search = (value: string) => {
+    if (composing.current) setComposition(value)
+    else setSearch({ q: value || undefined })
+  }
+  const reset = () => {
+    composing.current = false
+    setComposition(undefined)
+    void navigate({ search: (previous) => ({ layout: previous.layout, type: previous.type }), replace: true, resetScroll: false, viewTransition: false })
+  }
+  return <div className="shell library-page">
+    <h1>보관함</h1>
+    <nav className="type-nav" aria-label="작품 유형">
+      {collections.map((value) => <Link key={value} to="/library" search={(previous) => ({ ...previous, type: value === 'all' ? undefined : value })}
+        activeOptions={{ exact: true, includeSearch: true }} aria-current={type === value ? 'page' : undefined}
+        replace viewTransition={false} resetScroll={false}>{collectionLabels[value]}</Link>)}
+    </nav>
+    <div className="library-toolbar">
+      <input type="search" aria-label="보관함 검색" placeholder="제목, 만든 사람, 한줄평" value={draft}
+        onChange={(event) => search(event.target.value)}
+        onCompositionStart={(event) => { composing.current = true; setComposition(event.currentTarget.value) }}
+        onCompositionEnd={(event) => { composing.current = false; setComposition(undefined); search(event.currentTarget.value) }} />
+      <div className="filters">
+        <select aria-label="상태 필터" value={status ?? ''} onChange={(event) => setSearch({ status: statuses.find((item) => item === event.target.value) })}>
+          <option value="">모든 상태</option>{statuses.map((item) => <option key={item} value={item}>{statusFilters[item]}</option>)}
+        </select>
+        <select aria-label="정렬" value={sort} onChange={(event) => {
+          const value = event.target.value
+          if (value === 'recent' || value === 'rating' || value === 'title') setSearch({ sort: value })
+        }}><option value="recent">최신순</option><option value="rating">별점순</option><option value="title">제목순</option></select>
+      </div>
+      {type === 'all' && <div className="layout-options" role="group" aria-label="전체 보기">
+        <button type="button" aria-pressed={layout === 'a'} onClick={() => setSearch({ layout: 'a' })}>가로 <span>A</span></button>
+        <button type="button" aria-pressed={layout === 'b'} onClick={() => setSearch({ layout: 'b' })}>갤러리 <span>B</span></button>
+      </div>}
+    </div>
+    <LibraryResults works={works} total={data.length} type={type} layout={layout} signature={`${type}|${status ?? ''}|${sort}|${draft}`} reset={reset} />
+  </div>
+}
+
+function DetailRoute() {
+  const { id } = workRoute.useParams()
+  const { data: work, error, refetch } = useWork(id)
+  const router = useRouter()
+  const { artwork, fromApp } = useRouterState({ select: (state) => state.location.state })
+  if (error instanceof ApiError && error.status === 404) throw notFound()
+  return <div className="detail-wrap">
+    <div className="shell detail-nav">
+      {fromApp ? <button type="button" className="back-link" onClick={() => router.history.back()}><ArrowLeft size={18} aria-hidden="true" />뒤로</button>
+        : <Link className="back-link" to="/library"><ArrowLeft size={18} aria-hidden="true" />보관함</Link>}
+    </div>
+    {work ? <WorkDetails key={id} work={work} artwork={artwork} /> : <LoadMessage error={error} retry={() => void refetch()} />}
+  </div>
+}
+
+function StatsRoute() {
+  const { period } = statsRoute.useSearch()
+  const navigate = statsRoute.useNavigate()
+  return <StatsPage period={period ?? currentMonth()} onPeriod={(next) => void navigate({ search: { period: next }, resetScroll: false, viewTransition: false })} />
+}
+
+function NotFound() {
+  return <div className="shell page-message"><h1>작품을 찾을 수 없어요.</h1><Link to="/library">보관함으로</Link></div>
+}
+
+const rootRoute = createRootRoute({ component: Root, notFoundComponent: NotFound })
+const homeRoute = createRoute({ getParentRoute: () => rootRoute, path: '/', component: Home })
+const libraryRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/library',
+  component: Library,
+  validateSearch: (search: Record<string, unknown>): LibrarySearch => ({
+    type: shelves.find((value) => value === search.type),
+    layout: search.layout === 'b' ? 'b' : undefined,
+    sort: search.sort === 'rating' || search.sort === 'title' ? search.sort : undefined,
+    status: statuses.find((value) => value === search.status),
+    q: typeof search.q === 'string' ? search.q : undefined,
+  }),
+})
+const workRoute = createRoute({ getParentRoute: () => rootRoute, path: '/works/$id', component: DetailRoute })
+const statsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/stats',
+  component: StatsRoute,
+  validateSearch: (search: Record<string, unknown>): StatsSearch => ({ period: validStatsPeriod(search.period) }),
+})
+const backupRoute = createRoute({ getParentRoute: () => rootRoute, path: '/backup', component: BackupPage })
+const loginRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/login',
+  component: LoginPage,
+  validateSearch: (search: Record<string, unknown>): { next?: string; reason?: 'expired' | 'logout' } => ({
+    next: typeof search.next === 'string' ? search.next : undefined,
+    reason: search.reason === 'expired' || search.reason === 'logout' ? search.reason : undefined,
+  }),
+})
+const routeTree = rootRoute.addChildren([homeRoute, libraryRoute, workRoute, statsRoute, backupRoute, loginRoute])
+
+export function makeRouter(history?: RouterHistory) {
+  return createRouter({ routeTree, history, scrollRestoration: true, defaultViewTransition: true })
+}
+
+declare module '@tanstack/react-router' {
+  interface Register { router: ReturnType<typeof makeRouter> }
+  interface HistoryState { artwork?: string; fromApp?: boolean }
+}

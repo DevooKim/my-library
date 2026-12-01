@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540">
+  <defs><linearGradient id="steel">
+    <stop stop-color="#86d6dd"/><stop offset=".5" stop-color="#2c6f90"/><stop offset="1" stop-color="#0b1828"/>
+  </linearGradient></defs>
+  <path fill="url(#steel)" d="M0 0h960v540H0z"/>
+  <path fill="#0b1828" opacity=".32" d="M0 45h960v27H0zM0 232l960-48v12L0 244zM763 70h18v470h-18zM867 70h33v470h-33z"/>
+</svg>

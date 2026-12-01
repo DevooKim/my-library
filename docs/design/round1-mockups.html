@@ -1,0 +1,732 @@
+<title>my-library 방향 정하기</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&display=swap">
+<style>
+/* VOICE everyday: a personal side project's decision sheet, calm and cinematic
+   IDEA the proposed app itself: each decision is a poster on a dark shelf, answering lights it up
+   PICTURE per step, a mini mockup of the proposed screen (rails, A/B grids, live detail page, ⌘K palette, roadmap)
+   COLOUR fixed dark: ground #0b0b0e, ink #ededf0, star amber #ffb547 as the one accent; artwork gradients carry the rest
+   TYPE Noto Sans KR 900 for titles, 400/500/700 for text
+   LAYOUT laptop: title left + poster-shelf progress right; mockup (60%) beside the question panel. phone: title, shelf, mockup, questions */
+:root{color-scheme:dark;--bg:#0b0b0e;--s1:#131318;--s2:#1a1a21;--s3:#24242d;--line:#2a2a34;--line2:#3b3b48;--ink:#ededf0;--soft:#cfcfd7;--dim:#a3a3ae;--faint:#7a7a87;--amber:#ffb547;--amber-ink:#1c1305;--ok:#6ad6a0;--err:#ff8f80}
+:root[data-theme=light],:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans KR",system-ui,-apple-system,sans-serif;overflow-x:clip;-webkit-font-smoothing:antialiased}
+button,input,textarea{font:inherit;color:inherit}
+.wrap{max-width:1240px;margin:0 auto;padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+header.wrap{padding-top:28px;padding-bottom:22px}
+.top{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:18px 32px}
+h1{font-size:clamp(30px,4vw,44px);font-weight:900;line-height:1.08;letter-spacing:-.02em;margin:0}
+.sub{color:var(--dim);margin:10px 0 0;max-width:50ch}
+.prog{font-size:13px;color:var(--dim);margin:8px 0 0;text-align:right}
+.shelf{display:flex;gap:7px;align-items:flex-end}
+.sh{background:none;border:0;padding:0;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:5px}
+.sh i{display:block;width:26px;aspect-ratio:2/3;border-radius:4px;border:1px dashed var(--line2);transition:transform .2s}
+.sh.done i{border:0;background:var(--g)}
+.sh.cur i{transform:translateY(-5px);outline:2px solid var(--amber);outline-offset:2px}
+.sh span{font-size:13px;color:var(--faint);font-variant-numeric:tabular-nums}
+.sh.cur span{color:var(--amber);font-weight:700}
+.sh:focus-visible{outline:2px solid var(--amber);outline-offset:3px;border-radius:4px}
+main.wrap{padding-bottom:56px}
+.stage{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:20px;align-items:start}
+@media(max-width:900px){.stage{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--s1);border:1px solid var(--line);border-radius:14px}
+.visual{padding:20px;overflow:hidden}
+.panel{padding:22px;display:flex;flex-direction:column;gap:18px}
+.pbody{display:flex;flex-direction:column;gap:18px}
+.count{font-size:13px;color:var(--dim);font-variant-numeric:tabular-nums}
+h2{font-size:26px;line-height:1.15;letter-spacing:-.01em;margin:2px 0 0;font-weight:900}
+.lead{margin:0;color:var(--soft)}
+form{display:flex;flex-direction:column;gap:22px;margin:0}
+fieldset{border:0;margin:0;padding:0}
+legend,.tf label{display:block;font-weight:700;font-size:15px;margin-bottom:8px;padding:0}
+.opts{display:grid;gap:8px}
+.opt{position:relative;display:flex;align-items:flex-start;gap:10px;padding:11px 14px;border:1px solid var(--line);border-radius:10px;background:var(--s2);cursor:pointer;min-height:44px}
+.opt:hover{border-color:var(--line2)}
+.opt input{position:absolute;opacity:0;pointer-events:none}
+.opt .dot{width:18px;height:18px;border-radius:50%;border:2px solid var(--faint);flex:none;margin-top:3px}
+.opt:has(input:checked){border-color:var(--amber);background:color-mix(in srgb,var(--amber) 9%,var(--s2))}
+.opt:has(input:checked) .dot{border-color:var(--amber);background:radial-gradient(circle,var(--amber) 42%,transparent 47%)}
+.opt:has(input:focus-visible){outline:2px solid var(--amber);outline-offset:2px}
+.opt b{font-weight:500}
+.opt small{display:block;color:var(--dim);font-size:13px;margin-top:1px}
+.rec{font-style:normal;font-size:13px;color:var(--amber-ink);background:var(--amber);border-radius:999px;padding:0 8px;margin-left:6px;font-weight:700;white-space:nowrap}
+textarea{width:100%;font-size:16px;line-height:1.5;background:var(--s2);border:1px solid var(--line2);border-radius:10px;padding:10px 12px;resize:vertical}
+textarea:focus{outline:2px solid var(--amber);outline-offset:1px}
+.hint{font-size:14px;margin:6px 0 0;color:var(--dim)}
+.hint.warn{color:var(--amber)}
+.hint.okc{color:var(--ok)}
+.sent{background:color-mix(in srgb,var(--ok) 12%,var(--s2));border:1px solid color-mix(in srgb,var(--ok) 40%,transparent);border-radius:10px;padding:12px 14px;margin:0}
+.nav{display:flex;justify-content:space-between;gap:10px;border-top:1px solid var(--line);padding-top:16px}
+.btn{min-height:44px;padding:0 18px;border-radius:10px;border:1px solid var(--line2);background:var(--s2);font-weight:500;font-size:15px;cursor:pointer}
+.btn:hover{border-color:var(--faint)}
+.btn:disabled{opacity:.35;cursor:default}
+.btn.primary{background:var(--amber);color:var(--amber-ink);border-color:var(--amber);font-weight:700}
+.btn.ghost{align-self:flex-start}
+.btn:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+.save{font-size:13px;color:var(--dim);margin:-6px 0 0}
+.save.ok{color:var(--ok)}
+.save.err{color:var(--err)}
+.copybox{min-height:170px;font-size:14px}
+.note{font-size:14px;color:var(--dim);margin:14px 0 0}
+.lbl{display:flex;justify-content:space-between;align-items:baseline;gap:10px;font-size:13px;margin:0 0 8px}
+.lbl b{font-size:15px;font-weight:700}
+.lbl em{font-style:normal;color:var(--amber);text-align:right}
+.sp{flex:1}
+.amber{color:var(--amber)}
+.dim{color:var(--dim)}
+code{font-size:14px;background:var(--s3);padding:1px 6px;border-radius:5px}
+.scroll{overflow-x:auto}
+/* artwork stand-ins */
+.art{position:relative;overflow:hidden;border-radius:6px;background:var(--g);flex:none}
+.p{width:64px;aspect-ratio:2/3}
+.l{width:150px;aspect-ratio:16/9}
+.mini{width:30px;aspect-ratio:2/3;border-radius:3px}
+.art .t{position:absolute;left:12%;bottom:10%;width:60%;height:4px;border-radius:2px;background:rgba(255,255,255,.85)}
+.art .t2{position:absolute;left:12%;bottom:calc(10% + 8px);width:36%;height:3px;border-radius:2px;background:rgba(255,255,255,.55)}
+.mini .t,.mini .t2{display:none}
+.fill{position:absolute;inset:-14px;background:var(--g);filter:blur(12px) brightness(.55)}
+.cov{position:absolute;background:var(--g);border-radius:2px;box-shadow:0 4px 14px rgba(0,0,0,.55)}
+.bk .cov{left:8%;right:8%;top:50%;aspect-ratio:4/5;transform:translateY(-50%)}
+.l .cov{left:7%;top:12%;height:76%;aspect-ratio:2/3}
+.yt .bar{position:absolute;left:8%;top:16%;width:50%;height:15%;background:rgba(255,255,255,.92);border-radius:2px}
+.yt .bar2{position:absolute;left:8%;top:36%;width:32%;height:12%;background:#ffd166;border-radius:2px}
+.shade{position:absolute;inset:0;background:linear-gradient(0deg,rgba(0,0,0,.75),transparent 60%)}
+.ttl{position:absolute;left:8px;right:8px;bottom:6px;font-size:13px;font-weight:700;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ttl.r{left:40%}
+/* home mock */
+.mock{border-radius:10px;background:#08080b;border:1px solid var(--line);overflow:hidden}
+.mnav{display:flex;gap:14px;align-items:center;padding:10px 14px;font-size:13px;color:var(--dim);border-bottom:1px solid var(--line)}
+.mnav b{color:var(--ink);font-size:14px}
+.mnav .on{color:var(--ink)}
+.kb{border:1px solid var(--line2);border-radius:6px;padding:0 7px;color:var(--ink);white-space:nowrap;font-size:13px}
+.hero{position:relative;height:150px;overflow:hidden}
+.hero .fill{inset:-30px;filter:blur(18px) brightness(.75)}
+.hero .shade{background:linear-gradient(0deg,#08080b 4%,transparent 75%)}
+.hero-t{position:absolute;left:16px;bottom:12px}
+.hero-t b{display:block;font-size:22px;font-weight:900}
+.hero-t span{font-size:13px;color:var(--soft)}
+.mbody{padding:14px 14px 0}
+.rail{display:flex;gap:8px;margin-bottom:18px;overflow:hidden;-webkit-mask-image:linear-gradient(90deg,#000 85%,transparent);mask-image:linear-gradient(90deg,#000 85%,transparent)}
+.pc{display:flex;flex-direction:column;gap:4px;flex:none}
+.st{font-size:13px;color:var(--amber);height:18px;line-height:18px;white-space:nowrap}
+.yc{width:150px;font-size:13px;line-height:1.35}
+.yc span{color:var(--dim)}
+/* stack */
+.arch{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1.3fr) auto minmax(0,1fr);gap:10px;align-items:center}
+.box{border:1px dashed var(--line2);border-radius:12px;padding:28px 10px 10px;position:relative;display:grid;gap:8px}
+.boxl{position:absolute;top:6px;left:12px;font-size:13px;color:var(--dim)}
+.node{background:var(--s2);border:1px solid var(--line);border-radius:10px;padding:10px 12px;display:grid}
+.node small{font-size:13px;color:var(--faint)}
+.node b{font-size:16px}
+.node span{font-size:13px;color:var(--dim)}
+.node.hi{border-color:var(--amber)}
+.ar{color:var(--amber);font-size:20px;justify-self:center}
+@media(max-width:700px){.arch{grid-template-columns:minmax(0,1fr)}.ar{transform:rotate(90deg)}}
+.srows{margin-top:18px}
+.srow{display:grid;grid-template-columns:7em minmax(0,1.1fr) minmax(0,1.3fr);gap:12px;padding:8px 0;border-bottom:1px solid var(--line);font-size:14px;align-items:baseline}
+.srow b{color:var(--dim);font-weight:500}
+.srow em{font-style:normal;color:var(--dim)}
+@media(max-width:600px){.srow{grid-template-columns:minmax(0,1fr);gap:0}}
+.duo{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:16px}
+@media(max-width:600px){.duo{grid-template-columns:minmax(0,1fr)}}
+.duo>div{background:var(--s2);border-radius:10px;padding:12px 14px}
+.duo b{font-size:15px;margin-right:8px}
+.duo span{font-size:13px;color:var(--amber)}
+.duo p{margin:6px 0 0;font-size:14px;color:var(--soft)}
+.apis{margin:16px 0 0;display:grid;grid-template-columns:max-content minmax(0,1fr);gap:6px 14px;font-size:14px}
+.apis dt{color:var(--amber)}
+.apis dd{margin:0;color:var(--soft)}
+@media(max-width:600px){.apis{grid-template-columns:minmax(0,1fr);gap:2px}.apis dd{margin-bottom:8px}}
+/* A/B */
+.ab{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+@media(max-width:600px){.ab{grid-template-columns:minmax(0,1fr)}}
+.abc{background:#08080b;border:1px solid var(--line);border-radius:10px;padding:12px}
+.abc h3{font-size:15px;margin:0 0 10px}
+.ga{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+.ga .art{width:auto}
+.jr{display:flex;gap:5px;margin-bottom:5px}
+.jr .art{width:auto;flex:var(--a) 1 0;aspect-ratio:var(--a);border-radius:4px}
+.pros{margin:12px 0 0;padding:0;list-style:none;font-size:14px;display:grid;gap:4px}
+.pros li{padding-left:18px;position:relative}
+.pros li::before{content:"+";position:absolute;left:2px;color:var(--ok);font-weight:700}
+.pros li.c::before{content:"−";color:var(--err)}
+/* detail mock */
+.seg{display:flex;flex-wrap:wrap;gap:4px;background:rgba(0,0,0,.35);padding:4px;border-radius:9px;width:max-content;max-width:100%}
+.seg button{border:0;background:none;padding:4px 11px;border-radius:6px;font-size:13px;color:var(--soft);cursor:pointer;min-height:34px}
+.seg button[aria-pressed=true]{background:rgba(255,255,255,.15);color:#fff;font-weight:700}
+.seg button:focus-visible{outline:2px solid var(--amber)}
+.dtabs{margin-bottom:12px;background:var(--s2)}
+.det{position:relative;border-radius:10px;overflow:hidden;border:1px solid var(--line);background:#08080b}
+.det .fill{inset:-40px;filter:blur(30px) brightness(.55) saturate(1.2)}
+.vig{position:absolute;inset:0;background:radial-gradient(130% 100% at 25% 15%,transparent,rgba(8,8,11,.88) 72%)}
+.det-in{position:relative;display:grid;grid-template-columns:130px minmax(0,1fr);gap:22px;padding:24px}
+.det-in.one{grid-template-columns:minmax(0,1fr)}
+@media(max-width:600px){.det-in{grid-template-columns:88px minmax(0,1fr);gap:14px;padding:16px}}
+.det-p{width:100%;aspect-ratio:2/3;border-radius:6px;background:var(--g);box-shadow:0 12px 30px rgba(0,0,0,.55);position:relative;overflow:hidden}
+.det-y{width:100%;max-width:440px;aspect-ratio:16/9;box-shadow:0 12px 30px rgba(0,0,0,.55)}
+.play{position:absolute;inset:0;margin:auto;width:52px;height:52px;border-radius:50%;background:rgba(0,0,0,.6);display:grid;place-items:center;font-size:18px;color:#fff}
+.det h4{font-size:24px;font-weight:900;margin:0;line-height:1.2}
+.meta{font-size:14px;color:var(--soft);margin:4px 0 0}
+.stars{position:relative;display:inline-block;font-size:30px;line-height:1;color:rgba(255,255,255,.22);cursor:pointer;user-select:none;-webkit-user-select:none;margin-top:14px;touch-action:none}
+.stars .on{position:absolute;left:0;top:0;bottom:0;overflow:hidden;white-space:nowrap;color:var(--amber);pointer-events:none}
+.stars:focus-visible{outline:2px solid var(--amber);outline-offset:4px;border-radius:4px}
+.sv{font-size:14px;color:var(--amber);margin-left:10px;vertical-align:6px;font-variant-numeric:tabular-nums}
+.st-seg{margin-top:12px}
+.dl{font-size:13px;color:var(--dim);margin:8px 0 0;min-height:20px}
+.rv{margin:8px 0 0;font-size:14px;color:rgba(255,255,255,.4);border-bottom:1px dashed rgba(255,255,255,.2);padding-bottom:6px;max-width:320px}
+.more{font-size:13px;color:var(--dim);margin:16px 0 0}
+.rules{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:16px}
+.rules div,.rule{background:var(--s2);border-radius:10px;padding:12px 14px;font-size:14px;color:var(--soft)}
+.rules b,.rule b{display:block;font-size:14px;color:var(--amber);margin-bottom:3px}
+@media(max-width:600px){.rules{grid-template-columns:minmax(0,1fr)}}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+th{color:var(--dim);font-weight:500}
+td:first-child{color:var(--faint)}
+/* quick add */
+.pal{max-width:540px;margin:0 auto;background:#17171d;border:1px solid var(--line2);border-radius:12px;box-shadow:0 20px 60px rgba(0,0,0,.6);overflow:hidden}
+.pal-in{display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid var(--line);font-size:17px}
+.caret{display:inline-block;width:2px;height:19px;background:var(--amber);margin-left:2px;vertical-align:-3px;animation:blink 1s steps(1) infinite}
+.grp{font-size:13px;color:var(--faint);padding:10px 16px 4px}
+.res{display:flex;align-items:center;gap:12px;padding:8px 16px;font-size:14px;line-height:1.4}
+.res.sel{background:rgba(255,181,71,.1);box-shadow:inset 3px 0 0 var(--amber)}
+.res span{color:var(--dim)}
+.pal-foot{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center;padding:12px 16px;border-top:1px solid var(--line);font-size:14px;background:#121217}
+.keys{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-top:22px}
+.k{display:flex;flex-direction:column;align-items:center;gap:6px;font-size:13px;color:var(--dim)}
+.k kbd{min-width:42px;height:42px;display:grid;place-items:center;padding:0 10px;border:1px solid var(--line2);border-bottom-width:3px;border-radius:8px;background:var(--s2);color:var(--ink);font:700 15px "Noto Sans KR",sans-serif;white-space:nowrap;animation:press 7s infinite;animation-delay:calc(var(--i) * 1s)}
+.arrow{color:var(--faint);margin-top:10px}
+@keyframes press{0%,12%{border-color:var(--amber);color:var(--amber)}16%,100%{border-color:var(--line2);color:var(--ink)}}
+@keyframes blink{50%{opacity:0}}
+@media(prefers-reduced-motion:reduce){.k kbd,.caret{animation:none}.sh i{transition:none}}
+.dfl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:22px}
+@media(max-width:600px){.dfl{grid-template-columns:minmax(0,1fr)}}
+/* plan */
+.ms{display:grid;gap:8px}
+.ms h3{font-size:15px;margin:4px 0 2px}
+.ms h3 span{font-weight:400;font-size:13px;color:var(--dim);margin-left:8px}
+.row{display:grid;grid-template-columns:34px minmax(0,1fr);gap:14px;background:var(--s2);border-radius:10px;padding:12px 14px}
+.row.later{background:transparent;border:1px dashed var(--line2)}
+.num{width:34px;aspect-ratio:2/3;border-radius:5px;background:var(--g);display:grid;place-items:center;font-weight:900;color:#fff;text-shadow:0 1px 4px rgba(0,0,0,.7)}
+.row.later .num{background:none;border:1px dashed var(--line2);color:var(--dim);text-shadow:none}
+.row b{display:block;font-size:15px}
+.row p{margin:2px 0 0;font-size:14px;color:var(--soft)}
+.row .chk{color:var(--ok)}
+/* env, prep */
+.cons{display:grid;gap:10px}
+.con{background:var(--s2);border-radius:10px;padding:14px 16px}
+.con b{font-size:15px}
+.con dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:5px 14px;margin:8px 0 0;font-size:14px}
+.con dt{color:var(--amber)}
+.con dd{margin:0;color:var(--soft)}
+@media(max-width:600px){.con dl{grid-template-columns:minmax(0,1fr);gap:0}.con dd{margin-bottom:6px}}
+.prep section{background:var(--s2);border-radius:10px;padding:14px 16px;margin-bottom:12px}
+.prep h3{margin:0 0 8px;font-size:16px}
+.prep ol{margin:0;padding-left:20px;display:grid;gap:4px;font-size:15px}
+.prep p{margin:0 0 12px;font-size:15px;color:var(--soft)}
+.prep .rail{margin:0}
+.warn{color:var(--amber);font-size:14px;margin:10px 0 0}
+/* summary */
+.sum{display:grid;gap:10px}
+.sum section{background:var(--s2);border-radius:10px;padding:12px 14px}
+.sum h3{font-size:15px;margin:0 0 6px;display:flex;gap:8px;align-items:center}
+.sum h3 i{width:12px;aspect-ratio:2/3;border-radius:2px;background:var(--g);display:inline-block;flex:none}
+.sum dl{display:grid;grid-template-columns:minmax(0,8em) minmax(0,1fr);gap:4px 12px;margin:0;font-size:14px}
+.sum dt{color:var(--dim)}
+.sum dd{margin:0;overflow-wrap:anywhere;white-space:pre-wrap}
+.miss{color:var(--faint)}
+@media(max-width:600px){.sum dl{grid-template-columns:minmax(0,1fr);gap:0}.sum dd{margin-bottom:6px}}
+</style>
+
+<header class="wrap">
+  <div class="top">
+    <div>
+      <h1>my-library 방향 정하기</h1>
+      <p class="sub">제안을 한 장씩 보고 바로 답해 줘. 답은 자동으로 저장되고, 다 끝나면 터미널에서 내가 읽어 갈게.</p>
+    </div>
+    <div>
+      <nav class="shelf" id="shelf" aria-label="단계"></nav>
+      <p class="prog" id="prog"></p>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+  <div class="stage">
+    <section class="card visual" id="visual" aria-label="제안 내용"></section>
+    <aside class="card panel" aria-label="답변">
+      <div class="pbody" id="pbody"></div>
+      <div class="nav">
+        <button type="button" class="btn" id="prev">← 이전</button>
+        <button type="button" class="btn primary" id="next">다음 →</button>
+      </div>
+      <p class="save" id="save" role="status"></p>
+    </aside>
+  </div>
+</main>
+
+<script>
+(() => {
+const G = [
+  'linear-gradient(165deg,#f2b66c,#b45d2a 45%,#2a1209)',
+  'linear-gradient(165deg,#86d6dd,#2c6f90 50%,#0b1828)',
+  'linear-gradient(165deg,#f47a72,#8e2140 55%,#1c0711)',
+  'linear-gradient(165deg,#cde480,#4d8a3b 50%,#0e2311)',
+  'linear-gradient(165deg,#c3b3ff,#5b42b8 50%,#140d2d)',
+  'linear-gradient(165deg,#ffe28e,#cf8a20 50%,#2a1905)',
+  'linear-gradient(165deg,#a6b9cc,#3f556b 55%,#0e151f)',
+  'linear-gradient(165deg,#ffa6c8,#b0477c 50%,#290b1c)'
+];
+const BD = i => G[i % G.length].replace('165deg', '100deg');
+const g = i => `--g:${G[i % G.length]}`;
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const today = () => { const d = new Date(); return `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`; };
+
+const poster = (i, cls = 'p') => `<div class="art ${cls}" style="${g(i)}"><i class="t"></i><i class="t2"></i></div>`;
+const book = (i, cls = 'p') => `<div class="art ${cls} bk" style="${g(i)}"><i class="fill"></i><i class="cov"></i></div>`;
+const yt = (i, cls = 'l') => `<div class="art ${cls} yt" style="${g(i)}"><i class="bar"></i><i class="bar2"></i></div>`;
+const lMovie = (i, t) => `<div class="art l" style="--g:${BD(i)}"><i class="shade"></i><span class="ttl">${t}</span></div>`;
+const lYt = (i, t) => `<div class="art l yt" style="${g(i)}"><i class="bar"></i><i class="bar2"></i><i class="shade"></i><span class="ttl">${t}</span></div>`;
+const lBook = (i, t) => `<div class="art l" style="${g(i)}"><i class="fill"></i><i class="cov"></i><i class="shade"></i><span class="ttl r">${t}</span></div>`;
+
+const STACK = [
+  ['런타임', 'Node.js 24 LTS + TypeScript', '오래 방치해도 돌아가야 하니 가장 무난하게'],
+  ['서버', 'Hono + zod', '가볍고, API 타입이 프론트 코드까지 이어짐'],
+  ['프론트', 'React 19 + Vite (SPA)', '혼자 쓰는 앱이라 SSR·SEO가 필요 없음'],
+  ['라우팅·데이터', 'TanStack Router + Query', '필터를 URL에 보관, 별점은 누르는 즉시 반영'],
+  ['UI', 'Tailwind v4 + shadcn/ui + cmdk + Motion', '다크 테마, ⌘K 등록 창, 화면 전환 효과'],
+  ['DB', 'SQLite + Drizzle ORM', '파일 하나라 복사만 하면 백업 끝'],
+  ['이미지', 'sharp', 'WebP로 로컬 저장, 블러 미리보기·대표색 추출'],
+  ['폰트', 'Pretendard (직접 호스팅)', '한글 가독성, 외부 CDN 불필요'],
+  ['배포', 'Docker 컨테이너 1개 + compose', '/data 폴더만 옮기면 서버 이사 끝']
+];
+const vStack = () => `
+<div class="arch">
+  <div class="node"><small>브라우저</small><b>React 앱</b><span>갤러리 · ⌘K 등록</span></div>
+  <div class="ar" aria-hidden="true">→</div>
+  <div class="box"><small class="boxl">Docker 컨테이너 1개</small>
+    <div class="node hi"><small>서버 프로세스</small><b>Hono</b><span>API + 빌드된 앱 서빙</span></div>
+    <div class="node"><small>/data 볼륨</small><b>library.db</b><span>+ images/*.webp</span></div>
+  </div>
+  <div class="ar" aria-hidden="true">←</div>
+  <div class="node"><small>외부 API</small><b>TMDB · YouTube · 책</b><span>등록할 때만 호출</span></div>
+</div>
+<div class="srows">${STACK.map(([a, b, c]) => `<div class="srow"><b>${a}</b><span>${b}</span><em>${c}</em></div>`).join('')}</div>
+<p class="note">Next.js를 안 고른 이유: 혼자 쓰는 앱이라 SSR로 얻는 게 없는데 런타임은 더 무겁고 버전마다 규칙이 자주 바뀌어. 한 번 띄워 두고 오래 쓸 앱엔 SPA에 얇은 API가 맞아.</p>
+<dl class="apis">
+  <dt>영화·TV</dt><dd>TMDB (무료 키). 한국어 제목, 포스터, 배경 스틸, 감독, 러닝타임, 회차 수</dd>
+  <dt>유튜브</dt><dd>링크 파싱(watch · youtu.be · shorts · 타임스탬프) 후 Data API(무료 키)로 영상 길이까지. 키가 없으면 oEmbed로 대신하는데 길이는 못 받아. 고해상도 썸네일이 없으면 한 단계 낮은 걸로, 받은 썸네일은 로컬에 저장</dd>
+  <dt>책</dt><dd>알라딘 · 카카오 · 네이버 · Google Books 후보. 표지 해상도와 쪽수는 Step 3에서 직접 호출해 보고 결정</dd>
+</dl>
+<div class="duo">
+  <div><b>works</b><span>외부에서 받은 정보</span><p>타입 · 출처 ID(중복 방지) · 제목 · 감독/저자/채널 · 개봉일 · 러닝타임/회차/영상 길이/쪽수 · 포스터 · 배경 · 대표색</p></div>
+  <div><b>entries</b><span>나의 기록</span><p>상태 · 별점(1~10 정수 = 0.5~5점, 비우면 평가 안 함) · 한줄평 · 시작일 · 완료일(완료하면 오늘 자동)</p></div>
+</div>
+<p class="note">정보를 새로 받아와도 내 기록은 안 건드려. 러닝타임·쪽수·완료일을 첫날부터 쌓아서 2단계 통계와 N회차 기록에 MVP 기간 데이터까지 들어가.</p>`;
+
+const vHome = () => `
+<div class="mock">
+  <div class="mnav"><b>my-library</b><span class="on">홈</span><span>보관함</span><span>통계</span><span class="sp"></span><span class="kb">＋ 기록 ⌘K</span></div>
+  <div class="hero" style="--g:${BD(0)}"><i class="fill"></i><i class="shade"></i><div class="hero-t"><b>듄: 파트 2</b><span>2024 · 드니 빌뇌브 · ★★★★½</span></div></div>
+  <div class="mbody">
+    <p class="lbl"><b>보는 중</b><em>타입이 섞이는 줄 → 전부 16:9</em></p>
+    <div class="rail">${lMovie(1, '더 베어 시즌 3')}${lYt(5, '키보드 한 달 사용기')}${lBook(2, '소년이 온다')}${lMovie(6, '오펜하이머')}</div>
+    <p class="lbl"><b>영화·OTT</b><em>2:3</em></p>
+    <div class="rail">${[0, 2, 4, 6, 1, 3, 5, 7].map((i, k) => `<div class="pc">${poster(i)}<span class="st">${['★4.5', '★4', '★5', '', '★3.5', '', '★4', ''][k]}</span></div>`).join('')}</div>
+    <p class="lbl"><b>유튜브</b><em>16:9</em></p>
+    <div class="rail">${[[5, '기계식 키보드 한 달 사용기', '리뷰 채널 · 18:42'], [1, '도쿄 3박 4일 브이로그', '여행 채널 · 24:10'], [3, '15분 홈트레이닝 루틴', '운동 채널 · 15:03'], [7, '스프링 부트 강의 1편', '개발 채널 · 41:27']].map(([i, t, c]) => `<div class="pc">${yt(i)}<div class="yc">${t}<br><span>${c}</span></div></div>`).join('')}</div>
+    <p class="lbl"><b>책</b><em>2:3 틀 + 블러 배경, 표지는 안 자름</em></p>
+    <div class="rail">${[2, 6, 0, 4, 3, 7, 1].map((i, k) => `<div class="pc">${book(i)}<span class="st">${['★5', '', '★4.5', '★3', '', '★4', ''][k]}</span></div>`).join('')}</div>
+  </div>
+</div>
+<p class="note">포스터·썸네일은 색 블록으로 대신했어. 별점은 평가한 작품에만 보이고, 빈칸은 그냥 비워 둬. "보는 중"에서 영화는 TMDB 배경 스틸, 책은 블러 배경 위에 표지를 얹은 가로 카드가 돼.</p>`;
+
+const vAB = () => {
+  const A = [['m', 1, '더 베어'], ['y', 5, '키보드 리뷰'], ['b', 2, '소년이 온다'], ['m', 0, '듄: 파트 2'], ['b', 6, '채식주의자'], ['y', 3, '홈트 루틴'], ['y', 1, '도쿄 브이로그'], ['m', 4, '파묘'], ['b', 7, '불편한 편의점']];
+  const cellA = ([k, i, t]) => k === 'm' ? lMovie(i, t) : k === 'y' ? lYt(i, t) : lBook(i, t);
+  const B = [['p0', 'y5', 'p2', 'b6'], ['y1', 'b7', 'p4', 'p3', 'b0'], ['p6', 'y3', 'b2', 'y7']];
+  const cellB = c => {
+    const k = c[0], i = +c[1];
+    const a = k === 'y' ? 1.7778 : 0.6667;
+    const inner = k === 'y' ? '<i class="bar"></i><i class="bar2"></i>' : k === 'b' ? '<i class="fill"></i><i class="cov"></i>' : '<i class="t"></i><i class="t2"></i>';
+    return `<div class="art${k === 'y' ? ' yt' : ''}${k === 'b' ? ' bk' : ''}" style="--a:${a};${g(i)}">${inner}</div>`;
+  };
+  return `
+<div class="ab">
+  <div class="abc"><h3>A안 · 전부 16:9 가로 카드</h3>
+    <div class="ga">${A.map(cellA).join('')}</div>
+    <ul class="pros"><li>그리드가 반듯하고 가장 영화관 같은 느낌</li><li>홈의 "보는 중" 줄과 같은 카드라 통일감</li><li class="c">한 화면에 보이는 개수가 적음</li><li class="c">영화가 포스터 대신 스틸로 나옴</li></ul>
+  </div>
+  <div class="abc"><h3>B안 · 높이만 맞춘 갤러리 벽</h3>
+    ${B.map(r => `<div class="jr">${r.map(cellB).join('')}</div>`).join('')}
+    <ul class="pros"><li>아트워크가 원래 모양 그대로</li><li>한 화면에 더 많이 보임</li><li class="c">같은 높이면 16:9가 포스터보다 약 2.7배 넓어서 시선을 다 가져감</li><li class="c">세로 열이 안 맞음</li></ul>
+  </div>
+</div>
+<p class="note">영화·OTT, 유튜브, 책 탭은 원래 비율 그리드라 고민할 필요가 없어. 2:3은 데스크톱 6~8열·모바일 3열, 16:9는 데스크톱 3~4열·모바일 1~2열.</p>`;
+};
+
+const demo = {kind: 'movie', rating: 4.5, status: 2};
+const STATUS = {movie: ['보고 싶어요', '보는 중', '봤어요', '하차'], yt: ['나중에 볼 영상', '보는 중', '봤어요', '하차']};
+const detInner = () => {
+  const isYt = demo.kind === 'yt';
+  const stars = `<div><span class="stars" role="slider" tabindex="0" aria-label="별점" aria-valuemin="0" aria-valuemax="5" aria-valuenow="${demo.rating}">★★★★★<span class="on" aria-hidden="true">★★★★★</span></span><span class="sv"></span></div>`;
+  const seg = `<div class="seg st-seg" role="group" aria-label="상태">${STATUS[isYt ? 'yt' : 'movie'].map((t, k) => `<button type="button" data-s="${k}" aria-pressed="${demo.status === k}">${t}</button>`).join('')}</div><p class="dl"></p><p class="rv">한 줄 남기기…</p>`;
+  if (isYt) return `<i class="fill" style="${g(5)}"></i><i class="vig"></i><div class="det-in one"><div class="art det-y yt" style="${g(5)}"><i class="bar"></i><i class="bar2"></i><span class="play">▶</span></div><div><h4>기계식 키보드 한 달 사용기</h4><p class="meta">리뷰 채널 · 18:42 · 2025.06.11 업로드 · 썸네일을 누르면 그 자리에서 재생</p>${stars}${seg}</div></div>`;
+  return `<i class="fill" style="--g:${BD(0)}"></i><i class="vig"></i><div class="det-in"><div class="det-p" style="${g(0)}"><i class="t"></i><i class="t2"></i></div><div><h4>듄: 파트 2</h4><p class="meta">Dune: Part Two · 2024 · 2시간 46분<br>드니 빌뇌브</p>${stars}${seg}<p class="more">줄거리 3줄 + 더보기 · 장르 · 원제 · 러닝타임 · (2단계) 회차별 감상 기록</p></div></div>`;
+};
+const vDetail = () => `
+<div class="seg dtabs" role="group" aria-label="상세 화면 종류">${[['movie', '영화·책'], ['yt', '유튜브']].map(([k, t]) => `<button type="button" data-kind="${k}" aria-pressed="${demo.kind === k}">${t}</button>`).join('')}</div>
+<div class="det" id="det">${detInner()}</div>
+<div class="rules">
+  <div><b>마우스</b>평소엔 아트워크만. 올리면 카드가 살짝 떠오르며 제목·별점 표시</div>
+  <div><b>터치 (폰)</b>카드 아래 별점 한 줄. 제목은 유튜브만 2줄로. "제목 항상 표시" 토글 제공</div>
+  <div><b>빈 기록</b>"평가 없음" 같은 문구 없이 그냥 비워 둠</div>
+</div>
+<p class="lbl" style="margin-top:18px"><b>타입별 상태 이름</b><em>내부값은 4개로 같음</em></p>
+<div class="scroll"><table>
+  <thead><tr><th>내부값</th><th>영화·OTT</th><th>유튜브</th><th>책</th></tr></thead>
+  <tbody>
+    <tr><td>wishlist</td><td>보고 싶어요</td><td>나중에 볼 영상</td><td>읽고 싶어요</td></tr>
+    <tr><td>in_progress</td><td>보는 중</td><td>보는 중</td><td>읽는 중</td></tr>
+    <tr><td>done</td><td>봤어요</td><td>봤어요</td><td>다 읽었어요</td></tr>
+    <tr><td>dropped</td><td>하차</td><td>하차</td><td>중단</td></tr>
+  </tbody>
+</table></div>
+<p class="note">그리드에서 포스터를 누르면 그 포스터가 제자리에서 커지며 상세로 이어지고, 뒤로 가면 보던 스크롤 위치로 돌아와.</p>`;
+
+const vQuick = () => `
+<div class="pal">
+  <div class="pal-in"><span class="dim">⌕</span><span>듄 파트2<i class="caret"></i></span><span class="sp"></span><span class="kb">esc</span></div>
+  <div class="grp">영화</div>
+  <div class="res sel">${poster(0, 'mini')}<div><b>듄: 파트 2</b><br><span>2024 · 드니 빌뇌브</span></div><span class="sp"></span><span class="kb">↵</span></div>
+  <div class="res">${poster(6, 'mini')}<div><b>듄</b><br><span>2021 · 드니 빌뇌브</span></div></div>
+  <div class="grp">책</div>
+  <div class="res">${book(3, 'mini')}<div><b>듄</b><br><span>프랭크 허버트</span></div></div>
+  <div class="pal-foot"><span class="amber">★★★★½ 4.5</span><span>상태 <b>봤어요</b></span><span>완료일 <b>${today()}</b></span><span class="sp"></span><span class="dim">Tab 한줄평</span></div>
+</div>
+<div class="keys">${[['⌘K', '열기'], ['듄 파트2', '입력'], ['↵', '선택'], ['4', '★4'], ['→', '★4.5'], ['↵', '저장']].map(([k, t], i) => `${i ? '<span class="arrow" aria-hidden="true">›</span>' : ''}<div class="k" style="--i:${i}"><kbd>${k}</kbd>${t}</div>`).join('')}</div>
+<div class="dfl">
+  <div class="rule"><b>별점을 매기고 저장</b>상태는 '봤어요', 완료일은 오늘로 자동</div>
+  <div class="rule"><b>별점 없이 저장</b>'보고 싶어요'로 들어감</div>
+  <div class="rule"><b>유튜브 링크를 붙여넣으면</b>알아서 인식해서 바로 미리보기</div>
+  <div class="rule"><b>저장 직후</b>"되돌리기" 알림으로 실수 취소</div>
+</div>
+<p class="note">숫자 키 1~5는 별점, ←/→는 0.5씩 조절. 한줄평은 Tab으로 넘어가서 쓰고, 안 써도 돼.</p>`;
+
+const MS = [
+  ['디자인 시스템 + 정적 화면', '프로젝트 뼈대, 다크 테마, 카드 3종(2:3 · 16:9 · 가로 카드), 홈·보관함·상세 화면, 블러 배경, 상세 진입 애니메이션. 데이터는 가짜.', '실제 포스터로 본 분위기, "전체" 탭 A/B 비교 후 확정, 모바일 화면'],
+  ['DB + 기록 기능', 'DB 스키마, API, 별점·상태·한줄평 바로 저장, 완료일 자동 기록.', '별점이 누르자마자 반영되고 새로고침해도 남는지, 빈 한줄평이 어색하지 않은지'],
+  ['메타데이터 자동 수집', 'TMDB 연동, 유튜브 링크 파싱 + 썸네일 로컬 저장, 책 API 실측 후 선택, WebP 변환·블러 미리보기·대표색.', '한국어 검색 결과 품질, 유튜브 링크 하나로 카드가 생기는지, 원본 없이도 썸네일이 뜨는지'],
+  ['3초 기록', '⌘K 등록 창, 통합 검색, 키보드 별점, 자동 기본값, 되돌리기, 모바일 등록 패널.', '직접 시간을 재서 정말 3초 안에 끝나는지'],
+  ['탐색', '타입·상태 필터, 별점순·최신순 정렬, 검색(제목·감독/저자/채널·한줄평), 필터를 URL에 유지.', '필터를 건 채 상세에 들어갔다 나와도 필터·스크롤이 그대로인지'],
+  ['셀프 호스팅 마무리', '로그인, Docker 설정, 상태 체크, 원클릭 백업(DB + 이미지 ZIP), JSON/CSV 내보내기.', 'docker compose up 한 번으로 뜨는지, 백업 ZIP으로 새 컨테이너에 그대로 복원되는지']
+];
+const MS2 = [
+  ['N회차 감상 기록', 'MVP 기간의 완료일·별점이 자동으로 1회차가 됨'],
+  ['통계 대시보드', '월·연도별 소비량, 별점 분포, 총 소비 시간 (TV는 회차 × 회당 러닝타임으로 추정, 책은 쪽수)'],
+  ['편의 기능', '홈 화면 설치(PWA), 안드로이드 공유 메뉴로 유튜브 링크 저장, 다른 서비스 기록 CSV 가져오기, 작품 정보 새로 받기']
+];
+const vPlan = () => `
+<div class="ms">
+  <h3>MVP<span>Step 1~6 · 각 Step 끝에 화면 확인</span></h3>
+  ${MS.map(([t, d, c], i) => `<div class="row"><div class="num" style="${g(i)}">${i + 1}</div><div><b>${t}</b><p>${d}</p><p class="chk">확인할 것: ${c}</p></div></div>`).join('')}
+  <h3>2단계<span>MVP 이후</span></h3>
+  ${MS2.map(([t, d], i) => `<div class="row later"><div class="num">${i + 7}</div><div><b>${t}</b><p>${d}</p></div></div>`).join('')}
+</div>`;
+
+const vEnv = () => `
+<div class="cons">
+  <div class="con"><b>접속 방식 → Step 6 로그인</b><dl><dt>내부망·Tailscale</dt><dd>밖에서 못 들어오니 간단한 비밀번호 정도면 충분</dd><dt>외부 공개</dt><dd>로그인·세션·로그인 시도 제한까지. HTTPS는 리버스 프록시로</dd></dl></div>
+  <div class="con"><b>폰 사용 비중 → PWA 시점</b><dl><dt>주로 폰</dt><dd>홈 화면 설치와 공유 메뉴 저장(Step 9)을 MVP로 당김</dd><dt>주로 PC</dt><dd>⌘K 키보드 흐름을 먼저 다듬고 PWA는 2단계</dd></dl></div>
+  <div class="con"><b>책 범위 → 책 API</b><dl><dt>국내서 위주</dt><dd>알라딘·카카오·네이버 중 표지 품질과 쪽수로 골라</dd><dt>원서도 자주</dt><dd>국내 API에 Google Books를 보조로 붙여</dd><dt>거의 안 읽음</dt><dd>책 연동은 가볍게, 우선순위를 뒤로</dd></dl></div>
+</div>`;
+
+const vPrep = () => `
+<div class="prep">
+  <section><h3>TMDB API 키 (무료)</h3>
+    <ol><li>themoviedb.org에 가입</li><li>계정 설정의 API 메뉴에서 개인용 키 발급</li><li>Step 1을 시작하면 내가 만들어 둘 <code>.env</code> 파일의 <code>TMDB_API_KEY=</code> 뒤에 붙여 넣기</li></ol>
+    <p class="warn">키 값은 이 페이지에 적지 마. 여기 입력한 내용은 서버에 저장돼.</p>
+  </section>
+  <section><h3>유튜브 링크 5~10개</h3>
+    <p>썸네일은 키 없이 받아올 수 있어서, 링크만 있으면 목업의 유튜브 줄을 진짜 썸네일로 채울 수 있어. 최근에 본 영상이면 분위기 판단이 더 정확해.</p>
+    <div class="rail">${[5, 1, 3, 7].map(i => yt(i)).join('')}</div>
+  </section>
+</div>`;
+
+const MEMO = {id: 'memo', type: 'text', label: '메모 (선택)', short: '메모', ph: '덧붙일 말이 있으면 적어 줘'};
+const yn = (id, label, short) => ({id, type: 'choice', label, short, options: [{v: 'ok', t: '좋아'}, {v: 'change', t: '바꾸고 싶어', d: '어떻게 바꿀지 메모에 적어 줘'}]});
+
+const STEPS = [
+  {id: 'stack', title: '기술 스택', lead: '서버 하나, SQLite 파일 하나, 이미지 폴더 하나로 끝나는 구성이야. Hono가 API와 빌드된 React 앱을 같이 서빙하고, 데이터는 전부 /data 볼륨에 들어가.', visual: vStack, fields: [
+    {id: 'frontend', type: 'choice', label: '프론트엔드는 뭘로 할까?', short: '프론트엔드', options: [
+      {v: 'react', t: 'React 19 + Vite', rec: true, d: 'shadcn/ui · cmdk · Motion처럼 필요한 부품이 다 있어'},
+      {v: 'svelte', t: 'Svelte (SvelteKit)', d: '더 가볍고 전환 효과가 내장. 서버·DB는 그대로'},
+      {v: 'vue', t: 'Vue', d: '서버·DB는 그대로'},
+      {v: 'other', t: '다른 것', d: '메모에 적어 줘'}]},
+    yn('rest', '나머지 구성 (Hono · SQLite · Drizzle · Docker)', '나머지 구성'),
+    MEMO]},
+  {id: 'ratio', title: '비율 문제 해결', lead: '한 줄에는 한 가지 비율만 써. 타입이 정해진 줄은 원래 비율(영화·책 2:3, 유튜브 16:9), 타입이 섞이는 줄은 전부 16:9 가로 카드. 책 표지는 자르지 않고 남는 공간을 블러로 채워.', visual: vHome, fields: [yn('rule', '이 원칙으로 갈까?', '비율 원칙'), MEMO]},
+  {id: 'all', title: '"전체" 탭 레이아웃', lead: '보관함의 "전체" 탭만 타입이 섞인 그리드가 돼. 하나를 고르거나, Step 1에서 실제 포스터로 둘 다 보고 정해도 돼.', visual: vAB, fields: [
+    {id: 'layout', type: 'choice', label: '"전체" 탭은 어떻게 할까?', short: '전체 탭', options: [
+      {v: 'compare', t: 'Step 1에서 둘 다 보고 정하기', rec: true, d: '버튼 하나로 두 안을 바꿔 보며 비교'},
+      {v: 'a', t: 'A안: 전부 16:9 가로 카드'},
+      {v: 'b', t: 'B안: 높이만 맞춘 갤러리 벽'}]},
+    MEMO]},
+  {id: 'detail', title: '카드와 상세 화면', lead: '상세 화면은 아트워크를 블러로 깐 배경 위에서 별점·상태·한줄평을 바로 고치는 구조야. 왼쪽 목업의 별점과 상태 버튼은 직접 눌러 볼 수 있어.', visual: vDetail, fields: [yn('cards', '카드 표시 규칙', '카드 규칙'), yn('page', '상세 화면 구성', '상세 화면'), yn('labels', '타입별 상태 이름', '상태 이름'), MEMO]},
+  {id: 'quick', title: '3초 기록', lead: '⌘K → 검색 → ↵ → 숫자 키로 별점 → ↵. 폰에서는 ＋ 버튼을 누르면 같은 흐름이 아래에서 올라와.', visual: vQuick, fields: [yn('flow', '등록 흐름', '등록 흐름'), yn('defaults', '자동 기본값', '자동 기본값'), MEMO]},
+  {id: 'plan', title: '마일스톤', lead: 'MVP는 Step 1~6이야. 데이터 소유권이 핵심 철학이라 백업·내보내기를 2단계에서 MVP로 당겼어. Step마다 화면을 같이 확인하고 넘어가.', visual: vPlan, fields: [
+    {id: 'order', type: 'choice', label: '이 순서와 범위로 갈까?', short: '마일스톤', options: [{v: 'ok', t: '좋아'}, {v: 'change', t: '순서나 범위를 바꾸고 싶어', d: '메모에 적어 줘'}]},
+    MEMO]},
+  {id: 'env', title: '사용 환경', lead: '이 세 가지 답에 따라 로그인 범위, PWA를 언제 넣을지, 책 API가 정해져.', visual: vEnv, fields: [
+    {id: 'access', type: 'choice', label: '어떻게 접속할 거야?', short: '접속 방식', options: [
+      {v: 'private', t: '집 서버·NAS + Tailscale이나 내부망만'},
+      {v: 'public', t: '도메인 붙여서 밖에서도 열기'},
+      {v: 'unsure', t: '아직 모르겠어', d: '외부 공개 기준으로 안전하게 만들게'}]},
+    {id: 'mobile', type: 'choice', label: '폰으로 기록하는 일이 많아?', short: '폰 사용', options: [{v: 'phone', t: '주로 폰'}, {v: 'both', t: '반반'}, {v: 'pc', t: '주로 PC'}]},
+    {id: 'books', type: 'choice', label: '책은 어떤 걸 주로 기록할 것 같아?', short: '책 범위', options: [{v: 'kr', t: '국내서 위주'}, {v: 'mix', t: '원서도 자주'}, {v: 'few', t: '책은 거의 안 기록할 듯'}]},
+    MEMO]},
+  {id: 'prep', title: 'Step 1 준비물', lead: '있으면 Step 1 목업을 진짜 포스터와 썸네일로 채울게. 없으면 임시 이미지로 시작해도 되는데, 분위기는 실제 아트워크로 봐야 제대로 판단돼.', visual: vPrep, fields: [
+    {id: 'tmdb', type: 'choice', label: 'TMDB API 키', short: 'TMDB 키', options: [{v: 'ready', t: '발급해서 .env에 넣을게', d: '키 값은 여기 적지 마'}, {v: 'later', t: '나중에, 일단 임시 이미지로'}]},
+    {id: 'yt', type: 'text', label: '최근 본 유튜브 링크 (한 줄에 하나)', short: '유튜브 링크', ph: 'https://youtu.be/...', rows: 5},
+    MEMO]},
+  {id: 'done', title: '확인하고 제출', lead: '왼쪽에서 답을 확인하고 제출해 줘. 제출하면 터미널에서 내가 바로 읽어 갈게. 제출한 뒤에도 고치면 다시 저장돼.', visual: null, fields: []}
+];
+
+const state = {answers: {}, step: 0, submitted: false};
+let ref = null, loaded = false, dirty = false, writing = false, readOnly = false, saveTimer = 0;
+
+const $ = s => document.querySelector(s);
+const shelf = $('#shelf'), vis = $('#visual'), pbody = $('#pbody');
+const ans = s => state.answers[s.id] || {};
+const answered = s => s.fields.filter(f => f.type === 'choice').every(f => ans(s)[f.id]);
+const setSave = (t, cls = '') => { const el = $('#save'); el.textContent = t; el.className = 'save ' + cls; };
+
+const summaryText = () => {
+  const out = ['[my-library 피드백]'];
+  STEPS.forEach((s, i) => {
+    if (!s.fields.length) return;
+    out.push('', `${i + 1}. ${s.title}`);
+    s.fields.forEach(f => {
+      const v = ans(s)[f.id];
+      if (f.type === 'choice') { const o = f.options.find(o => o.v === v); out.push(`- ${f.short}: ${o ? o.t : '(미응답)'}`); }
+      else if (v && v.trim()) out.push(`- ${f.short}: ${v.trim()}`);
+    });
+  });
+  return out.join('\n');
+};
+
+const summaryHTML = () => `<div class="sum">${STEPS.filter(s => s.fields.length).map((s, i) => `<section><h3><i style="${g(i)}"></i>${i + 1}. ${s.title}</h3><dl>${s.fields.map(f => {
+  const v = ans(s)[f.id];
+  if (f.type === 'choice') { const o = f.options.find(o => o.v === v); return `<dt>${f.short}</dt><dd>${o ? esc(o.t) : '<span class="miss">미응답</span>'}</dd>`; }
+  return v && v.trim() ? `<dt>${f.short}</dt><dd>${esc(v.trim())}</dd>` : '';
+}).join('')}</dl></section>`).join('')}</div>`;
+
+const fieldHTML = (s, f) => {
+  const id = `${s.id}-${f.id}`, val = ans(s)[f.id];
+  if (f.type === 'choice') return `<fieldset><legend>${f.label}</legend><div class="opts">${f.options.map(o => `<label class="opt" for="${id}-${o.v}"><input type="radio" id="${id}-${o.v}" name="${id}" value="${o.v}" data-f="${f.id}"${val === o.v ? ' checked' : ''}><i class="dot"></i><span><b>${o.t}</b>${o.rec ? '<em class="rec">추천</em>' : ''}${o.d ? `<small>${o.d}</small>` : ''}</span></label>`).join('')}</div></fieldset>`;
+  return `<div class="tf"><label for="${id}">${f.label}</label><textarea id="${id}" data-f="${f.id}" rows="${f.rows || 3}" placeholder="${f.ph || ''}"></textarea>${f.id === 'memo' ? `<p class="hint warn" id="${s.id}-memo-hint" hidden>"바꾸고 싶어"를 골랐으면 어떻게 바꿀지 여기에 적어 줘</p>` : ''}</div>`;
+};
+
+const doneHTML = () => {
+  const missing = STEPS.filter(s => s.fields.length && !answered(s)).map(s => s.title);
+  return `${missing.length ? `<p class="hint warn">아직 다 안 고른 단계: ${missing.join(', ')}. 비워 둔 채로 제출해도 돼.</p>` : '<p class="hint okc">모든 단계에 답했어.</p>'}${state.submitted ? '<p class="sent">제출했어. 터미널로 돌아가서 <b>"피드백 완료"</b>라고 보내 줘.</p>' : ''}<button type="button" class="btn ghost" id="copy">요약 복사</button><textarea id="copybox" class="copybox" readonly hidden aria-label="요약"></textarea>`;
+};
+
+const updateHint = () => {
+  const s = STEPS[state.step], h = document.getElementById(`${s.id}-memo-hint`);
+  if (!h) return;
+  const a = ans(s);
+  h.hidden = !(s.fields.some(f => f.type === 'choice' && (a[f.id] === 'change' || a[f.id] === 'other')) && !(a.memo || '').trim());
+};
+
+const renderShelf = () => {
+  let n = 0;
+  shelf.innerHTML = STEPS.map((s, i) => {
+    const done = s.fields.length ? answered(s) : state.submitted;
+    if (done && s.fields.length) n++;
+    const cur = i === state.step;
+    return `<button type="button" class="sh${done ? ' done' : ''}${cur ? ' cur' : ''}" style="${g(i)}" data-i="${i}" aria-label="${i + 1}단계 ${s.title}${done ? ', 답함' : ''}"${cur ? ' aria-current="step"' : ''}><i></i><span>${i + 1}</span></button>`;
+  }).join('');
+  $('#prog').textContent = state.submitted ? `${n}/${STEPS.length - 1}단계 답함 · 제출됨` : `${n}/${STEPS.length - 1}단계 답함`;
+};
+
+const bindDet = () => {
+  const det = $('#det');
+  if (!det) return;
+  const st = det.querySelector('.stars'), on = st.querySelector('.on'), sv = det.querySelector('.sv'), dl = det.querySelector('.dl');
+  const segBtns = [...det.querySelectorAll('.st-seg button')];
+  const paintSeg = () => {
+    segBtns.forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.s === demo.status)));
+    dl.textContent = demo.status === 2 ? `${today()} 완료` : demo.status === 1 ? `${today()} 시작` : '';
+  };
+  const preview = v => { on.style.width = (v / 5 * 100) + '%'; };
+  const paint = () => {
+    preview(demo.rating);
+    st.setAttribute('aria-valuenow', String(demo.rating));
+    st.setAttribute('aria-valuetext', demo.rating ? `${demo.rating}점` : '평가 안 함');
+    sv.textContent = demo.rating ? demo.rating.toFixed(1) : '평가 안 함';
+  };
+  const setRating = v => {
+    demo.rating = v;
+    if (v > 0 && demo.status === 0) { demo.status = 2; paintSeg(); }
+    paint();
+  };
+  const at = e => { const r = st.getBoundingClientRect(); return Math.max(0.5, Math.min(5, Math.ceil(((e.clientX - r.left) / r.width) * 10) / 2)); };
+  let down = false, start = 0;
+  st.addEventListener('pointerdown', e => { down = true; start = at(e); try { st.setPointerCapture(e.pointerId); } catch (_) {} preview(start); });
+  st.addEventListener('pointermove', e => { if (down || e.pointerType === 'mouse') preview(at(e)); });
+  st.addEventListener('pointerup', e => { if (!down) return; down = false; const n = at(e); setRating(n === start && n === demo.rating ? 0 : n); });
+  st.addEventListener('pointercancel', () => { down = false; paint(); });
+  st.addEventListener('pointerleave', () => { if (!down) paint(); });
+  st.addEventListener('keydown', e => {
+    let v = demo.rating;
+    if (e.key === 'ArrowRight' || e.key === 'ArrowUp') v = Math.min(5, v + 0.5);
+    else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') v = Math.max(0, v - 0.5);
+    else if (/^[1-5]$/.test(e.key)) v = +e.key;
+    else return;
+    e.preventDefault(); setRating(v);
+  });
+  segBtns.forEach(b => b.addEventListener('click', () => { demo.status = +b.dataset.s; paintSeg(); }));
+  paint(); paintSeg();
+};
+
+const bindVisual = () => {
+  vis.querySelectorAll('.dtabs button').forEach(b => b.addEventListener('click', () => {
+    demo.kind = b.dataset.kind;
+    vis.querySelectorAll('.dtabs button').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+    $('#det').innerHTML = detInner();
+    bindDet();
+  }));
+  bindDet();
+};
+
+const render = () => {
+  const s = STEPS[state.step], last = state.step === STEPS.length - 1;
+  renderShelf();
+  vis.innerHTML = s.visual ? s.visual() : summaryHTML();
+  bindVisual();
+  pbody.innerHTML = `<div><div class="count">${state.step + 1} / ${STEPS.length}</div><h2>${s.title}</h2></div><p class="lead">${s.lead}</p>${s.fields.length ? `<form id="f" novalidate>${s.fields.map(f => fieldHTML(s, f)).join('')}</form>` : doneHTML()}`;
+  s.fields.filter(f => f.type === 'text').forEach(f => { const el = document.getElementById(`${s.id}-${f.id}`); if (el) el.value = ans(s)[f.id] || ''; });
+  updateHint();
+  $('#prev').disabled = state.step === 0;
+  $('#next').textContent = last ? (state.submitted ? '다시 제출' : '제출하기') : '다음 →';
+};
+
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const flush = async () => {
+  clearTimeout(saveTimer);
+  if (!ref || !loaded || readOnly || !dirty || writing) return;
+  writing = true; dirty = false; setSave('저장 중…');
+  let ok = false;
+  for (let attempt = 0; attempt < 2 && !ok; attempt++) {
+    try {
+      await ref.set({answers: state.answers, step: state.step, submitted: state.submitted, updatedAt: new Date().toISOString()});
+      ok = true;
+    } catch (e) {
+      const code = (e && e.code) || '오류';
+      if (code === 'unavailable' && attempt === 0) { await wait(600 + Math.random() * 900); continue; }
+      if (code === 'invalid_argument' || code === 'not_granted' || code === 'revoked') { readOnly = true; setSave('이 보기에선 저장할 수 없어 · 마지막 단계에서 요약을 복사해 줘', 'err'); }
+      else { dirty = true; setSave(`저장 안 됨 (${code}) · 다음에 다시 시도할게`, 'err'); }
+      break;
+    }
+  }
+  writing = false;
+  if (ok) setSave(state.submitted ? '저장됨 · 제출 상태' : '저장됨', 'ok');
+  if (ok && dirty) flush();
+};
+const queueSave = ms => { dirty = true; clearTimeout(saveTimer); saveTimer = setTimeout(flush, ms); };
+
+const go = i => {
+  if (i < 0 || i >= STEPS.length || i === state.step) return;
+  state.step = i; queueSave(400); render();
+  const top = $('main').getBoundingClientRect().top;
+  if (top < 0) window.scrollTo({top: window.scrollY + top - 8});
+};
+
+pbody.addEventListener('change', e => {
+  const t = e.target;
+  if (t.type !== 'radio' || !t.dataset.f) return;
+  const sid = STEPS[state.step].id;
+  (state.answers[sid] = state.answers[sid] || {})[t.dataset.f] = t.value;
+  renderShelf(); updateHint(); queueSave(300);
+});
+pbody.addEventListener('input', e => {
+  const t = e.target;
+  if (t.tagName !== 'TEXTAREA' || !t.dataset.f) return;
+  const sid = STEPS[state.step].id;
+  (state.answers[sid] = state.answers[sid] || {})[t.dataset.f] = t.value;
+  updateHint(); queueSave(1200);
+});
+pbody.addEventListener('click', async e => {
+  const b = e.target.closest('#copy');
+  if (!b) return;
+  const txt = summaryText(), box = $('#copybox');
+  try { await navigator.clipboard.writeText(txt); b.textContent = '복사했어'; setTimeout(() => { if (b.isConnected) b.textContent = '요약 복사'; }, 1800); }
+  catch (_) { box.hidden = false; box.value = txt; box.focus(); box.select(); b.textContent = '아래 내용을 직접 복사해 줘'; }
+});
+$('#prev').addEventListener('click', () => go(state.step - 1));
+$('#next').addEventListener('click', () => {
+  if (state.step === STEPS.length - 1) { state.submitted = true; queueSave(0); render(); }
+  else go(state.step + 1);
+});
+shelf.addEventListener('click', e => { const b = e.target.closest('.sh'); if (b) go(+b.dataset.i); });
+document.addEventListener('keydown', e => {
+  if (e.metaKey || e.ctrlKey || e.altKey || (e.target.closest && e.target.closest('input,textarea,[role=slider]'))) return;
+  if (e.key === 'ArrowRight') go(state.step + 1);
+  else if (e.key === 'ArrowLeft') go(state.step - 1);
+});
+
+const mergeRemote = d => {
+  const ra = d && typeof d.answers === 'object' && d.answers ? d.answers : {};
+  for (const s of STEPS) {
+    const r = ra[s.id];
+    if (!r || typeof r !== 'object') continue;
+    const l = state.answers[s.id] = state.answers[s.id] || {};
+    for (const f of s.fields) {
+      const v = r[f.id];
+      if (typeof v !== 'string' || f.id in l) continue;
+      if (f.type === 'choice' && !f.options.some(o => o.v === v)) continue;
+      l[f.id] = v;
+    }
+  }
+  if (!dirty && state.step === 0 && Number.isInteger(d.step)) state.step = Math.min(Math.max(d.step, 0), STEPS.length - 1);
+  if (d.submitted === true) state.submitted = true;
+};
+
+const connect = async () => {
+  setSave('저장소 연결 중…');
+  const timer = setTimeout(() => { if (!loaded) setSave('저장소 응답이 늦어. 답은 계속 써도 돼', 'err'); }, 10000);
+  let db = null;
+  try { db = window.claude && window.claude.use ? await window.claude.use('db') : null; } catch (_) { db = null; }
+  if (!db) { clearTimeout(timer); setSave('이 화면에선 자동 저장이 안 돼 · 마지막 단계에서 요약을 복사해 줘', 'err'); return; }
+  try {
+    ref = db.doc('feedback/round1');
+    const snap = await ref.get();
+    if (snap.exists) mergeRemote(snap.data() || {});
+    loaded = true; clearTimeout(timer);
+    setSave(snap.exists ? '이전 답을 불러왔어 · 자동 저장 중' : '자동 저장 켜짐', 'ok');
+    render();
+    if (dirty) flush();
+  } catch (e) {
+    clearTimeout(timer);
+    setSave(`불러오기 실패 (${(e && e.code) || '오류'}) · 마지막 단계에서 요약을 복사해 줘`, 'err');
+  }
+};
+
+const boot = data => {
+  if (data && typeof data === 'object') {
+    if (data.answers && typeof data.answers === 'object') state.answers = data.answers;
+    if (Number.isInteger(data.step)) state.step = Math.min(Math.max(data.step, 0), STEPS.length - 1);
+    if (data.submitted === true) state.submitted = true;
+  }
+  render();
+  connect();
+};
+const hot = window.claude && window.claude.hot;
+if (hot && hot.snapshot) hot.snapshot(() => ({answers: state.answers, step: state.step, submitted: state.submitted}));
+if (hot && hot.ready) hot.ready(boot); else boot((hot && hot.data) || {});
+})();
+</script>

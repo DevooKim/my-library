@@ -1,0 +1,136 @@
+import { queryOptions } from '@tanstack/react-query'
+import createClient from 'openapi-fetch'
+import { notifyUnauthorized } from './auth'
+import type { components, paths } from './generated/api'
+
+export type Work = components['schemas']['Work']
+export type WorkEvent = components['schemas']['WorkEvent']
+export type EntryPatch = Omit<components['schemas']['EntryPatch'], '$schema'>
+
+const api = createClient<paths>({
+  baseUrl: window.location.origin,
+  fetch: async (request) => {
+    const response = await fetch(request)
+    if (response.status === 401) notifyUnauthorized()
+    return response
+  },
+})
+
+// Retry keys for idempotent writes. randomUUID exists only in secure contexts,
+// so plain-HTTP LAN access falls back to getRandomValues (available everywhere).
+export function requestKey() {
+  return crypto.randomUUID?.() ??
+    Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('')
+}
+
+export class ApiError extends Error {
+  constructor(readonly status: number) { super(`HTTP ${status}`) }
+}
+
+export const worksQuery = queryOptions({
+  queryKey: ['works'],
+  retry: false,
+  queryFn: async ({ signal }) => {
+    const { data, response } = await api.GET('/api/works', { signal })
+    if (!response.ok) throw new ApiError(response.status)
+    return data ?? []
+  },
+})
+
+export const workQuery = (id: string) => queryOptions({
+  queryKey: ['work', id],
+  retry: false,
+  queryFn: async ({ signal }) => {
+    const { data, response } = await api.GET('/api/works/{id}', { params: { path: { id } }, signal })
+    if (!data) throw new ApiError(response.status)
+    return data
+  },
+})
+
+export async function patchWork(id: string, body: EntryPatch) {
+  const { data, response } = await api.PATCH('/api/works/{id}/entry', { params: { path: { id } }, body })
+  if (!data) throw new ApiError(response.status)
+  return data
+}
+
+export type SearchItem = components['schemas']['SearchItem']
+export type SearchResult = components['schemas']['SearchResult']
+export type SearchFailure = components['schemas']['SearchFailure']
+export type RegisterRequest = Omit<components['schemas']['RegisterRequest'], '$schema'>
+export type RegisterResult = components['schemas']['RegisterResult']
+
+// The term travels with the result so the palette can tell stale rows from current ones.
+export const searchQuery = (q: string) => queryOptions({
+  queryKey: ['search', q],
+  retry: false,
+  staleTime: 60_000,
+  queryFn: async ({ signal }) => {
+    const { data, response } = await api.GET('/api/search', { params: { query: { q } }, signal })
+    if (!data) throw new ApiError(response.status)
+    return { ...data, term: q }
+  },
+})
+
+export async function registerWork(body: RegisterRequest) {
+  const { data, response } = await api.POST('/api/works', { body })
+  if (!data) throw new ApiError(response.status)
+  return data
+}
+
+export async function deleteWork(id: string) {
+  const { response } = await api.DELETE('/api/works/{id}', { params: { path: { id } } })
+  if (!response.ok) throw new ApiError(response.status)
+}
+
+export async function undoRegistration(id: string, undoToken: string) {
+  const { response } = await api.POST('/api/works/{id}/undo-registration', { params: { path: { id } }, body: { undoToken } })
+  if (!response.ok) throw new ApiError(response.status)
+}
+
+export type Round = components['schemas']['Round']
+export type NewRound = Omit<components['schemas']['NewRoundBody'], '$schema'>
+export type RoundPatch = Omit<components['schemas']['RoundPatch'], '$schema'>
+
+// Rounds load only on the detail page; the list never carries them.
+export const roundsQuery = (id: string) => queryOptions({
+  queryKey: ['rounds', id],
+  retry: false,
+  queryFn: async ({ signal }) => {
+    const { data, response } = await api.GET('/api/works/{id}/rounds', { params: { path: { id } }, signal })
+    if (!data) throw new ApiError(response.status)
+    return data.rounds
+  },
+})
+
+export async function addRound(id: string, body: NewRound) {
+  const { data, response } = await api.POST('/api/works/{id}/rounds', { params: { path: { id } }, body })
+  if (!data) throw new ApiError(response.status)
+  return data.rounds
+}
+
+export async function patchRound(id: string, number: number, body: RoundPatch) {
+  const { data, response } = await api.PATCH('/api/works/{id}/rounds/{number}', { params: { path: { id, number } }, body })
+  if (!data) throw new ApiError(response.status)
+  return data.rounds
+}
+
+export type CastRefreshResult = components['schemas']['CastRefreshResult']
+
+export async function refreshCast(id: string) {
+  const { data, response } = await api.POST('/api/works/{id}/cast-refresh', { params: { path: { id } } })
+  if (!data) throw new ApiError(response.status)
+  return data
+}
+
+export type Stats = components['schemas']['Stats']
+
+// One calendar month (YYYY-MM) or year (YYYY). The page sends the viewer's local month by default.
+export const statsQuery = (period: string) => queryOptions({
+  queryKey: ['stats', period],
+  retry: false,
+  queryFn: async ({ signal }) => {
+    const { data, response } = await api.GET('/api/stats', { params: { query: { period } }, signal })
+    if (!data) throw new ApiError(response.status)
+    return data
+  },
+})
