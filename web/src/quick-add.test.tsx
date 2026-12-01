@@ -556,7 +556,7 @@ describe('모바일 결과 분류 탭', () => {
     expect(screen.queryByRole('tablist')).toBeNull()
     await user.keyboard('듄')
     await option(/듄: 파트 2/)
-    expect(screen.getAllByRole('tab').map((item) => item.getAttribute('aria-label'))).toEqual(['전체 3개', '영화 1개', '드라마 1개', '책 1개'])
+    expect(screen.getAllByRole('tab').map((item) => item.getAttribute('aria-label'))).toEqual(['전체 3개', 'OTT 1개', '영화 1개', '책 1개'])
     expect(tab(/^전체/).getAttribute('aria-selected')).toBe('true')
     expect(screen.getByRole('option', { name: /듄: 파트 2/ }).getAttribute('aria-selected')).toBe('true')
 
@@ -595,9 +595,11 @@ describe('모바일 결과 분류 탭', () => {
 
     // Tab focus: one stop, arrows move and select.
     tab(/^영화/).focus()
-    await user.keyboard('{ArrowRight}')
-    expect(document.activeElement).toBe(tab(/^드라마/))
-    expect(tab(/^드라마/).getAttribute('aria-selected')).toBe('true')
+    await user.keyboard('{ArrowLeft}')
+    expect(document.activeElement).toBe(tab(/^OTT/))
+    expect(tab(/^OTT/).getAttribute('aria-selected')).toBe('true')
+    expect(screen.getByRole('option', { name: /프로퍼시/ })).toBeTruthy()
+    expect(screen.queryByRole('option', { name: /파트 2/ })).toBeNull()
     await user.keyboard('{End}{Enter}')
     expect(tab(/^책/).getAttribute('aria-selected')).toBe('true')
     expect(screen.queryByRole('slider')).toBeNull()
@@ -608,9 +610,9 @@ describe('모바일 결과 분류 탭', () => {
     await user.keyboard('듄 2')
     await waitFor(() => expect(tab(/^전체/).getAttribute('aria-label')).toBe('전체 2개'))
     expect(tab(/^전체/).getAttribute('aria-selected')).toBe('true')
-    expect(tab(/^드라마/).className).toContain('qa-tab-empty')
-    await user.click(tab(/^드라마/))
-    expect(screen.getByText('드라마 결과가 없어요.')).toBeTruthy()
+    expect(tab(/^OTT/).className).toContain('qa-tab-empty')
+    await user.click(tab(/^OTT/))
+    expect(screen.getByText('OTT 결과가 없어요.')).toBeTruthy()
     expect(screen.getByRole('option', { name: /직접 추가/ })).toBeTruthy()
 
     await user.keyboard('{Escape}')
@@ -627,7 +629,7 @@ describe('모바일 결과 분류 탭', () => {
     const input = await openPalette(user)
     await user.paste('https://youtu.be/BMMT97_eSI8')
     await option(/샘플 영상/)
-    expect(screen.getAllByRole('tab').map((item) => item.getAttribute('aria-label'))).toEqual(['전체 1개', '영화 0개', '드라마 0개', '책 0개', '유튜브 1개'])
+    expect(screen.getAllByRole('tab').map((item) => item.getAttribute('aria-label'))).toEqual(['전체 1개', 'OTT 0개', '영화 0개', '책 0개', '유튜브 1개'])
     await user.click(tab(/^유튜브/))
     expect(screen.getByRole('option', { name: /샘플 영상/ }).getAttribute('aria-selected')).toBe('true')
 

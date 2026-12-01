@@ -20,7 +20,7 @@ const youtubePattern = /^(?:https?:\/\/)?(?:[\w-]+\.)?(?:youtube\.com|youtube-no
 const groupOrder = typeOrder
 // Mobile result tabs; 유튜브 only appears for a link (or when results somehow include videos).
 type Tab = 'all' | WorkType
-const tabLabels = { all: '전체', movie: '영화', tv: '드라마', book: '책', youtube: '유튜브' } satisfies Record<Tab, string>
+const tabLabels = { all: '전체', tv: 'OTT', movie: '영화', book: '책', youtube: '유튜브' } satisfies Record<Tab, string>
 const mobileQuery = '(max-width: 560px)'
 const failureReasons = { not_configured: '키 없음', timeout: '시간 초과', unavailable: '응답 없음', not_found: '찾지 못함' } satisfies Record<SearchFailure['reason'], string>
 // A little longer than the server's own 15s budget, so its answer (even "failed") normally wins.
@@ -206,7 +206,7 @@ export function QuickAdd() {
   const items = showMore ? allItems : allItems.filter((item) => !item.more)
   const linkMode = youtube || (current && result.mode === 'youtube')
   const showTabs = mobile && trimmed !== ''
-  const tabs: Tab[] = ['all', 'movie', 'tv', 'book', ...(linkMode || items.some((item) => item.type === 'youtube') ? ['youtube' as const] : [])]
+  const tabs: Tab[] = ['all', 'tv', 'movie', 'book', ...(linkMode || items.some((item) => item.type === 'youtube') ? ['youtube' as const] : [])]
   const activeTab: Tab = showTabs && tabs.includes(tab) ? tab : 'all'
   const inTab = (item: SearchItem, which: Tab = activeTab) => which === 'all' || item.type === which
   // Filtered items are not rendered at all, so cmdk can never move to or Enter-select them.
@@ -593,7 +593,7 @@ export function QuickAdd() {
               <kbd className="qa-enter" aria-hidden="true">{aiLoading ? '…' : 'Tab'}</kbd>
             </Command.Item>}
             {aiFailed && <p className="qa-note qa-ai-note" role="status">{aiFailed.message}</p>}
-            {!trimmed && <p className="qa-note">영화, 드라마, 책을 한 번에 찾아요.</p>}
+            {!trimmed && <p className="qa-note">OTT, 영화, 책을 한 번에 찾아요.</p>}
             {trimmed && stale && !searchFailed && <p className="qa-note" role="status">찾는 중…</p>}
             {searchFailed && <div className="qa-note qa-error"><p role="alert">검색하지 못했어요.</p>
               <button type="button" className="button" onClick={() => void search.refetch()}>다시 검색</button></div>}
