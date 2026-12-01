@@ -166,6 +166,7 @@ describe('session lifecycle', () => {
     authenticated = true
     const router = renderApp('/')
     await screen.findAllByText('소년이 온다')
+    await userEvent.click(screen.getByRole('button', { name: '계정 메뉴' }))
     await userEvent.click(screen.getByRole('button', { name: /로그아웃/ }))
     expect(await screen.findByText('로그아웃했어요.')).toBeTruthy()
     expect(router.state.location.search).not.toHaveProperty('next')
@@ -180,6 +181,7 @@ describe('session lifecycle', () => {
     const original = fetch
     vi.stubGlobal('fetch', vi.fn((input: Parameters<typeof fetch>[0]) => String(input instanceof Request ? input.url : input).endsWith('/logout')
       ? Promise.reject(new TypeError('offline')) : original(input)))
+    await userEvent.click(screen.getByRole('button', { name: '계정 메뉴' }))
     await userEvent.click(screen.getByRole('button', { name: /로그아웃/ }))
     expect(await screen.findByText('로그아웃하지 못했어요. 연결을 확인해 주세요.')).toBeTruthy()
     expect(screen.getByRole('link', { name: '보관함' })).toBeTruthy()

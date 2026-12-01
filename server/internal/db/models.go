@@ -45,6 +45,13 @@ type Round struct {
 	UpdatedAt  string
 }
 
+type Setting struct {
+	ID            int64
+	LibraryLayout string
+	AlwaysTitles  int64
+	UpdatedAt     string
+}
+
 type Tag struct {
 	ID   string
 	Name string

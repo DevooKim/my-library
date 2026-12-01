@@ -1,10 +1,11 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
-import { Archive, Download, FileJson, FileSpreadsheet, KeyRound, LogOut, UserRound, WifiOff } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { Archive, Download, FileJson, FileSpreadsheet, KeyRound, LogOut, Settings, UserRound, WifiOff } from 'lucide-react'
+import { useEffect, useId, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { fetchSession, login, logout, notifyUnauthorized, safeNext, SessionUnavailable, sessionQuery, waitText } from './auth'
 import type { LoginResult } from './auth'
+import { useDismiss } from './popover'
 import { endSession, resetPrivateState, useOnline, useResetWhenSignedOut, useSession } from './session'
 
 const loginMessages = {
@@ -111,22 +112,30 @@ export function OfflineBanner() {
 
 export function AccountMenu() {
   const client = useQueryClient()
-  const details = useRef<HTMLDetailsElement>(null)
+  const [open, setOpen] = useState(false)
   const [failed, setFailed] = useState(false)
-  const close = () => { if (details.current) details.current.open = false }
+  const root = useRef<HTMLDivElement>(null)
+  const trigger = useRef<HTMLButtonElement>(null)
+  const panelId = useId()
+  const close = () => { setOpen(false); setFailed(false) }
+  useDismiss(open, close, root, trigger)
   const signOut = async () => {
     setFailed(false)
     if (await logout()) endSession(client, 'logout')
     else setFailed(true)
   }
-  return <details className="view-options account-menu" ref={details}>
-    <summary aria-label="계정 메뉴"><UserRound size={18} aria-hidden="true" /><span>계정</span></summary>
-    <div className="options-panel menu-panel">
+  return <div className="account-menu" ref={root}>
+    <button type="button" ref={trigger} className="account-trigger" aria-label="계정 메뉴" aria-expanded={open}
+      aria-controls={open ? panelId : undefined} onClick={() => setOpen(!open)}>
+      <UserRound size={18} aria-hidden="true" /><span>계정</span>
+    </button>
+    {open && <div className="options-panel menu-panel" id={panelId}>
+      <Link to="/settings" onClick={close}><Settings size={16} aria-hidden="true" /> 설정</Link>
       <Link to="/backup" onClick={close}><Archive size={16} aria-hidden="true" /> 백업·내보내기</Link>
       <button type="button" onClick={() => void signOut()}><LogOut size={16} aria-hidden="true" /> 로그아웃</button>
       {failed && <p className="form-error" role="alert">로그아웃하지 못했어요. 연결을 확인해 주세요.</p>}
-    </div>
-  </details>
+    </div>}
+  </div>
 }
 
 const downloads = [

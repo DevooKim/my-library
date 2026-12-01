@@ -7,7 +7,7 @@ import { makeRouter } from './app'
 import { galleryRows } from './artwork'
 import { applyWorkEvent } from './events'
 import { filterWorks, libraryPageSize } from './library'
-import type { EntryPatch, NewRound, Platform, Round, RoundPatch, Work } from './api'
+import type { EntryPatch, NewRound, Platform, Round, RoundPatch, Settings, SettingsPatch, Work } from './api'
 
 const book: Work = {
   id: 'human-acts', type: 'book', title: '소년이 온다', creators: [], color: '#c07540', status: 'in_progress',
@@ -60,8 +60,25 @@ async function roundsApi(request: Request, id: string, number?: string) {
   return Response.json({ rounds: rounds[id] })
 }
 
+// Server-side account settings: GET reads, PATCH merges only the sent fields.
+let settings: Settings
+const settingsCalls: SettingsPatch[] = []
+const failNextSettings = { value: false }
+async function settingsApi(request: Request) {
+  if (request.method === 'GET') return Response.json(settings)
+  const body: SettingsPatch = await request.json()
+  settingsCalls.push(body)
+  if (failNextSettings.value) {
+    failNextSettings.value = false
+    return unavailable()
+  }
+  settings = { ...settings, ...body }
+  return Response.json(settings)
+}
+
 async function fetchLibrary(request: Request) {
   const path = new URL(request.url).pathname
+  if (path === '/api/settings') return settingsApi(request)
   if (request.method === 'GET' && path === '/api/works') return Response.json(works)
   const [, roundWork, roundNumber] = /^\/api\/works\/([^/]+)\/rounds(?:\/(\d+))?$/.exec(path) ?? []
   if (roundWork) return roundsApi(request, roundWork, roundNumber)
@@ -89,6 +106,9 @@ beforeEach(() => {
   rounds = { 'dune-2': [{ number: 1, finishedAt: null, rating: 9, platform: null, createdAt: 'seed', updatedAt: 'seed' }] }
   roundCalls.length = 0
   failNextRound.value = false
+  settings = { libraryLayout: 'a', alwaysTitles: false }
+  settingsCalls.length = 0
+  failNextSettings.value = false
   persist.mockReset()
   fetchMock.mockReset()
   vi.stubGlobal('fetch', fetchWithSession)
@@ -128,17 +148,26 @@ describe('보관함', () => {
     expect(router.state.location.search).toMatchObject({ type: 'book' })
   })
 
-  it('A/B, 유형, 상태, 정렬, 검색이 URL과 카드에 반영된다', async () => {
+  it('A/B는 계정 설정을 따르고, 유형·상태·정렬·검색은 URL과 카드에 반영된다', async () => {
+    let view = open('/library')
+    await waitFor(() => expect(view.container.querySelector('[data-layout="a"] .card-landscape')).toBeTruthy())
+    // The toolbar no longer switches layouts; an old ?layout=b link does not override the setting.
+    expect(screen.queryByRole('group', { name: '전체 보기' })).toBeNull()
+    expect(screen.queryByRole('button', { name: /갤러리/ })).toBeNull()
+    cleanup()
+    view = open('/library?layout=b')
+    await waitFor(() => expect(view.container.querySelector('[data-layout="a"] .card-landscape')).toBeTruthy())
+    cleanup()
+    settings = { libraryLayout: 'b', alwaysTitles: false }
     const { user, container, router } = open('/library')
-    expect(await screen.findByRole('button', { name: '가로 A', pressed: true })).toBeTruthy()
-    expect(container.querySelector('[data-layout="a"] .card-landscape')).toBeTruthy()
-    await user.click(screen.getByRole('button', { name: '갤러리 B' }))
     await waitFor(() => expect(container.querySelector('[data-layout="b"] .card-video')).toBeTruthy())
     expect(container.querySelector('[data-layout="b"] .card-poster')).toBeTruthy()
+    expect(container.querySelector('[data-layout="a"]')).toBeNull()
     await user.selectOptions(screen.getByRole('combobox', { name: '정렬' }), 'rating')
     await user.selectOptions(screen.getByRole('combobox', { name: '상태 필터' }), 'done')
     await user.type(screen.getByRole('searchbox'), '파트')
-    await waitFor(() => expect(router.state.location.search).toMatchObject({ layout: 'b', sort: 'rating', status: 'done', q: '파트' }))
+    await waitFor(() => expect(router.state.location.search).toMatchObject({ sort: 'rating', status: 'done', q: '파트' }))
+    expect(router.state.location.search).not.toHaveProperty('layout')
     expect(container.querySelectorAll('.work-card')).toHaveLength(1)
     expect(screen.getByRole('link', { name: '듄: 파트 2' })).toBeTruthy()
     await user.click(screen.getByRole('link', { name: '유튜브' }))
@@ -146,7 +175,7 @@ describe('보관함', () => {
     expect(screen.queryByRole('group', { name: '전체 보기' })).toBeNull()
   })
 
-  it('키보드 별점, V1~V3 상태, 한줄평을 즉시 반영한다', async () => {
+  it('키보드 별점, V2 아이콘 상태, 한줄평을 즉시 반영한다', async () => {
     const { user } = open('/works/human-acts')
     const slider = await screen.findByRole('slider', { name: '별점' })
     slider.focus()
@@ -160,13 +189,16 @@ describe('보관함', () => {
     await user.click(screen.getByRole('button', { name: '다 읽었어요' }))
     expect(screen.getByRole('button', { name: '다 읽었어요', pressed: true })).toBeTruthy()
     await waitFor(() => expect(screen.getByLabelText<HTMLInputElement>('완료일').value).toBe(serverDay))
-    await user.click(screen.getByLabelText('보기 옵션'))
-    await user.click(screen.getByRole('radio', { name: 'V2 아이콘' }))
-    expect(screen.getByRole('button', { name: '다 읽었어요', pressed: true }).querySelector('svg')).toBeTruthy()
-    await user.click(screen.getByRole('radio', { name: 'V3 메뉴' }))
-    const status = screen.getByRole('combobox', { name: '상태' })
-    await user.selectOptions(status, 'dropped')
-    expect((status as HTMLSelectElement).value).toBe('dropped')
+    // Only the icon row remains: no view options, no V1/V3 switch, no status menu.
+    expect(screen.queryByLabelText('보기 옵션')).toBeNull()
+    expect(screen.queryByRole('radio', { name: /V\d/ })).toBeNull()
+    expect(screen.queryByRole('combobox', { name: '상태' })).toBeNull()
+    const group = screen.getByRole('group', { name: '상태' })
+    expect(within(group).getAllByRole('button').map((button) => button.textContent)).toEqual(['읽고 싶어요', '읽는 중', '다 읽었어요', '중단'])
+    expect(within(group).getAllByRole('button').every((button) => button.querySelector('svg'))).toBe(true)
+    await user.click(within(group).getByRole('button', { name: '중단' }))
+    expect(within(group).getByRole('button', { name: '중단', pressed: true })).toBeTruthy()
+    await waitFor(() => expect(works.find((work) => work.id === book.id)?.status).toBe('dropped'))
     const review = screen.getByRole<HTMLInputElement>('textbox', { name: '한줄평' })
     await user.type(review, '긴 여운')
     expect(review.value).toBe('긴 여운')
@@ -739,5 +771,238 @@ describe('회차 기록', () => {
     await waitFor(() => expect(screen.queryByRole('form')).toBeNull())
     expect(roundCalls).toEqual([{ method: 'PATCH', body: { finishedAt: '2026-02-03', rating: 6, platform: '극장' } }])
     expect(screen.getByText('2026.02.03')).toBeTruthy()
+  })
+})
+
+describe('계정 설정', () => {
+  it('계정 메뉴에서 설정으로 가고, 전체 보기와 제목 표시를 바꾼 필드만 서버에 저장한다', async () => {
+    const { user, container } = open('/')
+    await screen.findByRole('heading', { name: '듄: 파트 2' })
+    await user.click(screen.getByRole('button', { name: '계정 메뉴' }))
+    await user.click(screen.getByRole('link', { name: '설정' }))
+    expect(await screen.findByRole('heading', { name: '설정', level: 1 })).toBeTruthy()
+    // The menu closed on navigation.
+    expect(screen.queryByRole('link', { name: '백업·내보내기' })).toBeNull()
+    const layout = screen.getByRole('group', { name: '‘전체’ 탭 보기' })
+    await waitFor(() => expect(within(layout).getByRole<HTMLInputElement>('radio', { name: /가로 카드/ }).checked).toBe(true))
+    const titles = screen.getByRole<HTMLInputElement>('checkbox', { name: /제목 항상 표시/ })
+    expect(titles.checked).toBe(false)
+    expect(container.querySelector('.always-titles')).toBeNull()
+    await user.click(within(layout).getByRole('radio', { name: /갤러리 벽/ }))
+    await waitFor(() => expect(settings.libraryLayout).toBe('b'))
+    await user.click(titles)
+    await waitFor(() => expect(settings.alwaysTitles).toBe(true))
+    expect(settingsCalls).toEqual([{ libraryLayout: 'b' }, { alwaysTitles: true }])
+    expect(container.querySelector('.always-titles')).toBeTruthy()
+    await user.click(screen.getByRole('link', { name: '보관함' }))
+    await waitFor(() => expect(container.querySelector('[data-layout="b"] .card-poster')).toBeTruthy())
+  })
+
+  it('정보에 TMDB 로고와 공식 문구, JustWatch 출처를 둔다', async () => {
+    open('/settings')
+    const about = await screen.findByRole('region', { name: '정보' })
+    expect(within(about).getByRole('img', { name: 'TMDB' }).getAttribute('src')).toBeTruthy()
+    expect(within(about).getByText('This product uses the TMDB API but is not endorsed or certified by TMDB.').getAttribute('lang')).toBe('en')
+    expect(about.textContent).toContain('JustWatch 제공')
+  })
+
+  it('새 클라이언트는 서버에 저장된 값으로 시작한다', async () => {
+    settings = { libraryLayout: 'b', alwaysTitles: true }
+    const { container } = open('/library')
+    await waitFor(() => expect(container.querySelector('[data-layout="b"]')).toBeTruthy())
+    expect(container.querySelector('.always-titles')).toBeTruthy()
+  })
+
+  it('알 수 없는 값은 A와 기본값으로 본다', async () => {
+    settings = JSON.parse('{"libraryLayout":"gallery","alwaysTitles":"yes"}') as Settings
+    const { container } = open('/library')
+    await waitFor(() => expect(container.querySelector('[data-layout="a"] .card-landscape')).toBeTruthy())
+    expect(container.querySelector('.always-titles')).toBeNull()
+  })
+
+  it('설정을 받기 전에는 전체 탭을 그리지 않고, 받지 못하면 A로 보여 준다', async () => {
+    const gate = deferred<void>()
+    fetchMock.mockImplementation(async (request: Request) => {
+      if (new URL(request.url).pathname === '/api/settings') {
+        await gate.promise
+        return unavailable()
+      }
+      return fetchLibrary(request)
+    })
+    const { container } = open('/library')
+    expect(await screen.findByText('작품을 불러오는 중…')).toBeTruthy()
+    await new Promise((done) => setTimeout(done, 20))
+    expect(container.querySelector('.work-card')).toBeNull()
+    gate.resolve()
+    await waitFor(() => expect(container.querySelector('[data-layout="a"] .card-landscape')).toBeTruthy())
+    expect(settingsCalls).toEqual([])
+  })
+
+  it('저장에 실패하면 이 변경만 되돌리고, 다시 시도는 같은 값을 보낸다', async () => {
+    const { user } = open('/settings')
+    const layout = await screen.findByRole('group', { name: '‘전체’ 탭 보기' })
+    const a = within(layout).getByRole<HTMLInputElement>('radio', { name: /가로 카드/ })
+    const b = within(layout).getByRole<HTMLInputElement>('radio', { name: /갤러리 벽/ })
+    await waitFor(() => expect(a.checked).toBe(true))
+    failNextSettings.value = true
+    await user.click(b)
+    expect((await screen.findByRole('alert')).textContent).toContain('설정을 저장하지 못했어요.')
+    await waitFor(() => expect(a.checked).toBe(true))
+    expect(settings.libraryLayout).toBe('a')
+    await user.click(screen.getByRole('button', { name: '다시 시도' }))
+    await waitFor(() => expect(b.checked).toBe(true))
+    expect(settings.libraryLayout).toBe('b')
+    expect(settingsCalls).toEqual([{ libraryLayout: 'b' }, { libraryLayout: 'b' }])
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('다른 기기에서 바꾸면 settings 이벤트로 다시 받는다', async () => {
+    const { client, container } = open('/library')
+    await waitFor(() => expect(container.querySelector('[data-layout="a"]')).toBeTruthy())
+    settings = { libraryLayout: 'b', alwaysTitles: false }
+    act(() => applyWorkEvent(client, { workId: '', change: 'settings' }))
+    await waitFor(() => expect(container.querySelector('[data-layout="b"]')).toBeTruthy())
+  })
+})
+
+describe('메뉴 닫기', () => {
+  it('계정 메뉴는 바깥 누름과 Tab에 조용히 닫히고, Esc일 때만 버튼으로 돌아간다', async () => {
+    const { user } = open('/')
+    await screen.findByRole('heading', { name: '듄: 파트 2' })
+    const trigger = screen.getByRole('button', { name: '계정 메뉴' })
+    expect(trigger.getAttribute('aria-expanded')).toBe('false')
+    expect(screen.queryByRole('link', { name: '설정' })).toBeNull()
+
+    await user.click(trigger)
+    expect(trigger.getAttribute('aria-expanded')).toBe('true')
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('link', { name: '설정' })).toBeNull()
+    expect(document.activeElement).toBe(trigger)
+
+    await user.click(trigger)
+    await user.click(screen.getByRole('heading', { name: '듄: 파트 2' }))
+    expect(screen.queryByRole('link', { name: '설정' })).toBeNull()
+    expect(document.activeElement).not.toBe(trigger)
+
+    // Tab walks through the items, then leaving the panel closes it and focus stays where it went.
+    trigger.focus()
+    await user.keyboard('{Enter}')
+    await user.tab()
+    expect(document.activeElement).toBe(screen.getByRole('link', { name: '설정' }))
+    await user.tab()
+    await user.tab()
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: /로그아웃/ }))
+    await user.tab()
+    expect(screen.queryByRole('link', { name: '설정' })).toBeNull()
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: '작품 기록' }))
+    expect(trigger.getAttribute('aria-expanded')).toBe('false')
+  })
+
+  it('계정 메뉴의 바깥 링크는 한 번 눌러도 바로 이동한다', async () => {
+    const { user, router } = open('/')
+    await screen.findByRole('heading', { name: '듄: 파트 2' })
+    await user.click(screen.getByRole('button', { name: '계정 메뉴' }))
+    await user.click(within(screen.getByRole('navigation', { name: '주 메뉴' })).getByRole('link', { name: '통계' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/stats'))
+    expect(screen.queryByRole('link', { name: '설정' })).toBeNull()
+  })
+
+  it('더보기 메뉴도 Tab이나 다른 메뉴로 옮기면 닫히고, 닫힌 메뉴로 포커스가 가지 않는다', async () => {
+    const { user } = open('/works/dune-2')
+    const trigger = await screen.findByRole('button', { name: '더보기' })
+    await user.click(trigger)
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: '기록 삭제' })))
+    await user.tab()
+    expect(screen.queryByRole('menu')).toBeNull()
+    expect(document.activeElement).not.toBe(trigger)
+    expect(document.activeElement?.closest('[role="menu"]')).toBeNull()
+
+    await user.click(trigger)
+    await screen.findByRole('menu')
+    const account = screen.getByRole('button', { name: '계정 메뉴' })
+    await user.click(account)
+    expect(screen.queryByRole('menu')).toBeNull()
+    expect(account.getAttribute('aria-expanded')).toBe('true')
+    expect(screen.getByRole('link', { name: '설정' })).toBeTruthy()
+    // The trigger still toggles: pressing it again closes.
+    await user.click(account)
+    expect(account.getAttribute('aria-expanded')).toBe('false')
+  })
+})
+
+describe('카드의 플랫폼 표기', () => {
+  const netflixLogo = `/api/images/${'c'.repeat(64)}.jpg`
+  const list: Platform[] = [
+    { key: 'netflix', name: '넷플릭스', logoUrl: netflixLogo }, { key: 'tving', name: '티빙' },
+    { key: 'theater', name: '극장', theater: true },
+  ]
+  const cards: Work[] = [
+    { ...book, id: 'm-netflix', type: 'movie', title: '넷플 영화', status: 'in_progress', platform: '넷플릭스', updatedAt: '2026-11-09T00:00:00Z' },
+    { ...book, id: 't-theater', type: 'tv', title: '극장 시리즈', status: 'in_progress', platform: '극장', updatedAt: '2026-11-08T00:00:00Z' },
+    { ...book, id: 't-legacy', type: 'tv', title: '옛 입력', status: 'in_progress', platform: '동네 비디오', updatedAt: '2026-11-07T00:00:00Z' },
+    { ...book, id: 't-nologo', type: 'tv', title: '로고 없음', status: 'in_progress', platform: '티빙', updatedAt: '2026-11-06T00:00:00Z' },
+    { ...book, id: 'm-none', type: 'movie', title: '그냥 영화', status: 'in_progress', updatedAt: '2026-11-05T00:00:00Z' },
+    { ...book, id: 't-none', type: 'tv', title: '그냥 시리즈', status: 'in_progress', updatedAt: '2026-11-04T00:00:00Z' },
+    { ...book, id: 'b-odd', type: 'book', title: '책 기록', status: 'in_progress', platform: '넷플릭스', updatedAt: '2026-11-03T00:00:00Z' },
+  ]
+  const slot = (scope: ParentNode, title: string) => within(scope as HTMLElement).getByRole('link', { name: title }).querySelector('.overlay-type')
+
+  beforeEach(() => {
+    works = cards
+    fetchMock.mockImplementation(async (request: Request) => {
+      if (new URL(request.url).pathname === '/api/platforms') return Response.json({ platforms: list })
+      return fetchLibrary(request)
+    })
+  })
+
+  it('홈의 가로 카드와 포스터 카드에 고른 플랫폼을 로고와 이름으로 보여 준다', async () => {
+    open('/')
+    const watching = await screen.findByRole('region', { name: '보는 중' })
+    await waitFor(() => expect(slot(watching, '넷플 영화')?.querySelector(`img[src="${netflixLogo}"]`)).toBeTruthy())
+    expect(slot(watching, '넷플 영화')?.textContent).toBe('넷플릭스')
+    expect(slot(watching, '넷플 영화')?.querySelector('img')?.getAttribute('alt')).toBe('')
+    expect(slot(watching, '극장 시리즈')?.textContent).toBe('극장')
+    expect(slot(watching, '극장 시리즈')?.querySelector('svg')).toBeTruthy()
+    expect(slot(watching, '옛 입력')?.textContent).toBe('동네 비디오')
+    expect(slot(watching, '옛 입력')?.querySelector('img, svg')).toBeNull()
+    expect(slot(watching, '로고 없음')?.textContent).toBe('티빙')
+    expect(slot(watching, '로고 없음')?.querySelector('img, svg')).toBeNull()
+    // Nothing chosen: movies and TV both read OTT on landscape cards.
+    expect(slot(watching, '그냥 영화')?.textContent).toBe('OTT')
+    expect(slot(watching, '그냥 시리즈')?.textContent).toBe('OTT')
+    expect(slot(watching, '책 기록')?.textContent).toBe('책')
+    expect(within(watching).getByRole('link', { name: '넷플 영화' }).getAttribute('aria-description')).toBe('넷플릭스')
+
+    const screenShelf = screen.getByRole('region', { name: '영화·OTT' })
+    expect(slot(screenShelf, '넷플 영화')?.textContent).toBe('넷플릭스')
+    // Posters gain a slot only for a chosen platform, and repeat it in the caption for touch screens.
+    expect(slot(screenShelf, '그냥 시리즈')).toBeNull()
+    const caption = (scope: ParentNode, title: string) => within(scope as HTMLElement).getByRole('link', { name: title }).querySelector('.caption-platform')
+    expect(caption(screenShelf, '넷플 영화')?.textContent).toBe('넷플릭스')
+    expect(caption(screenShelf, '넷플 영화')?.querySelector(`img[src="${netflixLogo}"]`)).toBeTruthy()
+    expect(caption(screenShelf, '극장 시리즈')?.querySelector('svg')).toBeTruthy()
+    expect(caption(screenShelf, '그냥 영화')).toBeNull()
+    expect(caption(watching, '넷플 영화')).toBeNull()
+    const bookShelf = screen.getByRole('region', { name: '책' })
+    expect(slot(bookShelf, '책 기록')).toBeNull()
+  })
+
+  it('보관함 전체 A/B와 영화·OTT 탭에도 같은 표기를 쓴다', async () => {
+    let view = open('/library')
+    await waitFor(() => expect(view.container.querySelector('[data-layout="a"]')).toBeTruthy())
+    expect(slot(view.container, '극장 시리즈')?.textContent).toBe('극장')
+    cleanup()
+    settings = { libraryLayout: 'b', alwaysTitles: false }
+    view = open('/library')
+    await waitFor(() => expect(view.container.querySelector('[data-layout="b"] .card-poster')).toBeTruthy())
+    expect(slot(view.container, '넷플 영화')?.textContent).toBe('넷플릭스')
+    expect(slot(view.container, '책 기록')).toBeNull()
+    expect(view.container.querySelector('a[aria-label="넷플 영화"] .caption-platform')?.textContent).toBe('넷플릭스')
+    cleanup()
+    view = open('/library?type=screen')
+    await waitFor(() => expect(view.container.querySelector('.grid-poster')).toBeTruthy())
+    expect(slot(view.container, '옛 입력')?.textContent).toBe('동네 비디오')
+    expect(slot(view.container, '그냥 영화')).toBeNull()
+    expect(view.container.querySelector('a[aria-label="옛 입력"] .caption-platform')?.textContent).toBe('동네 비디오')
   })
 })

@@ -3,25 +3,26 @@ import {
 } from '@tanstack/react-router'
 import type { RouterHistory } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, ArrowRight, LibraryBig, Plus, SlidersHorizontal } from 'lucide-react'
+import { ArrowLeft, ArrowRight, LibraryBig, Plus } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { AccountMenu, BackupPage, LoginPage, OfflineBanner, ServerNeeded } from './account'
 import { ApiError } from './api'
 import { ArtLayer, artworkColor, GalleryWall, RatingMark, WorkCard } from './artwork'
-import { StatusViewContext, WorkDetails } from './detail'
-import type { StatusView } from './detail'
+import { WorkDetails } from './detail'
 import { useWorkEvents } from './events'
 import { useExpiryWatch, useResetWhenSignedOut, useSession } from './session'
 import { isMac, openQuickAdd, QuickAdd } from './quick-add'
+import { SettingsPage, useSettings } from './settings'
 import { currentMonth, StatsPage, validStatsPeriod } from './stats'
 import type { StatsSearch } from './stats'
 import { discardFailedSave, retryEntrySave, useEntrySaves } from './entry-saves'
 import { collectionLabels, filterWorks, libraryPageSize, statuses, useWork, useWorks } from './library'
 import type { Collection, Sort, Status, Work } from './library'
 
+// The "전체" layout (A/B) is an account setting now, not a URL value: an old ?layout=b link
+// would otherwise override what every device agreed on. Such links still open, as the setting says.
 interface LibrarySearch {
   type?: Collection
-  layout?: 'a' | 'b'
   sort?: Sort
   status?: Status
   q?: string
@@ -30,7 +31,6 @@ interface LibrarySearch {
 const collections = ['all', 'screen', 'youtube', 'book'] as const
 const shelves = ['screen', 'youtube', 'book'] as const
 const statusFilters = { wishlist: '찜 목록', in_progress: '진행 중', done: '완료', dropped: '중단' } satisfies Record<Status, string>
-const statusViews = { v1: 'V1 밑줄', v2: 'V2 아이콘', v3: 'V3 메뉴' } satisfies Record<StatusView, string>
 
 // Personal screens only mount while signed in, so the event stream and quick-add close on sign-out.
 function Root() {
@@ -50,10 +50,8 @@ function Root() {
 
 function AuthedShell() {
   useWorkEvents()
-  const [showTitles, setShowTitles] = useState(false)
-  const [statusView, setStatusView] = useState<StatusView>('v1')
-  return <StatusViewContext value={statusView}>
-    <div className={showTitles ? 'always-titles' : undefined}>
+  const { settings } = useSettings()
+  return <div className={settings.alwaysTitles ? 'always-titles' : undefined}>
       <a className="skip-link" href="#content">본문 바로가기</a>
       <header className="topbar">
         <div className="shell topbar-inner">
@@ -64,18 +62,6 @@ function AuthedShell() {
             <Link to="/stats">통계</Link>
           </nav>
           <div className="header-actions">
-            <details className="view-options">
-              <summary aria-label="보기 옵션"><SlidersHorizontal size={18} aria-hidden="true" /><span>보기 옵션</span></summary>
-              <div className="options-panel">
-                <label className="check-option"><input type="checkbox" checked={showTitles} onChange={(event) => setShowTitles(event.target.checked)} /> 제목 항상 표시</label>
-                <fieldset><legend>상태 표시</legend>
-                  {Object.entries(statusViews).map(([view, label]) => <label key={view}><input type="radio" name="status-view" value={view}
-                    checked={statusView === view} onChange={() => {
-                      if (view === 'v1' || view === 'v2' || view === 'v3') setStatusView(view)
-                    }} /> {label}</label>)}
-                </fieldset>
-              </div>
-            </details>
             <AccountMenu />
             <AddButton className="add-button" shortcut />
           </div>
@@ -86,7 +72,6 @@ function AuthedShell() {
       <SaveFeedback />
       <QuickAdd />
     </div>
-  </StatusViewContext>
 }
 
 function SaveFeedback() {
@@ -256,15 +241,18 @@ function LibraryResults({ works, total, type, layout, signature, reset }: {
 }
 
 function Library() {
-  const { type = 'all', layout = 'a', sort = 'recent', status, q = '' } = libraryRoute.useSearch()
+  const { type = 'all', sort = 'recent', status, q = '' } = libraryRoute.useSearch()
   const navigate = libraryRoute.useNavigate()
   const { data, error, refetch } = useWorks()
+  // Wait for the layout too: switching A to B after the first render would break scroll restoration.
+  const { settings, ready } = useSettings()
+  const layout = settings.libraryLayout
   // Only an active IME composition is local; completed input belongs to the current history entry.
   const [composition, setComposition] = useState<string>()
   const composing = useRef(false)
   const draft = composition ?? q
   const works = useMemo(() => data ? filterWorks(data, type, status, sort, draft) : [], [data, type, status, sort, draft])
-  if (!data) return <LoadMessage error={error} retry={() => void refetch()} />
+  if (!data || !ready) return <LoadMessage error={error} retry={() => void refetch()} />
   const setSearch = (patch: LibrarySearch) => void navigate({ search: (previous) => ({ ...previous, ...patch }), replace: true, resetScroll: false, viewTransition: false })
   const search = (value: string) => {
     if (composing.current) setComposition(value)
@@ -273,7 +261,7 @@ function Library() {
   const reset = () => {
     composing.current = false
     setComposition(undefined)
-    void navigate({ search: (previous) => ({ layout: previous.layout, type: previous.type }), replace: true, resetScroll: false, viewTransition: false })
+    void navigate({ search: (previous) => ({ type: previous.type }), replace: true, resetScroll: false, viewTransition: false })
   }
   return <div className="shell library-page">
     <h1>보관함</h1>
@@ -296,10 +284,6 @@ function Library() {
           if (value === 'recent' || value === 'rating' || value === 'title') setSearch({ sort: value })
         }}><option value="recent">최신순</option><option value="rating">별점순</option><option value="title">제목순</option></select>
       </div>
-      {type === 'all' && <div className="layout-options" role="group" aria-label="전체 보기">
-        <button type="button" aria-pressed={layout === 'a'} onClick={() => setSearch({ layout: 'a' })}>가로 <span>A</span></button>
-        <button type="button" aria-pressed={layout === 'b'} onClick={() => setSearch({ layout: 'b' })}>갤러리 <span>B</span></button>
-      </div>}
     </div>
     <LibraryResults works={works} total={data.length} type={type} layout={layout} signature={`${type}|${status ?? ''}|${sort}|${draft}`} reset={reset} />
   </div>
@@ -338,7 +322,6 @@ const libraryRoute = createRoute({
   component: Library,
   validateSearch: (search: Record<string, unknown>): LibrarySearch => ({
     type: shelves.find((value) => value === search.type),
-    layout: search.layout === 'b' ? 'b' : undefined,
     sort: search.sort === 'rating' || search.sort === 'title' ? search.sort : undefined,
     status: statuses.find((value) => value === search.status),
     q: typeof search.q === 'string' ? search.q : undefined,
@@ -352,6 +335,7 @@ const statsRoute = createRoute({
   validateSearch: (search: Record<string, unknown>): StatsSearch => ({ period: validStatsPeriod(search.period) }),
 })
 const backupRoute = createRoute({ getParentRoute: () => rootRoute, path: '/backup', component: BackupPage })
+const settingsRoute = createRoute({ getParentRoute: () => rootRoute, path: '/settings', component: SettingsPage })
 const loginRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/login',
@@ -361,7 +345,7 @@ const loginRoute = createRoute({
     reason: search.reason === 'expired' || search.reason === 'logout' ? search.reason : undefined,
   }),
 })
-const routeTree = rootRoute.addChildren([homeRoute, libraryRoute, workRoute, statsRoute, backupRoute, loginRoute])
+const routeTree = rootRoute.addChildren([homeRoute, libraryRoute, workRoute, statsRoute, backupRoute, settingsRoute, loginRoute])
 
 export function makeRouter(history?: RouterHistory) {
   return createRouter({ routeTree, history, scrollRestoration: true, defaultViewTransition: true })

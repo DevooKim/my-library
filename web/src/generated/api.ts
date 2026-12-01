@@ -178,6 +178,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get API settings
+         * @description Account settings shared by every signed-in device. Defaults (libraryLayout a, alwaysTitles false) until changed.
+         */
+        get: operations["get-settings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Patch API settings
+         * @description Changes only the fields sent; omitted fields keep their value. Returns every setting. Other open clients get a settings event.
+         */
+        patch: operations["patch-settings"];
+        trace?: never;
+    };
     "/api/stats": {
         parameters: {
             query?: never;
@@ -709,6 +733,32 @@ export interface components {
             /** Format: date-time */
             expiresAt?: string;
         };
+        Settings: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/Settings.json
+             */
+            readonly $schema?: string;
+            /** @description Show titles under every card, not only on hover. */
+            alwaysTitles: boolean;
+            /**
+             * @description Library "전체" tab: a = landscape cards (default), b = gallery wall.
+             * @enum {string}
+             */
+            libraryLayout: "a" | "b";
+        };
+        SettingsPatch: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/SettingsPatch.json
+             */
+            readonly $schema?: string;
+            alwaysTitles?: boolean;
+            /** @enum {string} */
+            libraryLayout?: "a" | "b";
+        };
         Stats: {
             /**
              * Format: uri
@@ -895,10 +945,10 @@ export interface components {
         };
         WorkEvent: {
             /**
-             * @description image: an artwork job finished; see imageKind and imageStatus. metadata: background TMDB data (cast, streaming providers) was stored; refetch the work. platforms: a streaming provider logo or the provider catalog was stored; workId is empty, refetch /api/platforms and open works.
+             * @description settings: account settings changed; workId is empty, refetch /api/settings. image: an artwork job finished; see imageKind and imageStatus. metadata: background TMDB data (cast, streaming providers) was stored; refetch the work. platforms: a streaming provider logo or the provider catalog was stored; workId is empty, refetch /api/platforms and open works.
              * @enum {string}
              */
-            change: "created" | "deleted" | "image" | "metadata" | "platforms";
+            change: "created" | "deleted" | "image" | "metadata" | "platforms" | "settings";
             /** @enum {string} */
             imageKind?: "poster" | "backdrop";
             /**
@@ -906,7 +956,7 @@ export interface components {
              * @enum {string}
              */
             imageStatus?: "done" | "failed" | "skipped";
-            /** @description Empty for change=platforms. */
+            /** @description Empty for change=platforms and change=settings. */
             workId: string;
         };
     };
@@ -1264,6 +1314,104 @@ export interface operations {
             };
             /** @description Error */
             default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Settings"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "patch-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SettingsPatch"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Settings"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
                 headers: {
                     [name: string]: unknown;
                 };

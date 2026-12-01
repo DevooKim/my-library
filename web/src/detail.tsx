@@ -1,32 +1,26 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
-import { Bookmark, Check, Clapperboard, Ellipsis, Pencil, Play, Plus, Star, Trash2, X } from 'lucide-react'
-import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { Bookmark, Check, Ellipsis, Pencil, Play, Plus, Star, Trash2, X } from 'lucide-react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { FormEvent, KeyboardEvent, PointerEvent, RefObject } from 'react'
-import { addRound, deleteWork, patchRound, platformsQuery, requestKey, roundsQuery, workQuery, worksQuery } from './api'
-import type { Platform, Round, WatchProviders } from './api'
+import { addRound, deleteWork, patchRound, requestKey, roundsQuery, workQuery, worksQuery } from './api'
+import type { Round, WatchProviders } from './api'
 import { ArtLayer, Artwork, artworkColor } from './artwork'
 import { useEditWork } from './entry-saves'
 import { statusLabel, statuses, workLabels, youtubeMeta } from './library'
 import type { Status, Work } from './library'
+import { PlatformMark, platformNames, usePlatforms } from './platforms'
+import { useDismiss } from './popover'
 
-export type StatusView = 'v1' | 'v2' | 'v3'
-export const StatusViewContext = createContext<StatusView>('v1')
 const statusIcons = { wishlist: Bookmark, in_progress: Play, done: Check, dropped: X }
 
+// Icon row (V2, chosen after review): bookmark, play, check, close with a small label; the current one is amber.
 function StatusControl({ work, change }: { work: Work; change: (status: Status) => void }) {
-  const view = useContext(StatusViewContext)
-  if (view === 'v3') return <select className="status-chip" aria-label="상태" value={work.status} onChange={(event) => {
-    const status = statuses.find((value) => value === event.currentTarget.value)
-    if (status) change(status)
-  }}>
-    {statuses.map((status) => <option key={status} value={status}>{statusLabel(work.type, status)}</option>)}
-  </select>
-  return <div className={`status-control ${view}`} role="group" aria-label="상태">
+  return <div className="status-control" role="group" aria-label="상태">
     {statuses.map((status) => {
       const Icon = statusIcons[status]
       return <button key={status} type="button" aria-pressed={work.status === status} onClick={() => change(status)}>
-        {view === 'v2' && <Icon size={17} aria-hidden="true" />}{statusLabel(work.type, status)}
+        <Icon size={17} aria-hidden="true" />{statusLabel(work.type, status)}
       </button>
     })}
   </div>
@@ -123,26 +117,6 @@ function ReviewInput({ review, change }: { review: string | null; change: (revie
       setValue(next)
       change(next || null)
     }} />
-}
-
-// Fallback while /api/platforms loads or fails: the same names, without logos.
-// name is the stored value, so it must match the server list exactly.
-const fixedPlatforms: Platform[] = [
-  { key: 'netflix', name: '넷플릭스' }, { key: 'tving', name: '티빙' }, { key: 'coupangplay', name: '쿠팡플레이' },
-  { key: 'wavve', name: '웨이브' }, { key: 'disneyplus', name: '디즈니+' }, { key: 'watcha', name: '왓챠' },
-  { key: 'appletvplus', name: 'Apple TV+' }, { key: 'theater', name: '극장', theater: true },
-]
-const platformNames = fixedPlatforms.map((platform) => platform.name)
-
-function usePlatforms() {
-  const query = useQuery(platformsQuery)
-  return query.data?.length ? query.data : fixedPlatforms
-}
-
-// Logo next to a visible name, so the logo itself stays decorative.
-function PlatformMark({ logoUrl, theater }: { logoUrl?: string | null; theater?: boolean }) {
-  if (theater) return <Clapperboard className="platform-mark" size={16} aria-hidden="true" />
-  return logoUrl ? <img className="platform-mark" src={logoUrl} alt="" width={20} height={20} loading="lazy" decoding="async" /> : null
 }
 
 function PlatformPicker({ platform, available, change }: {
@@ -296,42 +270,28 @@ function Rounds({ work }: { work: Work }) {
   </section>
 }
 
-// ⋯ menu for rarely used actions. Opening it focuses its first item; Esc, Tab or a
-// tap outside closes it and, when focus was inside, returns focus to the trigger.
+// ⋯ menu for rarely used actions. Opening it focuses its first item. Closing follows the shared
+// popover rules (useDismiss): Esc returns focus to the trigger; a tap outside or Tab just closes.
 function DetailMenu({ trigger, onDelete }: { trigger: RefObject<HTMLButtonElement | null>; onDelete: () => void }) {
   const [open, setOpen] = useState(false)
+  const root = useRef<HTMLDivElement>(null)
   const menu = useRef<HTMLDivElement>(null)
   const menuId = useId()
+  useDismiss(open, () => setOpen(false), root, trigger)
   useEffect(() => {
-    if (!open) return
-    menu.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus()
-    const outside = (event: globalThis.PointerEvent) => {
-      const target = event.target
-      if (target instanceof Node && !menu.current?.contains(target) && !trigger.current?.contains(target)) setOpen(false)
-    }
-    document.addEventListener('pointerdown', outside)
-    return () => document.removeEventListener('pointerdown', outside)
-  }, [open, trigger])
-  const close = () => {
-    setOpen(false)
-    trigger.current?.focus()
-  }
+    if (open) menu.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus()
+  }, [open])
   const onMenuKey = (event: KeyboardEvent<HTMLDivElement>) => {
     const items = [...(menu.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])]
     const index = items.findIndex((item) => item === document.activeElement)
     const move = { ArrowDown: index + 1, ArrowUp: index - 1, Home: 0, End: items.length - 1 }[event.key]
-    if (event.key === 'Escape') {
-      event.preventDefault()
-      event.stopPropagation()
-      close()
-    } else if (event.key === 'Tab') {
-      setOpen(false)
-    } else if (move !== undefined && items.length) {
+    // Tab is left alone: focus moves on and the focusin rule closes the menu.
+    if (move !== undefined && items.length) {
       event.preventDefault()
       items[(move + items.length) % items.length]?.focus()
     }
   }
-  return <div className="detail-menu">
+  return <div className="detail-menu" ref={root}>
     <button type="button" ref={trigger} className="detail-menu-trigger" aria-label="더보기" aria-haspopup="menu" aria-expanded={open}
       aria-controls={open ? menuId : undefined} onClick={() => setOpen(!open)}
       onKeyDown={(event) => { if (event.key === 'ArrowDown' && !open) { event.preventDefault(); setOpen(true) } }}>

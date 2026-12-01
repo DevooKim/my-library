@@ -4,6 +4,7 @@ import { useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { workLabels, youtubeMeta } from './library'
 import type { Work } from './library'
+import { PlatformName } from './platforms'
 
 type Shape = 'poster' | 'video' | 'landscape'
 
@@ -49,15 +50,27 @@ export function RatingMark({ rating }: { rating: number | null }) {
   return <span className="rating-mark" aria-label={`별점 ${(rating / 2).toFixed(1)}점`}><Star size={14} fill="currentColor" aria-hidden="true" />{(rating / 2).toFixed(1)}</span>
 }
 
+// Movies and TV show where they were watched (the user's own choice, never a provider guess).
+// Without one, landscape cards say OTT for both; posters keep no type slot.
+function screenPlatform(work: Work) {
+  return (work.type === 'movie' || work.type === 'tv') && work.platform ? work.platform : null
+}
+
 export function WorkCard({ work, shape, scope, gallery = false }: { work: Work; shape: Shape; scope: string; gallery?: boolean }) {
   const name = artworkName(scope, work.id)
   const meta = shape === 'video' ? youtubeMeta(work) : ''
+  const platform = screenPlatform(work)
+  // Landscape cards always had a type slot; posters show one only for a chosen platform.
+  const typeSlot = shape === 'landscape' || platform !== null
+  const typeLabel = work.type === 'movie' || work.type === 'tv' ? 'OTT' : workLabels[work.type]
   return <Link to="/works/$id" params={{ id: work.id }} state={{ artwork: name, fromApp: true }}
     className={`work-card card-${shape}${gallery ? ' gallery-card' : ''}`} aria-label={work.title}
-    aria-description={[meta, work.rating ? `별점 ${(work.rating / 2).toFixed(1)}점` : ''].filter(Boolean).join(' · ') || undefined}>
+    aria-description={[meta, platform, work.rating ? `별점 ${(work.rating / 2).toFixed(1)}점` : ''].filter(Boolean).join(' · ') || undefined}>
     <Artwork work={work} shape={shape} name={name}>
       <div className="card-overlay" aria-hidden="true">
-        {shape === 'landscape' && <span className="overlay-type">{workLabels[work.type]}</span>}
+        {typeSlot && <span className="overlay-type" data-platform={platform ? '' : undefined}>
+          {platform ? <PlatformName platform={platform} /> : typeLabel}
+        </span>}
         <span className="overlay-title">{work.title}</span>
         <RatingMark rating={work.rating} />
       </div>
@@ -65,6 +78,8 @@ export function WorkCard({ work, shape, scope, gallery = false }: { work: Work; 
     <div className="card-caption">
       <span className="caption-title">{work.title}</span>
       {meta && <span className="caption-meta">{meta}</span>}
+      {/* Touch devices have no hover overlay: the poster's chosen platform shows here instead. */}
+      {platform && shape === 'poster' && <span className="caption-platform"><PlatformName platform={platform} /></span>}
       <RatingMark rating={work.rating} />
     </div>
   </Link>

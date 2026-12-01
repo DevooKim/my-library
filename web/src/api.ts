@@ -142,3 +142,31 @@ export const statsQuery = (period: string) => queryOptions({
     return data
   },
 })
+
+export type Settings = Omit<components['schemas']['Settings'], '$schema'>
+export type SettingsPatch = Omit<components['schemas']['SettingsPatch'], '$schema'>
+
+export const defaultSettings: Settings = { libraryLayout: 'a', alwaysTitles: false }
+
+// The generated type is not a runtime check: anything but an explicit B reads as A.
+export function normalizeSettings(value: Partial<Settings> | undefined): Settings {
+  return { libraryLayout: value?.libraryLayout === 'b' ? 'b' : 'a', alwaysTitles: value?.alwaysTitles === true }
+}
+
+// Account settings live on the server so every device shows the same library.
+export const settingsQuery = queryOptions({
+  queryKey: ['settings'],
+  retry: false,
+  queryFn: async ({ signal }) => {
+    const { data, response } = await api.GET('/api/settings', { signal })
+    if (!data) throw new ApiError(response.status)
+    return normalizeSettings(data)
+  },
+})
+
+// Sends only the changed fields; the reply carries every setting.
+export async function patchSettings(body: SettingsPatch) {
+  const { data, response } = await api.PATCH('/api/settings', { body })
+  if (!data) throw new ApiError(response.status)
+  return normalizeSettings(data)
+}

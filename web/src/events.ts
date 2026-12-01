@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import type { QueryClient } from '@tanstack/react-query'
 import { useEffect } from 'react'
-import { platformsQuery, workQuery, worksQuery } from './api'
+import { platformsQuery, settingsQuery, workQuery, worksQuery } from './api'
 import { fetchSession, notifyUnauthorized } from './auth'
 import type { WorkEvent } from './api'
 
@@ -22,8 +22,8 @@ function parseWorkEvent(data: unknown): WorkEvent | undefined {
     if (typeof value !== 'object' || value === null) return
     const { workId, change } = value as Partial<WorkEvent>
     if (typeof workId !== 'string') return
-    // Only a logo update is about no single work.
-    if (change === 'platforms') return { workId: '', change }
+    // Logo and settings updates are about no single work.
+    if (change === 'platforms' || change === 'settings') return { workId: '', change }
     if (!workId) return
     if (change !== 'created' && change !== 'deleted' && change !== 'image' && change !== 'metadata') return
     return value as WorkEvent
@@ -34,6 +34,11 @@ function parseWorkEvent(data: unknown): WorkEvent | undefined {
 
 // Optimistic entry edits live in the entry-saves overlay, so refetching never drops them.
 export function applyWorkEvent(client: QueryClient, event: WorkEvent) {
+  if (event.change === 'settings') {
+    // Another device (or tab) changed the account settings.
+    void client.invalidateQueries({ queryKey: settingsQuery.queryKey })
+    return
+  }
   if (event.change === 'platforms') {
     // A catalog run stores several logos in a row; join fetches in flight.
     void client.invalidateQueries({ queryKey: platformsQuery.queryKey }, { cancelRefetch: false })
@@ -62,6 +67,7 @@ function refetchAll(client: QueryClient) {
   void client.invalidateQueries({ queryKey: worksQuery.queryKey })
   void client.invalidateQueries({ queryKey: ['work'] })
   void client.invalidateQueries({ queryKey: platformsQuery.queryKey })
+  void client.invalidateQueries({ queryKey: settingsQuery.queryKey })
 }
 
 // The server does not replay events, so every reconnect refetches what may have been missed.
