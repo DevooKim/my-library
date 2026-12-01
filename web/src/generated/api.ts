@@ -4,6 +4,46 @@
  */
 
 export interface paths {
+    "/api/ai/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get API ai status
+         * @description Secret-free AI configuration: whether LLM_ENABLED is on, which variables are missing (names only) and the model names. Never includes the key or base URL.
+         */
+        get: operations["get-ai-status"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ai/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Post API ai test
+         * @description Sends one fixed synthetic message to the fast model (no works or records) and reports success or the failure kind. Disabled or unconfigured: answers without sending anything. 409 while another test runs.
+         */
+        post: operations["test-ai-connection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/auth/login": {
         parameters: {
             query?: never;
@@ -372,6 +412,54 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        AIStatus: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/AIStatus.json
+             */
+            readonly $schema?: string;
+            /** @description Every required variable is present and valid. */
+            configured: boolean;
+            /** @description LLM_ENABLED is true. */
+            enabled: boolean;
+            /** @description Names of variables that are empty or invalid (LLM_BASE_URL, LLM_API_KEY, LLM_MODEL_FAST, LLM_MODEL_BATCH). Never values. */
+            missing: string[];
+            /** @description Model for background work; empty when unset. */
+            modelBatch: string;
+            /** @description Model for calls a person waits on; empty when unset. */
+            modelFast: string;
+        };
+        AITestResult: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/AITestResult.json
+             */
+            readonly $schema?: string;
+            /**
+             * Format: int64
+             * @description Requests sent (0 when nothing was sent, 2 when the first reply was malformed).
+             */
+            attempts: number;
+            /**
+             * Format: int64
+             * @description Wall time of the test.
+             */
+            durationMs: number;
+            /**
+             * @description Why a sent test failed.
+             * @enum {string}
+             */
+            errorKind?: "invalid_output" | "truncated" | "refused" | "canceled" | "timeout" | "rate_limited" | "quota" | "auth" | "bad_request" | "provider" | "network";
+            /** @description Model the test used (fast). */
+            model?: string;
+            /**
+             * @description ok: the fast model answered with valid JSON. disabled/not_configured: nothing was sent.
+             * @enum {string}
+             */
+            state: "ok" | "failed" | "disabled" | "not_configured";
+        };
         EntryPatch: {
             /**
              * Format: uri
@@ -968,6 +1056,73 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    "get-ai-status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIStatus"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "test-ai-connection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AITestResult"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     login: {
         parameters: {
             query?: never;

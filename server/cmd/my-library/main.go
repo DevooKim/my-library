@@ -19,6 +19,7 @@ import (
 	"my-library/server/internal/db"
 	"my-library/server/internal/jobs"
 	"my-library/server/internal/library"
+	"my-library/server/internal/llm"
 	"my-library/server/internal/media/books"
 	"my-library/server/internal/media/catalog"
 	"my-library/server/internal/media/images"
@@ -150,10 +151,17 @@ func run() error {
 		<-workerDone
 	}()
 
+	// AI is optional: disabled or unconfigured only changes the settings screen.
+	// Nothing here calls the provider at startup.
+	ai := llm.New(llm.ConfigFromEnv(os.Getenv), llm.DBRecorder{DB: conn})
+	if st := ai.Status(); st.Enabled && !st.Configured {
+		log.Printf("AI enabled but not configured; missing %v", st.Missing)
+	}
+
 	server := &http.Server{
 		Addr: ":" + port,
 		Handler: api.New(dist, conn, api.Options{
-			Auth: guard, DataDir: dataDir, Providers: providers, Hub: hub, Wake: queue.Wake,
+			Auth: guard, DataDir: dataDir, Providers: providers, Hub: hub, Wake: queue.Wake, LLM: ai,
 		}),
 		ReadHeaderTimeout: 5 * time.Second,
 		IdleTimeout:       60 * time.Second,

@@ -23,6 +23,12 @@ services:
       KAKAO_REST_API_KEY: ${KAKAO_REST_API_KEY:-}
       NAVER_CLIENT_ID: ${NAVER_CLIENT_ID:-}
       NAVER_CLIENT_SECRET: ${NAVER_CLIENT_SECRET:-}
+      # AI (optional). Off or unconfigured only changes the settings screen.
+      LLM_ENABLED: ${LLM_ENABLED:-}
+      LLM_BASE_URL: ${LLM_BASE_URL:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_MODEL_FAST: ${LLM_MODEL_FAST:-}
+      LLM_MODEL_BATCH: ${LLM_MODEL_BATCH:-}
     volumes:
       - data:/data
     restart: unless-stopped

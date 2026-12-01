@@ -7,7 +7,7 @@ import { makeRouter } from './app'
 import { galleryRows } from './artwork'
 import { applyWorkEvent } from './events'
 import { filterWorks, libraryPageSize } from './library'
-import type { EntryPatch, NewRound, Platform, Round, RoundPatch, Settings, SettingsPatch, Work } from './api'
+import type { AIStatus, AITestResult, EntryPatch, NewRound, Platform, Round, RoundPatch, Settings, SettingsPatch, Work } from './api'
 
 const book: Work = {
   id: 'human-acts', type: 'book', title: '소년이 온다', creators: [], color: '#c07540', status: 'in_progress',
@@ -76,9 +76,19 @@ async function settingsApi(request: Request) {
   return Response.json(settings)
 }
 
+// AI configuration and connection test (the server never echoes keys or URLs).
+let aiStatus: AIStatus
+let aiTest: () => Promise<Response>
+const aiTestCalls = { value: 0 }
+const aiOff: AIStatus = { enabled: false, configured: false, missing: ['LLM_API_KEY', 'LLM_MODEL_FAST', 'LLM_MODEL_BATCH'], modelFast: '', modelBatch: '' }
+const aiReady: AIStatus = { enabled: true, configured: true, missing: [], modelFast: 'fast-model', modelBatch: 'batch-model' }
+const aiResult = (result: AITestResult) => async () => Response.json(result)
+
 async function fetchLibrary(request: Request) {
   const path = new URL(request.url).pathname
   if (path === '/api/settings') return settingsApi(request)
+  if (path === '/api/ai/status' && request.method === 'GET') return Response.json(aiStatus)
+  if (path === '/api/ai/test' && request.method === 'POST') { aiTestCalls.value++; return aiTest() }
   if (request.method === 'GET' && path === '/api/works') return Response.json(works)
   const [, roundWork, roundNumber] = /^\/api\/works\/([^/]+)\/rounds(?:\/(\d+))?$/.exec(path) ?? []
   if (roundWork) return roundsApi(request, roundWork, roundNumber)
@@ -109,6 +119,9 @@ beforeEach(() => {
   settings = { libraryLayout: 'a', alwaysTitles: false }
   settingsCalls.length = 0
   failNextSettings.value = false
+  aiStatus = aiOff
+  aiTest = aiResult({ state: 'disabled', attempts: 0, durationMs: 0 })
+  aiTestCalls.value = 0
   persist.mockReset()
   fetchMock.mockReset()
   vi.stubGlobal('fetch', fetchWithSession)
@@ -862,6 +875,82 @@ describe('계정 설정', () => {
     settings = { libraryLayout: 'b', alwaysTitles: false }
     act(() => applyWorkEvent(client, { workId: '', change: 'settings' }))
     await waitFor(() => expect(container.querySelector('[data-layout="b"]')).toBeTruthy())
+  })
+})
+
+describe('AI 설정', () => {
+  it('꺼져 있으면 이유와 빈 변수 이름을 보여 주고 연결 테스트를 막는다', async () => {
+    open('/settings')
+    const section = await screen.findByRole('region', { name: 'AI' })
+    await waitFor(() => expect(within(section).getByText('꺼짐')).toBeTruthy())
+    expect(section.textContent).toContain('LLM_ENABLED를 켜면')
+    for (const name of ['LLM_API_KEY', 'LLM_MODEL_FAST', 'LLM_MODEL_BATCH']) expect(within(section).getByText(name).tagName).toBe('CODE')
+    expect(within(section).getAllByText('없음')).toHaveLength(2)
+    expect(within(section).getByRole<HTMLButtonElement>('button', { name: '연결 테스트' }).disabled).toBe(true)
+    expect(aiTestCalls.value).toBe(0)
+    // The rest of the settings page still works.
+    expect(screen.getByRole('group', { name: '‘전체’ 탭 보기' })).toBeTruthy()
+  })
+
+  it('켰지만 설정이 부족하면 부족한 항목을 알려 준다', async () => {
+    aiStatus = { enabled: true, configured: false, missing: ['LLM_API_KEY'], modelFast: 'fast-model', modelBatch: 'batch-model' }
+    open('/settings')
+    const section = await screen.findByRole('region', { name: 'AI' })
+    await waitFor(() => expect(within(section).getByText('설정 부족')).toBeTruthy())
+    expect(within(section).getByRole('status').textContent).toContain('서버 설정이 부족해요.')
+    expect(within(section).getByText('LLM_API_KEY')).toBeTruthy()
+    expect(within(section).getByText('fast-model')).toBeTruthy()
+    expect(within(section).getByRole<HTMLButtonElement>('button', { name: '연결 테스트' }).disabled).toBe(true)
+  })
+
+  it('연결 테스트는 누를 때만 보내고 진행·성공을 알린다', async () => {
+    aiStatus = aiReady
+    const gate = deferred<void>()
+    aiTest = async () => { await gate.promise; return Response.json({ state: 'ok', model: 'fast-model', attempts: 1, durationMs: 1234 } satisfies AITestResult) }
+    const { user } = open('/settings')
+    const section = await screen.findByRole('region', { name: 'AI' })
+    const button = await within(section).findByRole<HTMLButtonElement>('button', { name: '연결 테스트' })
+    await waitFor(() => expect(button.disabled).toBe(false))
+    expect(aiTestCalls.value).toBe(0)
+    await user.click(button)
+    const busy = within(section).getByRole<HTMLButtonElement>('button', { name: '확인하는 중…' })
+    expect(busy.disabled).toBe(true)
+    expect(busy.getAttribute('aria-busy')).toBe('true')
+    expect(within(section).getByRole('status').textContent).toContain('연결하는 중')
+    gate.resolve()
+    await waitFor(() => expect(within(section).getByRole('status').textContent).toBe('연결됐어요. fast-model · 1.2초'))
+    expect(aiTestCalls.value).toBe(1)
+    expect(within(section).getByRole('button', { name: '연결 테스트' }).getAttribute('aria-describedby')).toBeTruthy()
+  })
+
+  it('실패하면 종류에 맞는 짧은 이유를 alert로 알리고 다시 시도할 수 있다', async () => {
+    aiStatus = aiReady
+    aiTest = aiResult({ state: 'failed', errorKind: 'auth', model: 'fast-model', attempts: 1, durationMs: 40 })
+    const { user } = open('/settings')
+    const section = await screen.findByRole('region', { name: 'AI' })
+    const button = await within(section).findByRole<HTMLButtonElement>('button', { name: '연결 테스트' })
+    await waitFor(() => expect(button.disabled).toBe(false))
+    await user.click(button)
+    expect((await within(section).findByRole('alert')).textContent).toBe('연결하지 못했어요. 키가 맞지 않아요. LLM_API_KEY를 확인해 주세요.')
+    aiTest = async () => Response.json({ status: 409 }, { status: 409 })
+    await user.click(within(section).getByRole('button', { name: '연결 테스트' }))
+    await waitFor(() => expect(within(section).getByRole('alert').textContent).toContain('이미 확인하는 중이에요.'))
+    aiTest = aiResult({ state: 'failed', errorKind: 'timeout', attempts: 1, durationMs: 30000 })
+    await user.click(within(section).getByRole('button', { name: '연결 테스트' }))
+    await waitFor(() => expect(within(section).getByRole('alert').textContent).toContain('응답이 늦어요.'))
+    expect(aiTestCalls.value).toBe(3)
+  })
+
+  it('AI 상태를 못 받아도 설정 화면과 보관함은 그대로 쓴다', async () => {
+    fetchMock.mockImplementation(async (request: Request) =>
+      new URL(request.url).pathname.startsWith('/api/ai/') ? unavailable() : fetchLibrary(request))
+    const { user } = open('/settings')
+    const section = await screen.findByRole('region', { name: 'AI' })
+    await waitFor(() => expect(section.textContent).toContain('AI 상태를 불러오지 못했어요.'))
+    expect(within(section).queryByRole('alert')).toBeNull()
+    expect(within(section).queryByRole('button', { name: '연결 테스트' })).toBeNull()
+    await user.click(screen.getByRole('link', { name: '보관함' }))
+    expect(await screen.findByRole('link', { name: '듄: 파트 2' })).toBeTruthy()
   })
 })
 

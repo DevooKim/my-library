@@ -170,3 +170,25 @@ export async function patchSettings(body: SettingsPatch) {
   if (!data) throw new ApiError(response.status)
   return normalizeSettings(data)
 }
+
+export type AIStatus = Omit<components['schemas']['AIStatus'], '$schema'>
+export type AITestResult = Omit<components['schemas']['AITestResult'], '$schema'>
+
+// Secret-free AI configuration (names of missing variables, model names).
+export const aiStatusQuery = queryOptions({
+  queryKey: ['ai-status'],
+  retry: false,
+  queryFn: async ({ signal }) => {
+    const { data, response } = await api.GET('/api/ai/status', { signal })
+    if (!data) throw new ApiError(response.status)
+    return { enabled: data.enabled === true, configured: data.configured === true, missing: Array.isArray(data.missing) ? data.missing : [],
+      modelFast: data.modelFast ?? '', modelBatch: data.modelBatch ?? '' } satisfies AIStatus
+  },
+})
+
+// Only on an explicit press: the server sends one fixed synthetic message.
+export async function testAIConnection() {
+  const { data, response } = await api.POST('/api/ai/test')
+  if (!data) throw new ApiError(response.status)
+  return data
+}

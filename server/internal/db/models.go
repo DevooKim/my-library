@@ -33,6 +33,21 @@ type Job struct {
 	Priority  int64
 }
 
+type LlmCall struct {
+	ID            int64
+	CreatedAt     string
+	PromptName    string
+	PromptVersion int64
+	Profile       string
+	Model         string
+	Status        string
+	ErrorKind     *string
+	Attempts      int64
+	DurationMs    int64
+	InputTokens   *int64
+	OutputTokens  *int64
+}
+
 type Round struct {
 	ID         string
 	WorkID     string

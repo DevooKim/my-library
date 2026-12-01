@@ -1,6 +1,112 @@
 {
   "components": {
     "schemas": {
+      "AIStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/AIStatus.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "configured": {
+            "description": "Every required variable is present and valid.",
+            "type": "boolean"
+          },
+          "enabled": {
+            "description": "LLM_ENABLED is true.",
+            "type": "boolean"
+          },
+          "missing": {
+            "description": "Names of variables that are empty or invalid (LLM_BASE_URL, LLM_API_KEY, LLM_MODEL_FAST, LLM_MODEL_BATCH). Never values.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "modelBatch": {
+            "description": "Model for background work; empty when unset.",
+            "type": "string"
+          },
+          "modelFast": {
+            "description": "Model for calls a person waits on; empty when unset.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "enabled",
+          "configured",
+          "missing",
+          "modelFast",
+          "modelBatch"
+        ],
+        "type": "object"
+      },
+      "AITestResult": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/AITestResult.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "attempts": {
+            "description": "Requests sent (0 when nothing was sent, 2 when the first reply was malformed).",
+            "format": "int64",
+            "type": "integer"
+          },
+          "durationMs": {
+            "description": "Wall time of the test.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "errorKind": {
+            "description": "Why a sent test failed.",
+            "enum": [
+              "invalid_output",
+              "truncated",
+              "refused",
+              "canceled",
+              "timeout",
+              "rate_limited",
+              "quota",
+              "auth",
+              "bad_request",
+              "provider",
+              "network"
+            ],
+            "type": "string"
+          },
+          "model": {
+            "description": "Model the test used (fast).",
+            "type": "string"
+          },
+          "state": {
+            "description": "ok: the fast model answered with valid JSON. disabled/not_configured: nothing was sent.",
+            "enum": [
+              "ok",
+              "failed",
+              "disabled",
+              "not_configured"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "attempts",
+          "durationMs"
+        ],
+        "type": "object"
+      },
       "EntryPatch": {
         "additionalProperties": false,
         "properties": {
@@ -1663,6 +1769,74 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/ai/status": {
+      "get": {
+        "description": "Secret-free AI configuration: whether LLM_ENABLED is on, which variables are missing (names only) and the model names. Never includes the key or base URL.",
+        "operationId": "get-ai-status",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AIStatus"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get API ai status"
+      }
+    },
+    "/api/ai/test": {
+      "post": {
+        "description": "Sends one fixed synthetic message to the fast model (no works or records) and reports success or the failure kind. Disabled or unconfigured: answers without sending anything. 409 while another test runs.",
+        "operationId": "test-ai-connection",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AITestResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Post API ai test"
+      }
+    },
     "/api/auth/login": {
       "post": {
         "description": "Checks APP_PASSWORD and sets the HttpOnly session cookie. 429 with Retry-After after 5 failures per client in 15 minutes (50 overall).",

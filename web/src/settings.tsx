@@ -3,6 +3,7 @@ import type { QueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { defaultSettings, patchSettings, settingsQuery } from './api'
 import type { Settings, SettingsPatch } from './api'
+import { AISettings } from './ai-settings'
 import tmdbLogo from './assets/tmdb-logo.svg'
 
 export const tmdbNotice = 'This product uses the TMDB API but is not endorsed or certified by TMDB.'
@@ -85,6 +86,7 @@ export function SettingsPage() {
         <button type="button" className="button" onClick={() => void save(state.patch)}>다시 시도</button>
       </div>}
     </section>
+    <AISettings />
     <section className="settings-section settings-about" aria-labelledby="settings-about">
       <h2 id="settings-about">정보</h2>
       <img className="tmdb-logo" src={tmdbLogo} alt="TMDB" width={164} height={21} />

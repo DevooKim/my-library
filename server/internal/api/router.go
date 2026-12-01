@@ -15,6 +15,7 @@ import (
 
 	"my-library/server/internal/auth"
 	"my-library/server/internal/library"
+	"my-library/server/internal/llm"
 )
 
 type healthOutput struct {
@@ -33,7 +34,8 @@ type Options struct {
 	DataDir   string // serves DATA_DIR/images at /api/images/
 	Providers library.Providers
 	Hub       *Hub
-	Wake      func() // nudges the job worker after a registration commits
+	Wake      func()      // nudges the job worker after a registration commits
+	LLM       *llm.Client // nil reads as disabled
 }
 
 // OpenAPI builds the same contract as the HTTP server without opening a database.
@@ -69,6 +71,7 @@ func register(r chi.Router, conn *sql.DB, opts Options) huma.API {
 	registerMedia(api, conn, opts)
 	registerEvents(api, opts.Hub)
 	registerBackup(api, conn, opts.DataDir)
+	registerAI(api, opts.LLM)
 	return api
 }
 

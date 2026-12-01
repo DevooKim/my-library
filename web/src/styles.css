@@ -385,6 +385,27 @@ svg.platform-mark { width: 16px; height: 16px; background: none; }
 .settings-status .form-error { margin: 0; }
 .settings-about p { margin: 10px 0 0; color: var(--dim); font-size: 14px; overflow-wrap: anywhere; }
 .tmdb-logo { display: block; width: 164px; height: auto; margin-top: 12px; }
+.settings-ai h2 { display: flex; align-items: center; gap: 8px; }
+.settings-ai h2 svg { color: var(--amber); }
+.settings-lead { margin: 6px 0 0; color: var(--dim); font-size: 14px; }
+.ai-status { margin: 14px 0 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.ai-status div { min-width: 0; padding: 10px 12px; background: var(--s2); border: 1px solid var(--line); border-radius: var(--r-control); }
+.ai-status dt { color: var(--dim); font-size: 13px; }
+.ai-status dd { margin: 2px 0 0; color: var(--ink); font-size: 15px; font-weight: 700; overflow-wrap: anywhere; }
+.ai-status dd[data-state="ready"] { color: var(--ok); }
+.ai-note { display: grid; gap: 4px; color: var(--soft); }
+.ai-note p { margin: 0; }
+.ai-note code { padding: 1px 6px; background: var(--s3); border-radius: var(--r-art); color: var(--ink); font-size: 13px; }
+.ai-test { margin-top: 14px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.ai-test .button { gap: 6px; padding-inline: 14px; color: var(--amber); font-weight: 750; }
+.ai-test .button:disabled { color: var(--faint); border-color: var(--line); cursor: not-allowed; }
+.ai-test-hint { color: var(--faint); font-size: 13px; }
+.ai-result { margin: 10px 0 0; color: var(--soft); font-size: 14px; overflow-wrap: anywhere; }
+.ai-result.form-error { display: block; color: var(--err); }
+.ai-result.ok { color: var(--ok); }
+@media (max-width: 560px) {
+  .ai-status { grid-template-columns: minmax(0, 1fr); }
+}
 .download-list { list-style: none; margin: 18px 0 0; padding: 0; display: grid; gap: 12px; }
 .download-item { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: 14px; padding: 16px; background: var(--s1); border: 1px solid var(--line); border-radius: var(--r-panel); }
 .download-item > svg { color: var(--amber); margin-top: 3px; }
