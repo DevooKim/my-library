@@ -93,6 +93,24 @@ docker load -i my-library-linux-amd64.tar
 - HTTPS는 앞단에서 종료한다(예: Tailscale Serve, 리버스 프록시). 이때 `COOKIE_SECURE=true`로 설정한다. 평문 HTTP로 접속하는 동안 `true`면 브라우저가 쿠키를 저장하지 않아 로그인이 안 된다.
 - 평문 HTTP(내부망·tailnet IP)만 쓸 때는 `auto`(기본)를 그대로 둔다.
 
+## iPhone 단축어 (공유 링크 API)
+
+넷플릭스·티빙·왓챠·유튜브·TMDB 등에서 공유한 링크를 바로 기록한다.
+
+1. `.env`에 `API_TOKEN`을 32자 이상 무작위 값으로 넣고 재시작한다(예: `openssl rand -hex 32`). 비워 두면 Bearer 인증은 꺼진다.
+2. 단축어에서 "공유 시트에 표시"를 켜고, **URL 콘텐츠 가져오기**로 보낸다.
+   - URL: `https://<내 서버 주소>/api/works/from-link`, 방법: `POST`
+   - 헤더: `Authorization: Bearer <API_TOKEN 값>`, `Content-Type: application/json`
+   - 본문(JSON):
+
+```json
+{ "input": "단축어 입력(공유 텍스트와 링크)", "status": "done", "rating": 8 }
+```
+
+- `input` 대신 `url`만 보내도 되고, `title`, `review`, `platform`(예: `넷플릭스`)을 함께 보낼 수 있다. 플랫폼을 비우면 링크 주소로 알아낸다.
+- 새로 등록하면 `201`, 이미 있는 작품이면 기록을 건드리지 않고 `200`을 준다. 응답의 `matchedBy`로 찾은 방법을 알 수 있다.
+- 잘못된 토큰은 로그인 실패처럼 접속 주소별로 제한된다(15분에 5회). 토큰 값은 로그나 응답에 남지 않는다.
+
 ## 백업과 복원
 
 `/data` 하나가 전부다. 백업 ZIP에는 `manifest.json`, SQLite 스냅샷(`library.db`), 그 스냅샷이 참조하는 `images/`만 들어간다(`.env`, 키, 임시 파일 제외).

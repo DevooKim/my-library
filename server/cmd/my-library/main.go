@@ -24,6 +24,7 @@ import (
 	"my-library/server/internal/media/books"
 	"my-library/server/internal/media/catalog"
 	"my-library/server/internal/media/images"
+	"my-library/server/internal/media/linkmeta"
 	"my-library/server/internal/media/tmdb"
 	"my-library/server/internal/media/youtube"
 	"my-library/server/web"
@@ -179,7 +180,7 @@ func run() error {
 		Addr: ":" + port,
 		Handler: api.New(dist, conn, api.Options{
 			Auth: guard, DataDir: dataDir, Providers: providers, Hub: hub, Wake: queue.Wake, LLM: ai, AISummaries: summaries,
-			Reports: reports,
+			Reports: reports, LinkFetcher: linkmeta.New(),
 		}),
 		ReadHeaderTimeout: 5 * time.Second,
 		IdleTimeout:       60 * time.Second,

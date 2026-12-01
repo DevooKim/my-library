@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"my-library/server/internal/db"
 	"my-library/server/internal/jobs"
@@ -131,6 +132,26 @@ type RegisterRequest struct {
 	Review   *string     `json:"review,omitempty" maxLength:"1000" pattern:"^[^\\r\\n]*$"`
 	Status   *string     `json:"status,omitempty" enum:"wishlist,in_progress,done,dropped" doc:"Defaults to done with a rating, wishlist without."`
 	Date     *string     `json:"date,omitempty" format:"date" doc:"Finish date (done) or start date (in_progress) instead of today. Not after today; ignored for wishlist and dropped."`
+	Platform *string     `json:"platform,omitempty" maxLength:"40" pattern:"^[^\\r\\n]*$" doc:"Where it was watched (e.g. 넷플릭스), stored like a later edit of the entry and copied to round 1. Empty or absent keeps the automatic choice of a sole streaming platform."`
+}
+
+// MaxPlatformRunes bounds entries.platform, like a CSV import or entry edit.
+const MaxPlatformRunes = 40
+
+// CleanPlatform applies the platform rules: one line, at most 40 characters.
+// Empty means unset.
+func CleanPlatform(p *string) (*string, error) {
+	if p == nil {
+		return nil, nil
+	}
+	v := strings.TrimSpace(*p)
+	switch {
+	case v == "":
+		return nil, nil
+	case strings.ContainsAny(v, "\r\n") || utf8.RuneCountInString(v) > MaxPlatformRunes:
+		return nil, fmt.Errorf("%w: platform must be one line of at most %d characters", ErrInvalidRegistration, MaxPlatformRunes)
+	}
+	return &v, nil
 }
 
 // Registration is the outcome. Created is false when the work already existed;
@@ -155,6 +176,11 @@ func (r *Registrar) Register(ctx context.Context, req RegisterRequest) (Registra
 	if err := validate(req); err != nil {
 		return Registration{}, err
 	}
+	platform, err := CleanPlatform(req.Platform)
+	if err != nil {
+		return Registration{}, err
+	}
+	req.Platform = platform
 	if req.Date != nil {
 		if _, err := time.Parse(time.DateOnly, *req.Date); err != nil || *req.Date > r.now().Format(time.DateOnly) {
 			return Registration{}, fmt.Errorf("%w: date must be a day no later than today", ErrInvalidRegistration)
@@ -168,7 +194,6 @@ func (r *Registrar) Register(ctx context.Context, req RegisterRequest) (Registra
 		if id, err := r.existing(ctx, q, req.Type, req.Source, storedID); err != nil || id != "" {
 			return r.load(ctx, q, id, err)
 		}
-		var err error
 		if meta, err = r.resolve(ctx, req); err != nil {
 			return Registration{}, err
 		}
@@ -380,6 +405,14 @@ func (r *Registrar) insert(ctx context.Context, q *db.Queries, req RegisterReque
 		StartedAt: started, FinishedAt: finished, CreatedAt: stamp, UpdatedAt: stamp,
 	}); err != nil {
 		return Registration{}, fmt.Errorf("insert entry: %w", err)
+	}
+	// A chosen platform is written with the registration's own timestamp, so
+	// the entry still reads as untouched (undo works) and the round 1 trigger
+	// copies it. The automatic sole-platform pick only fills a NULL platform.
+	if req.Platform != nil {
+		if err := qtx.UpdateEntry(ctx, db.UpdateEntryParams{SetPlatform: true, Platform: req.Platform, Today: &today, UpdatedAt: stamp, WorkID: id}); err != nil {
+			return Registration{}, fmt.Errorf("set entry platform: %w", err)
+		}
 	}
 	if meta.Source != "manual" {
 		if err := jobs.EnqueueImages(ctx, tx, id, jobs.ImageInput{Poster: meta.PosterURLs, Backdrop: meta.BackdropURLs}); err != nil {

@@ -41,6 +41,9 @@ type Options struct {
 	// Reports makes and lists AI reports. Share the scheduler's instance so
 	// both use one lock; nil builds one from the connection and LLM.
 	Reports *library.Reporter
+	// LinkFetcher reads shared pages for POST /api/works/from-link. nil skips
+	// page reads (tests inject a mock; main wires the SSRF-safe linkmeta fetcher).
+	LinkFetcher library.LinkFetcher
 	// Now is the clock quick parse reads relative dates against; nil is time.Now.
 	Now func() time.Time
 }

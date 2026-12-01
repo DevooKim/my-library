@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/go-chi/chi/v5"
@@ -40,6 +41,26 @@ type RegisterResult struct {
 type registerOutput struct {
 	Status int
 	Body   RegisterResult
+}
+
+// ShareLinkTimeout bounds one from-link request: page read (5s), optional
+// LLM (8s), search and registration. A variable for tests.
+var ShareLinkTimeout = 25 * time.Second
+
+type shareLinkInput struct{ Body library.ShareLinkRequest }
+
+// ShareLinkResult is the from-link response. matchedBy says how the work was found.
+type ShareLinkResult struct {
+	Work             library.Work `json:"work"`
+	Created          bool         `json:"created"`
+	MatchedBy        string       `json:"matchedBy" enum:"youtube,tmdb_url,metadata_fetch,llm_search,text_search,manual" doc:"youtube/tmdb_url: the link named the item. metadata_fetch: the page title matched. llm_search: the AI-normalized title matched. text_search: the given title or share text matched. manual: nothing matched; registered as a manual work keyed by the link, so sharing it again returns the same work."`
+	DetectedPlatform *string      `json:"detectedPlatform,omitempty" doc:"Platform recognized from the link's host (or the AI), e.g. 넷플릭스. Stored on a new entry unless platform was given."`
+	UndoToken        string       `json:"undoToken,omitempty" doc:"As in register-work: only for a new work."`
+}
+
+type shareLinkOutput struct {
+	Status int
+	Body   ShareLinkResult
 }
 
 type undoInput struct {
@@ -112,20 +133,38 @@ func registerMedia(api huma.API, conn *sql.DB, opts Options) {
 			return nil, registerError(err)
 		}
 		out := &registerOutput{Status: http.StatusOK, Body: RegisterResult{Work: reg.Work, Created: reg.Created}}
-		if reg.Created {
-			out.Status = http.StatusCreated
-			out.Body.UndoToken = m.undoToken(reg.Work.ID, reg.CreatedAt)
-			if m.wake != nil {
-				m.wake()
-			}
-			m.hub.Publish(WorkEvent{WorkID: reg.Work.ID, Change: "created"})
-		}
+		out.Status, out.Body.UndoToken = m.created(reg)
 		return out, nil
 	}, func(op *huma.Operation) {
 		op.OperationID = "register-work"
 		op.Description = "Provider items are fetched again on the server; client metadata, URLs and artwork are never stored. Manual works need no keys. Status defaults to done (finished today) with a rating, else wishlist. Returns 201 for a new work, 200 with the untouched existing work for a duplicate."
 		op.Errors = []int{400, 404, 413, 415, 422, 500, 502, 503}
 		op.MaxBodyBytes = 32 << 10
+	})
+
+	links := &library.ShareLinks{Registrar: m.registrar, Providers: opts.Providers, Fetcher: opts.LinkFetcher, LLM: opts.LLM}
+	huma.Post(api, "/api/works/from-link", func(ctx context.Context, in *shareLinkInput) (*shareLinkOutput, error) {
+		ctx, cancel := context.WithTimeout(ctx, ShareLinkTimeout)
+		defer cancel()
+		res, err := links.Register(ctx, in.Body)
+		if errors.Is(err, library.ErrShareLinkUnresolved) {
+			return nil, huma.Error422UnprocessableEntity("작품 제목이나 링크를 찾지 못했어요. 제목을 함께 보내 주세요.")
+		}
+		if err != nil {
+			return nil, registerError(err)
+		}
+		out := &shareLinkOutput{Body: ShareLinkResult{Work: res.Work, Created: res.Created, MatchedBy: res.MatchedBy, DetectedPlatform: res.DetectedPlatform}}
+		out.Status, out.Body.UndoToken = m.created(res.Registration)
+		return out, nil
+	}, func(op *huma.Operation) {
+		op.OperationID = "register-from-link"
+		op.Tags = []string{"share"}
+		op.Description = "For share sheets and scripts (session cookie or Authorization: Bearer API_TOKEN). Send url or input (share text with a link), optionally title and the register-work record fields. " +
+			"YouTube and themoviedb.org movie/tv/season links register that item directly. Other links: the platform comes from the host (netflix, tving, coupangplay, wavve, disneyplus, watcha, tv.apple.com); " +
+			"allowlisted HTTPS pages are read for their title (5s, 128KB, public IPs only); with AI on, the fast model may normalize the title; then the regular movie/TV search picks a match. " +
+			"Without a match it registers a manual work keyed by the link, so the same link returns the same work. 201 new, 200 existing (unchanged). 422 when no title can be found."
+		op.Errors = []int{401, 413, 415, 422, 429, 500, 502, 503}
+		op.MaxBodyBytes = 16 << 10
 	})
 
 	huma.Delete(api, workPath, func(ctx context.Context, in *WorkPathInput) (*struct{}, error) {
@@ -202,6 +241,19 @@ func registerMedia(api huma.API, conn *sql.DB, opts Options) {
 			"On 404/422/502/503 nothing is written. 422: manual or unsupported source. 502: provider failed, timed out (8s) or no longer has the item. 503: provider not configured."
 		op.Errors = []int{404, 422, 500, 502, 503}
 	})
+}
+
+// created reports a registration's status code and undo token, and announces
+// a new work to the job worker and the event stream.
+func (m *mediaRoutes) created(reg library.Registration) (int, string) {
+	if !reg.Created {
+		return http.StatusOK, ""
+	}
+	if m.wake != nil {
+		m.wake()
+	}
+	m.hub.Publish(WorkEvent{WorkID: reg.Work.ID, Change: "created"})
+	return http.StatusCreated, m.undoToken(reg.Work.ID, reg.CreatedAt)
 }
 
 func (m *mediaRoutes) undoToken(id, createdAt string) string {

@@ -400,6 +400,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/works/from-link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Post API works from link
+         * @description For share sheets and scripts (session cookie or Authorization: Bearer API_TOKEN). Send url or input (share text with a link), optionally title and the register-work record fields. YouTube and themoviedb.org movie/tv/season links register that item directly. Other links: the platform comes from the host (netflix, tving, coupangplay, wavve, disneyplus, watcha, tv.apple.com); allowlisted HTTPS pages are read for their title (5s, 128KB, public IPs only); with AI on, the fast model may normalize the title; then the regular movie/TV search picks a match. Without a match it registers a manual work keyed by the link, so the same link returns the same work. 201 new, 200 existing (unchanged). 422 when no title can be found.
+         */
+        post: operations["register-from-link"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/works/{id}": {
         parameters: {
             query?: never;
@@ -1137,6 +1157,8 @@ export interface components {
             date?: string;
             /** @description Required when source is manual, forbidden otherwise. */
             manual?: components["schemas"]["ManualWork"];
+            /** @description Where it was watched (e.g. 넷플릭스), stored like a later edit of the entry and copied to round 1. Empty or absent keeps the automatic choice of a sole streaming platform. */
+            platform?: string;
             /** Format: int64 */
             rating?: number;
             review?: string;
@@ -1443,6 +1465,49 @@ export interface components {
             alwaysTitles?: boolean;
             /** @enum {string} */
             libraryLayout?: "a" | "b";
+        };
+        ShareLinkRequest: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/ShareLinkRequest.json
+             */
+            readonly $schema?: string;
+            /** @description Share sheet text with a link, as sent. Never logged or stored. */
+            input?: string;
+            /** @description Where it was watched. Empty uses the platform detected from the link. */
+            platform?: string;
+            /** Format: int64 */
+            rating?: number;
+            review?: string;
+            /**
+             * @description Defaults to done with a rating, wishlist without.
+             * @enum {string}
+             */
+            status?: "wishlist" | "in_progress" | "done" | "dropped";
+            /** @description Title to use instead of reading the page. */
+            title?: string;
+            /** @description The shared http(s) link. One of url or input is required. */
+            url?: string;
+        };
+        ShareLinkResult: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/ShareLinkResult.json
+             */
+            readonly $schema?: string;
+            created: boolean;
+            /** @description Platform recognized from the link's host (or the AI), e.g. 넷플릭스. Stored on a new entry unless platform was given. */
+            detectedPlatform?: string;
+            /**
+             * @description youtube/tmdb_url: the link named the item. metadata_fetch: the page title matched. llm_search: the AI-normalized title matched. text_search: the given title or share text matched. manual: nothing matched; registered as a manual work keyed by the link, so sharing it again returns the same work.
+             * @enum {string}
+             */
+            matchedBy: "youtube" | "tmdb_url" | "metadata_fetch" | "llm_search" | "text_search" | "manual";
+            /** @description As in register-work: only for a new work. */
+            undoToken?: string;
+            work: components["schemas"]["Work"];
         };
         Stats: {
             /**
@@ -2666,6 +2731,102 @@ export interface operations {
             };
             /** @description Unprocessable Entity */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "register-from-link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ShareLinkRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShareLinkResult"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };

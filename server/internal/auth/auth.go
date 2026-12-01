@@ -24,11 +24,15 @@ const (
 	DefaultTTL        = 30 * 24 * time.Hour
 	MinPasswordLength = 8
 	MinSecretLength   = 32
+	// MinTokenLength applies to API_TOKEN when it is set.
+	MinTokenLength = 32
 )
 
 var (
 	ErrBadPassword = errors.New("wrong password")
 	ErrConfig      = errors.New("invalid auth configuration")
+	// ErrUnauthorized means the request carried no valid session or API token.
+	ErrUnauthorized = errors.New("unauthorized")
 )
 
 // LimitedError means login attempts are blocked for RetryAfter.
@@ -48,15 +52,20 @@ const (
 type Config struct {
 	Password string
 	Secret   string
+	// APIToken enables "Authorization: Bearer <token>" for scripts such as an
+	// iPhone shortcut. Empty disables Bearer authentication.
+	APIToken string
 	Secure   SecureMode
 	TTL      time.Duration
 	Now      func() time.Time
 }
 
-// FromEnv reads APP_PASSWORD, SESSION_SECRET and COOKIE_SECURE. It fails when
-// a value is missing or too short, so production never runs without login.
+// FromEnv reads APP_PASSWORD, SESSION_SECRET, COOKIE_SECURE and the optional
+// API_TOKEN. It fails when a value is missing or too short, so production
+// never runs without login. Errors name variables, never values.
 func FromEnv(getenv func(string) string) (Config, error) {
-	cfg := Config{Password: getenv("APP_PASSWORD"), Secret: getenv("SESSION_SECRET"), Secure: SecureMode(getenv("COOKIE_SECURE"))}
+	cfg := Config{Password: getenv("APP_PASSWORD"), Secret: getenv("SESSION_SECRET"), Secure: SecureMode(getenv("COOKIE_SECURE")),
+		APIToken: strings.TrimSpace(getenv("API_TOKEN"))}
 	if cfg.Secure == "" {
 		cfg.Secure = SecureAuto
 	}
@@ -69,6 +78,8 @@ func (c Config) validate() error {
 		return fmt.Errorf("%w: APP_PASSWORD must be set (at least %d characters)", ErrConfig, MinPasswordLength)
 	case len(c.Secret) < MinSecretLength:
 		return fmt.Errorf("%w: SESSION_SECRET must be set (at least %d characters)", ErrConfig, MinSecretLength)
+	case c.APIToken != "" && len(c.APIToken) < MinTokenLength:
+		return fmt.Errorf("%w: API_TOKEN must be empty or at least %d characters", ErrConfig, MinTokenLength)
 	}
 	switch c.Secure {
 	case SecureAuto, SecureAlways, SecureNever:
@@ -86,6 +97,8 @@ type Guard struct {
 	ttl          time.Duration
 	now          func() time.Time
 	limiter      *limiter
+	tokenHash    [32]byte // sha256(API_TOKEN); the token itself is not kept
+	hasToken     bool
 
 	mu      sync.Mutex
 	revoked map[string]time.Time // nonce -> expiry; forgotten on restart
@@ -108,6 +121,9 @@ func New(cfg Config) (*Guard, error) {
 		passwordHash: sha256.Sum256([]byte(cfg.Password)),
 		secure:       cfg.Secure, ttl: cfg.TTL, now: cfg.Now,
 		limiter: newLimiter(cfg.Now), revoked: map[string]time.Time{},
+	}
+	if cfg.APIToken != "" {
+		g.tokenHash, g.hasToken = sha256.Sum256([]byte(cfg.APIToken)), true
 	}
 	// Changing either the password or the secret invalidates every session.
 	mac := hmac.New(sha256.New, []byte(cfg.Secret))
@@ -215,13 +231,57 @@ func (g *Guard) Check(value string) (Session, bool) {
 	return s, true
 }
 
-// FromRequest returns the request's valid session, if any.
+// FromRequest returns the request's valid session, if any: the session
+// cookie, or the API token as a Bearer header when API_TOKEN is set.
 func (g *Guard) FromRequest(r *http.Request) (Session, bool) {
-	c, err := r.Cookie(CookieName)
-	if err != nil {
-		return Session{}, false
+	s, err := g.Authenticate(r)
+	return s, err == nil
+}
+
+// APITokenNonce marks a Session that came from the API token, not a cookie.
+const APITokenNonce = "api-token"
+
+// Authenticate checks the session cookie first, then a Bearer token. A wrong
+// token counts as a failed login for the client's limiter, so guessing it is
+// as slow as guessing the password. It returns ErrUnauthorized or
+// *LimitedError; neither mentions the token.
+func (g *Guard) Authenticate(r *http.Request) (Session, error) {
+	if g == nil {
+		return Session{}, ErrUnauthorized
 	}
-	return g.Check(c.Value)
+	if c, err := r.Cookie(CookieName); err == nil {
+		if s, ok := g.Check(c.Value); ok {
+			return s, nil
+		}
+	}
+	token, ok := bearer(r.Header.Get("Authorization"))
+	if !ok || !g.hasToken {
+		return Session{}, ErrUnauthorized
+	}
+	client := clientKey(r.RemoteAddr)
+	if wait := g.limiter.blocked(client); wait > 0 {
+		return Session{}, &LimitedError{RetryAfter: wait}
+	}
+	given := sha256.Sum256([]byte(token))
+	if subtle.ConstantTimeCompare(given[:], g.tokenHash[:]) != 1 {
+		if wait := g.limiter.fail(client); wait > 0 {
+			return Session{}, &LimitedError{RetryAfter: wait}
+		}
+		return Session{}, ErrUnauthorized
+	}
+	g.limiter.succeed(client)
+	now := g.now()
+	return Session{Nonce: APITokenNonce, Issued: now, Expires: now.Add(time.Minute)}, nil
+}
+
+// bearer returns the token of an "Authorization: Bearer <token>" header.
+func bearer(header string) (string, bool) {
+	scheme, token, ok := strings.Cut(strings.TrimSpace(header), " ")
+	if !ok || !strings.EqualFold(scheme, "Bearer") {
+		return "", false
+	}
+	token = strings.TrimSpace(token)
+	return token, token != "" && len(token) <= 1024
 }
 
 // Refresh returns a new cookie once less than half the lifetime remains, else nil.

@@ -85,3 +85,9 @@
   3. **Mac 앱 조사 (`docs/research/mac-app.md`):** 추가 구현 없이 브라우저 PWA 설치(Safari "Dock에 추가" / Chrome "앱으로 설치")를 공식 Mac 사용법으로 권고한다. 전역 단축키·메뉴 막대가 꼭 필요해지면 Wails v3 원격 URL 래퍼를 검토하며, 배포 시 Apple Developer Program 가입 여부를 사용자가 결정한다.
 - 이유: 기존 운영 기록과 사용자 태그 보호가 최우선이며, 단일 NAS 서버 전제에서 별도 Mac 바이너리 유지비보다 PWA가 유리하다.
 - 대안: 중복 행 별점/회차 병합, CSV 태그 AI 출처 지정, Wails 로컬 서버 내장(동기화 문제로 보류).
+
+## MY-7 — 공유 링크 등록 API + 선택형 `API_TOKEN` Bearer + SSRF allowlist (2026-12-02)
+
+- 결정: iPhone 단축어용으로 선택 환경 변수 `API_TOKEN`(설정 시 32자 이상, SHA-256 상수 시간 비교, 로그인 시도 제한 공유)을 `Guard.Authenticate`에 추가해 세션 쿠키와 병행하고, `POST /api/works/from-link`를 구현했다(마이그레이션 없음). YouTube·TMDB URL은 직접 등록하고(fetch·LLM 0회), OTT 도메인은 플랫폼을 자동 감지하며, `linkmeta`는 화이트리스트 HTTPS(443) 호스트만 `DialContext`+`Control` 사설/CGNAT IP 차단 하에 `<title>`/`og:*`만 읽는다. `llm.Fast`(`share_link.v1`)가 꺼져 있거나 실패하면 결정적 제목 정리로 대체하고, 매칭 실패 시 `manual` + `share-<sha256>`으로 멱등 등록한다(기본 타입 `movie`, 제목 없이 URL만 있고 추출 불가 시 `422`, 시즌 힌트 없는 TV는 시리즈 ID 유지, 명시 `title` 시 HTML fetch와 LLM 생략).
+- 이유: 단축어에서 30일 쿠키 재로그인 없이 호출하되 기존 deployments는 `API_TOKEN` 없이도 무영향이어야 하며, 임의 URL SSRF와 비파괴 중복 정책을 지켜야 한다.
+- 대안: OpenAPI securitySchemes 선언(기존 쿠키 인증과 함께 추후 검토), 매칭 없을 때 `tv` 기본값, 임시 제목 `"제목 없음"` 생성.

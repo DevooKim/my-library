@@ -149,7 +149,14 @@ func guardHandler(guard *auth.Guard, next http.Handler) http.Handler {
 			h.Set("Cache-Control", "no-store")
 		}
 		if !public(p) {
-			if _, ok := guard.FromRequest(r); !ok {
+			_, err := guard.Authenticate(r)
+			var limited *auth.LimitedError
+			switch {
+			case errors.As(err, &limited):
+				h.Set("Retry-After", strconv.Itoa(int(math.Ceil(limited.RetryAfter.Seconds()))))
+				problem(w, http.StatusTooManyRequests, "Too Many Requests", "잠시 뒤 다시 시도해 주세요.")
+				return
+			case err != nil:
 				problem(w, http.StatusUnauthorized, "Unauthorized", "로그인이 필요해요.")
 				return
 			}

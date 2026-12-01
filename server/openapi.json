@@ -1534,6 +1534,12 @@
             "$ref": "#/components/schemas/ManualWork",
             "description": "Required when source is manual, forbidden otherwise."
           },
+          "platform": {
+            "description": "Where it was watched (e.g. 넷플릭스), stored like a later edit of the entry and copied to round 1. Empty or absent keeps the automatic choice of a sole streaming platform.",
+            "maxLength": 40,
+            "pattern": "^[^\\r\\n]*$",
+            "type": "string"
+          },
           "rating": {
             "format": "int64",
             "maximum": 10,
@@ -2383,6 +2389,110 @@
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "ShareLinkRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/ShareLinkRequest.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "input": {
+            "description": "Share sheet text with a link, as sent. Never logged or stored.",
+            "maxLength": 2000,
+            "type": "string"
+          },
+          "platform": {
+            "description": "Where it was watched. Empty uses the platform detected from the link.",
+            "maxLength": 40,
+            "pattern": "^[^\\r\\n]*$",
+            "type": "string"
+          },
+          "rating": {
+            "format": "int64",
+            "maximum": 10,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "review": {
+            "maxLength": 1000,
+            "pattern": "^[^\\r\\n]*$",
+            "type": "string"
+          },
+          "status": {
+            "description": "Defaults to done with a rating, wishlist without.",
+            "enum": [
+              "wishlist",
+              "in_progress",
+              "done",
+              "dropped"
+            ],
+            "type": "string"
+          },
+          "title": {
+            "description": "Title to use instead of reading the page.",
+            "maxLength": 300,
+            "pattern": "^[^\\r\\n]*$",
+            "type": "string"
+          },
+          "url": {
+            "description": "The shared http(s) link. One of url or input is required.",
+            "maxLength": 2000,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "ShareLinkResult": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/ShareLinkResult.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "created": {
+            "type": "boolean"
+          },
+          "detectedPlatform": {
+            "description": "Platform recognized from the link's host (or the AI), e.g. 넷플릭스. Stored on a new entry unless platform was given.",
+            "type": "string"
+          },
+          "matchedBy": {
+            "description": "youtube/tmdb_url: the link named the item. metadata_fetch: the page title matched. llm_search: the AI-normalized title matched. text_search: the given title or share text matched. manual: nothing matched; registered as a manual work keyed by the link, so sharing it again returns the same work.",
+            "enum": [
+              "youtube",
+              "tmdb_url",
+              "metadata_fetch",
+              "llm_search",
+              "text_search",
+              "manual"
+            ],
+            "type": "string"
+          },
+          "undoToken": {
+            "description": "As in register-work: only for a new work.",
+            "type": "string"
+          },
+          "work": {
+            "$ref": "#/components/schemas/Work"
+          }
+        },
+        "required": [
+          "work",
+          "created",
+          "matchedBy"
+        ],
         "type": "object"
       },
       "Stats": {
@@ -4182,6 +4292,118 @@
           }
         },
         "summary": "Post API works"
+      }
+    },
+    "/api/works/from-link": {
+      "post": {
+        "description": "For share sheets and scripts (session cookie or Authorization: Bearer API_TOKEN). Send url or input (share text with a link), optionally title and the register-work record fields. YouTube and themoviedb.org movie/tv/season links register that item directly. Other links: the platform comes from the host (netflix, tving, coupangplay, wavve, disneyplus, watcha, tv.apple.com); allowlisted HTTPS pages are read for their title (5s, 128KB, public IPs only); with AI on, the fast model may normalize the title; then the regular movie/TV search picks a match. Without a match it registers a manual work keyed by the link, so the same link returns the same work. 201 new, 200 existing (unchanged). 422 when no title can be found.",
+        "operationId": "register-from-link",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShareLinkRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShareLinkResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "415": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unsupported Media Type"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Post API works from link",
+        "tags": [
+          "share"
+        ]
       }
     },
     "/api/works/{id}": {

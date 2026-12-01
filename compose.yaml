@@ -16,6 +16,8 @@ services:
       DATA_DIR: /data
       PORT: "8080"
       COOKIE_SECURE: ${COOKIE_SECURE:-auto}
+      # Optional Bearer token for scripts (iPhone shortcut). Empty disables it; set it to 32+ random characters.
+      API_TOKEN: ${API_TOKEN:-}
       TZ: ${TZ:-Asia/Seoul}
       TMDB_API_KEY: ${TMDB_API_KEY:-}
       TMDB_READ_TOKEN: ${TMDB_READ_TOKEN:-}
