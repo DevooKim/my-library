@@ -101,6 +101,17 @@ func restore(args []string) error {
 	return nil
 }
 
+// stopBackground cancels the job worker and report scheduler, stops the daily
+// suggestion generation, and returns only after all of them have finished.
+// hub.Close is safe to call again after the HTTP shutdown hook already ran it.
+func stopBackground(stopWorker, closeHub func(), done ...<-chan struct{}) {
+	stopWorker()
+	closeHub()
+	for _, c := range done {
+		<-c
+	}
+}
+
 func run() error {
 	// Refuse to serve without login configured.
 	authCfg, err := auth.FromEnv(os.Getenv)
@@ -170,11 +181,10 @@ func run() error {
 		defer close(reportsDone)
 		reports.Run(workerCtx)
 	}()
-	defer func() {
-		stopWorker()
-		<-workerDone
-		<-reportsDone
-	}()
+	// Everything that can still write to the database stops here, before the
+	// deferred conn.Close. The HTTP shutdown hook runs hub.Close on its own
+	// goroutine and is not awaited, so it cannot be the only place that waits.
+	defer stopBackground(stopWorker, hub.Close, workerDone, reportsDone)
 
 	server := &http.Server{
 		Addr: ":" + port,

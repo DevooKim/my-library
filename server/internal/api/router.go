@@ -46,8 +46,10 @@ type Options struct {
 	// LinkFetcher reads shared pages for POST /api/works/from-link. nil skips
 	// page reads (tests inject a mock; main wires the SSRF-safe linkmeta fetcher).
 	LinkFetcher library.LinkFetcher
-	// Now is the clock quick parse reads relative dates against; nil is time.Now.
+	// Now is used by quick parse and daily suggestions; nil is time.Now.
 	Now func() time.Time
+	// SuggestionsLoc sets the daily rollover timezone; nil is time.Local.
+	SuggestionsLoc *time.Location
 }
 
 // OpenAPI builds the same contract as the HTTP server without opening a database.

@@ -602,8 +602,8 @@ svg.platform-mark { width: 16px; height: 16px; background: none; }
 .curator-form input::placeholder { color: var(--faint); }
 .curator-send { flex: none; display: grid; place-items: center; width: 42px; height: 42px; border: 0; border-radius: var(--r-control); background: var(--amber); color: var(--amber-ink); }
 .curator-send:disabled { background: var(--s3); color: var(--faint); cursor: not-allowed; }
-.curator-chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
-.curator-chip { min-height: 36px; padding: 4px 12px; border: 1px solid var(--line2); border-radius: var(--r-control); background: none; color: var(--soft); font: inherit; font-size: 14px; }
+.curator-chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; min-height: 36px; }
+.curator-chip { min-height: 36px; max-width: 100%; overflow-wrap: anywhere; padding: 4px 12px; border: 1px solid var(--line2); border-radius: var(--r-control); background: none; color: var(--soft); font: inherit; font-size: 14px; }
 .curator-chip:hover { border-color: var(--faint); color: var(--ink); }
 .curator-results, .curator-shelf, .curator-page > .curator-note { width: min(820px, 100%); margin-inline: auto; }
 .curator-results { display: grid; gap: 14px; margin-top: 10px; min-width: 0; }

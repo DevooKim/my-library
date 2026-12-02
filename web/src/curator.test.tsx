@@ -46,6 +46,13 @@ let answers: (CurateResult | 'error' | 'down')[]
 const curateBodies: unknown[] = []
 let fetches: string[] = []
 let removeFails: boolean
+const exampleQuestions = ['가볍게 90분 이내', '여운 남는 영화', '인터스텔라 같은 영화 찾아줘']
+const dailyQuestions = ['퇴근 뒤 볼 짧은 영화', '잔잔한 SF 영화', '새로운 주말 드라마']
+const suggestionPath = '/api/ai/suggestions'
+let suggestions: string[] | 'error'
+let suggestionGate: Promise<void> | undefined
+const suggestionCalls = () => fetches.filter((request) => request === `GET ${suggestionPath}`)
+const suggestionLabels = () => within(screen.getByRole('group', { name: '예시 질문' })).queryAllByRole('button').map((chip) => chip.textContent)
 
 async function fakeFetch(input: Parameters<typeof fetch>[0], init?: RequestInit) {
   const request = input instanceof Request ? input : new Request(String(input), init)
@@ -53,6 +60,11 @@ async function fakeFetch(input: Parameters<typeof fetch>[0], init?: RequestInit)
   fetches.push(`${request.method} ${url.pathname}`)
   if (url.pathname === '/api/auth/session') return Response.json({ authenticated: true })
   if (url.pathname === '/api/ai/status') return Response.json(status)
+  if (url.pathname === suggestionPath) {
+    await suggestionGate
+    if (suggestions === 'error') return Response.json({ status: 503 }, { status: 503 })
+    return Response.json({ source: 'ai', suggestions })
+  }
   if (url.pathname === '/api/ai/messages') return Response.json({ messages })
   const removal = /^\/api\/ai\/messages\/(\d+)$/.exec(url.pathname)
   if (removal && request.method === 'DELETE') {
@@ -91,6 +103,8 @@ beforeEach(() => {
   curateBodies.length = 0
   fetches = []
   removeFails = false
+  suggestions = exampleQuestions
+  suggestionGate = undefined
   vi.stubGlobal('fetch', vi.fn(fakeFetch))
   vi.stubGlobal('scrollTo', vi.fn())
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
@@ -210,7 +224,7 @@ describe('AI 큐레이터', () => {
     expect(beams('active')).toHaveLength(1)
     expect(beams('active')[0]?.classList.contains('curator-field')).toBe(true)
     expect(screen.getByRole('region', { name: '추천' }).getAttribute('aria-busy')).toBe('true')
-    expect(screen.getByRole('button', { name: '가볍게 90분 이내' }).hasAttribute('disabled')).toBe(false)
+    expect((await screen.findByRole('button', { name: '가볍게 90분 이내' })).hasAttribute('disabled')).toBe(false)
     expect(screen.getByRole('button', { name: '묻기' }).hasAttribute('disabled')).toBe(true)
     expect(document.querySelectorAll('.curator-sk-art')).toHaveLength(3)
     release()
@@ -291,14 +305,16 @@ describe('AI 큐레이터', () => {
     expect(screen.queryByRole('alert')).toBeNull()
   })
 
-  it('예시 칩은 요청 없이 입력창에 문장을 넣고 끝에 커서를 둔다', async () => {
+  it('서버 예시 칩은 추천 요청 없이 입력창에 문장을 넣고 끝에 커서를 둔다', async () => {
+    suggestions = dailyQuestions
     const { user } = open('/curator')
     const input = await screen.findByRole<HTMLInputElement>('textbox', { name: '질문' })
     await user.type(input, '있던 글자')
-    await user.click(screen.getByRole('button', { name: '인터스텔라 같은 영화 찾아줘' }))
-    expect(input.value).toBe('인터스텔라 같은 영화 찾아줘')
+    await user.click(await screen.findByRole('button', { name: dailyQuestions[0] }))
+    expect(suggestionLabels()).toEqual(dailyQuestions)
+    expect(input.value).toBe(dailyQuestions[0])
     expect(document.activeElement).toBe(input)
-    expect([input.selectionStart, input.selectionEnd]).toEqual([15, 15])
+    expect([input.selectionStart, input.selectionEnd]).toEqual([dailyQuestions[0]!.length, dailyQuestions[0]!.length])
     expect(curateBodies).toEqual([])
     expect(fetches.filter((f) => f.endsWith('/api/ai/curate'))).toHaveLength(0)
     expect(screen.queryByRole('region', { name: '추천' })).toBeNull()
@@ -308,8 +324,55 @@ describe('AI 큐레이터', () => {
     // The person can edit the sentence, then send it with Enter.
     await user.type(input, ' 추천해줘{Enter}')
     expect(await screen.findByText('우주 이야기로 골랐어요.')).toBeTruthy()
-    expect(curateBodies).toEqual([{ prompt: '인터스텔라 같은 영화 찾아줘 추천해줘' }])
+    expect(curateBodies).toEqual([{ prompt: `${dailyQuestions[0]} 추천해줘` }])
     expect(input.value).toBe('')
+    expect(suggestionLabels()).toEqual(dailyQuestions)
+    expect(suggestionCalls()).toHaveLength(1)
+  })
+
+  it('응답을 기다리는 동안에는 고정 예시를 먼저 띄우지 않는다', async () => {
+    suggestions = dailyQuestions
+    let release = () => {}
+    suggestionGate = new Promise<void>((resolve) => { release = resolve })
+    open('/curator')
+    await vi.waitFor(() => expect(suggestionCalls()).toHaveLength(1))
+    expect(suggestionLabels()).toEqual([])
+    release()
+    await screen.findByRole('button', { name: dailyQuestions[0] })
+    expect(suggestionLabels()).toEqual(dailyQuestions)
+  })
+
+  it('예시 요청에 실패하면 고정 문장을 쓴다', async () => {
+    suggestions = 'error'
+    open('/curator')
+    await screen.findByRole('button', { name: exampleQuestions[0] })
+    expect(suggestionLabels()).toEqual(exampleQuestions)
+    expect(suggestionCalls()).toHaveLength(1)
+  })
+
+  it('한 방문 동안 예시를 유지하고 한 시간이 지난 뒤 다시 들어와야 새로 읽는다', async () => {
+    const { client, router } = open('/curator')
+    await screen.findByRole('button', { name: exampleQuestions[0] })
+    suggestions = dailyQuestions
+    const leave = () => act(() => router.navigate({ to: '/works/$id', params: { id: 'w-recipe' } }))
+    const enter = () => act(() => router.navigate({ to: '/curator' }))
+    await leave()
+    await enter()
+    await screen.findByRole('button', { name: exampleQuestions[0] })
+    expect(suggestionCalls()).toHaveLength(1)
+
+    const now = Date.now.bind(Date)
+    vi.spyOn(Date, 'now').mockImplementation(() => now() + 60 * 60 * 1000 + 1)
+    fireEvent.focus(window)
+    // Even a change elsewhere in the shared cache doesn't alter the mounted chips.
+    act(() => client.setQueryData(['ai-suggestions'], dailyQuestions, { updatedAt: now() }))
+    expect(suggestionLabels()).toEqual(exampleQuestions)
+    expect(suggestionCalls()).toHaveLength(1)
+    await leave()
+    await enter()
+    await screen.findByRole('button', { name: dailyQuestions[0] })
+    expect(suggestionLabels()).toEqual(dailyQuestions)
+    expect(suggestionCalls()).toHaveLength(2)
   })
 
   it('칩은 묻는 중에도 눌러 입력창에 넣을 수 있고, 묻기 버튼은 잠겨 있다', async () => {
@@ -318,7 +381,7 @@ describe('AI 큐레이터', () => {
     const input = await screen.findByRole<HTMLInputElement>('textbox', { name: '질문' })
     await user.type(input, '첫 질문{Enter}')
     await screen.findByText('고르는 중…')
-    const chip = screen.getByRole('button', { name: '여운 남는 영화' })
+    const chip = await screen.findByRole('button', { name: '여운 남는 영화' })
     expect(chip.hasAttribute('disabled')).toBe(false)
     await user.click(chip)
     expect(input.value).toBe('여운 남는 영화')

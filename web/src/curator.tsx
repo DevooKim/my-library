@@ -5,7 +5,7 @@ import { ArrowUp, Clock, RotateCw, Sparkles, X } from 'lucide-react'
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import { flushSync } from 'react-dom'
 import type { FormEvent, KeyboardEvent, ReactNode, SyntheticEvent } from 'react'
-import { aiMessagesQuery, aiStatusQuery, ApiError, curate, deleteAIMessage, worksQuery } from './api'
+import { aiMessagesQuery, aiStatusQuery, aiSuggestionsQuery, ApiError, curate, deleteAIMessage, worksQuery } from './api'
 import type { AIMessage, CurateResult, SearchItem, Work } from './api'
 import { ArtLayer, Artwork, artworkColor } from './artwork'
 import { DiscoverPoster } from './catalog-preview'
@@ -28,7 +28,6 @@ const failureText: Record<Kind, string> = {
   network: 'AI 서버에 닿지 않아요.',
 }
 
-const examples = ['가볍게 90분 이내', '여운 남는 영화', '인터스텔라 같은 영화 찾아줘']
 const maxPrompt = 300
 // The light belongs to the AI and appears only on the question box (SPEC §7.1 exception).
 const beam = { colorVariant: 'colorful', strength: 1, theme: 'dark', borderRadius: 16 } as const
@@ -431,6 +430,24 @@ function HistoryDrawer({ messages, failed, busy, onClose, onAgain }: {
   </dialog>
 }
 
+function SuggestionChips({ ready, onFill }: { ready: boolean; onFill: (text: string) => void }) {
+  const client = useQueryClient()
+  const [suggestions, setSuggestions] = useState<string[]>()
+  useEffect(() => {
+    if (!ready) return
+    let current = true
+    // Read once per visit. Focus, cache updates and asking a question cannot change these chips.
+    void client.fetchQuery(aiSuggestionsQuery).then((texts) => {
+      if (current) setSuggestions(texts)
+    }, () => { /* The auth boundary can cancel queries when leaving the protected app. */ })
+    return () => { current = false }
+  }, [client, ready])
+  return <div className="curator-chips" role="group" aria-label="예시 질문">
+    {suggestions?.map((text) => <button key={text} type="button" className="curator-chip"
+      onClick={() => onFill(text)}>{text}</button>)}
+  </div>
+}
+
 // The AI curator: one question box, the answer below it. Questions and answers stay on the
 // server (newest 40) and are read back only from the 기록 drawer.
 export function CuratorPage() {
@@ -537,10 +554,7 @@ export function CuratorPage() {
           </form>
         </BorderBeam>
       </BorderBeam>
-      <div className="curator-chips" role="group" aria-label="예시 질문">
-        {examples.map((example) => <button key={example} type="button" className="curator-chip"
-          onClick={() => fill(example)}>{example}</button>)}
-      </div>
+      <SuggestionChips ready={!status.isPending} onFill={fill} />
     </div>}
     {turn && !off ? <section className="curator-results" aria-label="추천" aria-busy={busy || undefined}>
       <AskedRow turn={turn} busy={busy} onAgain={() => void ask(turn.prompt, true)} />

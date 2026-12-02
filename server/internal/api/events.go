@@ -33,9 +33,10 @@ const (
 // Hub fans out events to SSE subscribers without ever blocking the publisher.
 // A subscriber that falls behind loses events rather than stalling the worker.
 type Hub struct {
-	mu     sync.Mutex
-	subs   map[chan WorkEvent]struct{}
-	closed bool
+	mu              sync.Mutex
+	subs            map[chan WorkEvent]struct{}
+	closed          bool
+	stopSuggestions func()
 }
 
 func NewHub() *Hub { return &Hub{subs: map[chan WorkEvent]struct{}{}} }
@@ -88,20 +89,21 @@ func (h *Hub) AIEvent(workID, status string) {
 	h.Publish(WorkEvent{WorkID: workID, Change: "ai", AIStatus: status})
 }
 
-// Close ends every stream so HTTP shutdown does not wait for them.
+// Close ends each stream and stops daily suggestion generation on HTTP shutdown.
 func (h *Hub) Close() {
 	if h == nil {
 		return
 	}
 	h.mu.Lock()
-	defer h.mu.Unlock()
-	if h.closed {
-		return
-	}
 	h.closed = true
 	for ch := range h.subs {
 		delete(h.subs, ch)
 		close(ch)
+	}
+	stop := h.stopSuggestions
+	h.mu.Unlock()
+	if stop != nil {
+		stop()
 	}
 }
 

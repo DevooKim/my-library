@@ -170,8 +170,9 @@ type Curator struct {
 	LLM       *llm.Client // nil reads as disabled
 	Providers Providers
 
-	mu    sync.Mutex
-	taste tasteEntry
+	tasteInit sync.Once
+	tasteGate chan struct{}
+	taste     tasteEntry
 }
 
 // tasteEntry caches one summary under the hash of everything it was made from
@@ -250,8 +251,14 @@ func (c *Curator) tasteSummary(ctx context.Context, q *db.Queries) (string, erro
 	sum := sha256.Sum256(fmt.Appendf(nil, "%s\x00%d\x00%s\x00%s", tastePrompt.Name, tastePrompt.Version, st.ModelFast, input))
 	key := hex.EncodeToString(sum[:])
 
-	c.mu.Lock()
-	defer c.mu.Unlock()
+	// A canceled caller must not queue behind a taste summary in progress.
+	c.tasteInit.Do(func() { c.tasteGate = make(chan struct{}, 1) })
+	select {
+	case c.tasteGate <- struct{}{}:
+		defer func() { <-c.tasteGate }()
+	case <-ctx.Done():
+		return "", fmt.Errorf("wait for taste summary: %w", ctx.Err())
+	}
 	if c.taste.key == key {
 		return c.taste.summary, nil
 	}

@@ -287,6 +287,31 @@ export async function curate(prompt: string, signal?: AbortSignal): Promise<Cura
   return curateResult(data)
 }
 
+const defaultSuggestions = ['가볍게 90분 이내', '여운 남는 영화', '인터스텔라 같은 영화 찾아줘']
+const suggestionInterval = 60 * 60 * 1000
+
+export const aiSuggestionsQuery = queryOptions({
+  queryKey: ['ai-suggestions'],
+  staleTime: suggestionInterval,
+  gcTime: suggestionInterval,
+  networkMode: 'always',
+  retry: false,
+  queryFn: async ({ signal }) => {
+    try {
+      const { data, response } = await api.GET('/api/ai/suggestions', { signal })
+      if (!response.ok || !Array.isArray(data?.suggestions) || data.suggestions.length !== 3 ||
+        !data.suggestions.every((text) => typeof text === 'string' && text.trim())) {
+        return defaultSuggestions
+      }
+      return data.suggestions
+    } catch (error) {
+      if (signal.aborted) throw error
+      // Cache failures too, so returning immediately doesn't repeatedly retry.
+      return defaultSuggestions
+    }
+  },
+})
+
 export const aiMessagesQuery = queryOptions({
   queryKey: ['ai-messages'],
   retry: false,

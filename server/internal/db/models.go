@@ -15,6 +15,13 @@ type AiMessage struct {
 	ResultJson string
 }
 
+type AiSuggestion struct {
+	ID              int64
+	LocalDate       string
+	CreatedAt       string
+	SuggestionsJson string
+}
+
 type AiSummary struct {
 	ID            string
 	WorkID        string
