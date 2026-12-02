@@ -16,3 +16,6 @@ SELECT id, created_at, prompt, result_json
 FROM ai_messages
 ORDER BY id DESC
 LIMIT 40;
+
+-- name: DeleteAIMessage :exec
+DELETE FROM ai_messages WHERE id = sqlc.arg(id);

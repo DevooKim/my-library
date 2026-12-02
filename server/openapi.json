@@ -3324,6 +3324,51 @@
         "summary": "Get API ai messages"
       }
     },
+    "/api/ai/messages/{id}": {
+      "delete": {
+        "description": "Deletes one stored curator question and answer. 204 even when it is already gone, so a repeated press ends the same way. Other answers stay.",
+        "operationId": "delete-ai-message",
+        "parameters": [
+          {
+            "description": "Stored answer id from list-ai-messages.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Stored answer id from list-ai-messages.",
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Delete API ai messages by ID"
+      }
+    },
     "/api/ai/quick-parse": {
       "post": {
         "description": "Only when the person picks 'AI로 해석': the fast model extracts up to 3 works (title, type, year, status, rating 1-10, verbatim review, date) from the text; the server then matches each title with the regular provider search. Nothing is stored except llm_calls metadata; save through register-work. Disabled or not configured: state says so and nothing is sent. A failed or timed-out call answers state failed with errorKind.",

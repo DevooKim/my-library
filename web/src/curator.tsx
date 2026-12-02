@@ -1,10 +1,11 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useRouter, useRouterState } from '@tanstack/react-router'
 import { BorderBeam } from 'border-beam'
-import { ArrowUp, Clock, Sparkles, X } from 'lucide-react'
+import { ArrowUp, Clock, RotateCw, Sparkles, X } from 'lucide-react'
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
+import { flushSync } from 'react-dom'
 import type { FormEvent, KeyboardEvent, ReactNode, SyntheticEvent } from 'react'
-import { aiMessagesQuery, aiStatusQuery, ApiError, curate, worksQuery } from './api'
+import { aiMessagesQuery, aiStatusQuery, ApiError, curate, deleteAIMessage, worksQuery } from './api'
 import type { AIMessage, CurateResult, SearchItem, Work } from './api'
 import { ArtLayer, Artwork, artworkColor } from './artwork'
 import { DiscoverPoster } from './catalog-preview'
@@ -36,6 +37,8 @@ interface Turn {
   prompt: string
   result?: CurateResult
   failed?: string
+  // Waiting for a fresh answer to a question that was already answered (다시 추천).
+  again?: boolean
 }
 
 // An answer belongs to the history entry it arrived in: back/forward to that entry draws it
@@ -170,6 +173,24 @@ function Failure({ text, retry }: { text: string; retry: () => void }) {
   </div>
 }
 
+// 다시 추천 shows on an arrived answer, with cards or with "no match"; failures already have 다시 시도.
+function canAskAgain(turn: Turn) {
+  if (turn.failed) return false
+  if (!turn.result) return turn.again === true
+  const result = turn.result
+  return result.state === 'ok' && !(result.catalogFailed && ranked(result).length === 0)
+}
+
+// The asked sentence shrinks; the button stays on one line at its right end.
+function AskedRow({ turn, busy, onAgain }: { turn: Turn; busy: boolean; onAgain: () => void }) {
+  return <div className="curator-askrow">
+    <p className="curator-asked">{turn.prompt}</p>
+    {canAskAgain(turn) && <button type="button" className="curator-redo" disabled={busy} onClick={onAgain}>
+      <RotateCw size={14} aria-hidden="true" />다시 추천
+    </button>}
+  </div>
+}
+
 function AnswerBody({ turn, retry }: { turn: Turn; retry: () => void }) {
   const result = turn.result
   if (turn.failed) return <Failure text={turn.failed} retry={retry} />
@@ -228,18 +249,25 @@ function historyNote(result: CurateResult, count: number) {
   return count ? '' : '맞는 작품을 찾지 못했어요.'
 }
 
-function HistoryItem({ message, open, busy, onToggle, onAgain }: {
-  message: AIMessage; open: boolean; busy: boolean; onToggle: () => void; onAgain: () => void;
+// The delete confirmation of one history item: asking, waiting for the server, or failed.
+interface Removal { id: number; phase: 'confirm' | 'busy' | 'error' }
+
+function HistoryItem({ message, open, busy, removal, onToggle, onAgain, onRemove, onConfirm, onKeep }: {
+  message: AIMessage; open: boolean; busy: boolean; removal: Removal | null;
+  onToggle: () => void; onAgain: () => void; onRemove: () => void; onConfirm: () => void; onKeep: () => void;
 }) {
   const bodyId = useId()
+  const askId = useId()
+  const promptId = useId()
+  const removing = removal?.phase === 'busy'
   const [selected, setSelected] = useState(0)
   const entries = ranked(message.result)
   const chosen = entries[selected] ?? entries[0]
   const note = historyNote(message.result, entries.length)
   return <li className={`curator-hitem${open ? ' open' : ''}`}>
-    <button type="button" className="curator-hhead" aria-expanded={open} aria-controls={open ? bodyId : undefined} onClick={onToggle}>
+    <button type="button" className="curator-hhead" data-head={message.id} aria-expanded={open} aria-controls={open ? bodyId : undefined} onClick={onToggle}>
       <span className="curator-htext">
-        <span className="curator-hq">{message.prompt}</span>
+        <span id={promptId} className="curator-hq">{message.prompt}</span>
         <time dateTime={message.createdAt}>{historyTime.format(new Date(message.createdAt))}</time>
       </span>
       {!open && entries.length > 0 && <span className="curator-trio" aria-hidden="true">
@@ -259,7 +287,17 @@ function HistoryItem({ message, open, busy, onToggle, onAgain }: {
         <span className="curator-meta">{entryMeta(chosen)}</span>
         <p className="curator-why">{chosen.reason}</p>
       </div>}
-      <button type="button" className="curator-again" disabled={busy} onClick={onAgain}>지금 다시 묻기</button>
+      {removal ? <div className="curator-hactions" role="group" aria-labelledby={`${promptId} ${askId}`}>
+        <span id={askId} className="curator-hconfirm">이 기록을 지울까요?</span>
+        <span className="curator-hconfirm-buttons">
+          <button type="button" className="curator-yes" data-confirm={message.id} disabled={removing} onClick={onConfirm}>지우기</button>
+          <button type="button" className="curator-no" data-keep={message.id} disabled={removing} onClick={onKeep}>취소</button>
+        </span>
+      </div> : <div className="curator-hactions">
+        <button type="button" className="curator-again" disabled={busy} onClick={onAgain}>지금 다시 묻기</button>
+        <button type="button" className="curator-del" data-del={message.id} onClick={onRemove}>삭제</button>
+      </div>}
+      {removal?.phase === 'error' && <p className="curator-error" role="alert">지우지 못했어요. 다시 해 주세요.</p>}
     </div>}
   </li>
 }
@@ -272,7 +310,20 @@ function HistoryDrawer({ messages, failed, busy, onClose, onAgain }: {
   const dialog = useRef<HTMLDialogElement>(null)
   const close = useRef<HTMLButtonElement>(null)
   const headId = useId()
+  const client = useQueryClient()
   const [open, setOpen] = useState<number | null>(null)
+  const [removal, setRemoval] = useState<Removal | null>(null)
+  // Where focus goes once the next render has put the element there (a button that is replaced
+  // or removed would otherwise drop it on the page behind the drawer).
+  const focusNext = useRef<string | null>(null)
+  const keepCancel = useRef(false)
+  useEffect(() => {
+    const selector = focusNext.current
+    const target = selector ? dialog.current?.querySelector<HTMLElement>(selector) : null
+    if (!target) return
+    focusNext.current = null
+    target.focus()
+  })
   useEffect(() => {
     const element = dialog.current
     if (!element) return
@@ -291,13 +342,54 @@ function HistoryDrawer({ messages, failed, busy, onClose, onAgain }: {
       unlock()
     }
   }, [])
+  const ask = (id: number) => {
+    focusNext.current = `[data-keep="${id}"]`
+    setRemoval({ id, phase: 'confirm' })
+  }
+  const keep = (id: number) => {
+    focusNext.current = `[data-del="${id}"]`
+    setRemoval(null)
+  }
+  const remove = async (id: number) => {
+    setRemoval({ id, phase: 'busy' })
+    try {
+      await deleteAIMessage(id)
+    } catch {
+      focusNext.current = `[data-confirm="${id}"]`
+      setRemoval({ id, phase: 'error' })
+      return
+    }
+    // Focus goes to the next entry, then the previous one, then the close button.
+    const list = messages ?? []
+    const at = list.findIndex((message) => message.id === id)
+    const neighbor = list[at + 1] ?? list[at - 1]
+    focusNext.current = neighbor ? `[data-head="${neighbor.id}"]` : '[data-close]'
+    setRemoval(null)
+    setOpen((current) => current === id ? null : current)
+    client.setQueryData<AIMessage[]>(aiMessagesQuery.queryKey, (old) => old?.filter((message) => message.id !== id))
+    void client.invalidateQueries({ queryKey: aiMessagesQuery.queryKey })
+  }
+  // Esc backs out of a delete confirmation before it closes the drawer. A request already in
+  // flight swallows it.
+  const escape = () => {
+    if (!removal) return false
+    if (removal.phase !== 'busy') keep(removal.id)
+    return true
+  }
   const onCancel = (event: SyntheticEvent<HTMLDialogElement>) => {
     event.preventDefault()
+    if (keepCancel.current || escape()) return
     onClose()
   }
   const onKeyDown = (event: KeyboardEvent<HTMLDialogElement>) => {
     if (event.key === 'Escape') {
       event.preventDefault()
+      if (escape()) {
+        // A browser may still send the dialog's cancel event for the same key press.
+        keepCancel.current = true
+        setTimeout(() => { keepCancel.current = false }, 0)
+        return
+      }
       onClose()
       return
     }
@@ -318,14 +410,21 @@ function HistoryDrawer({ messages, failed, busy, onClose, onAgain }: {
     <div className="curator-drawer-in">
       <div className="curator-drawer-head">
         <h2 id={headId}>기록</h2>
-        <button ref={close} type="button" className="curator-x" aria-label="닫기" onClick={onClose}><X size={18} aria-hidden="true" /></button>
+        <button ref={close} type="button" className="curator-x" data-close aria-label="닫기" onClick={onClose}><X size={18} aria-hidden="true" /></button>
       </div>
       {failed && <p className="curator-hint" role="status">기록을 불러오지 못했어요.</p>}
       {!messages && !failed && <p className="curator-hint" role="status">불러오는 중…</p>}
       {messages && messages.length === 0 && <p className="curator-hint">물어본 질문이 여기에 남아요.</p>}
       {messages && messages.length > 0 && <ul className="curator-hlist">
         {messages.map((message) => <HistoryItem key={message.id} message={message} open={open === message.id} busy={busy}
-          onToggle={() => setOpen(open === message.id ? null : message.id)} onAgain={() => onAgain(message.prompt)} />)}
+          removal={removal?.id === message.id ? removal : null}
+          onToggle={() => {
+            if (removal?.phase === 'busy') return
+            setRemoval(null)
+            setOpen(open === message.id ? null : message.id)
+          }}
+          onAgain={() => onAgain(message.prompt)} onRemove={() => ask(message.id)}
+          onConfirm={() => void remove(message.id)} onKeep={() => keep(message.id)} />)}
       </ul>}
       <p className="curator-foot">최근 40개까지 이 서버에 남아요.</p>
     </div>
@@ -358,6 +457,7 @@ export function CuratorPage() {
   const drawerButton = useRef<HTMLButtonElement>(null)
   const drawerWasOpen = useRef(false)
   const inputId = useId()
+  const field = useRef<HTMLInputElement>(null)
   const off = status.data && (!status.data.enabled || !status.data.configured)
     ? (status.data.enabled ? 'not_configured' : 'disabled') : null
 
@@ -369,11 +469,11 @@ export function CuratorPage() {
     }
   }, [drawer])
 
-  const ask = async (prompt: string) => {
+  const ask = async (prompt: string, again = false) => {
     const trimmed = prompt.trim()
     if (!trimmed || busy) return
     const startedIn = router.state.location.state.__TSR_key
-    setPending({ prompt: trimmed })
+    setPending({ prompt: trimmed, again })
     setBusy(true)
     let done: Turn
     try {
@@ -400,6 +500,14 @@ export function CuratorPage() {
     setText('')
     void ask(value)
   }
+  // A chip only fills the box: the person may edit the sentence before sending it.
+  const fill = (example: string) => {
+    flushSync(() => setText(example))
+    const input = field.current
+    if (!input) return
+    input.focus()
+    input.setSelectionRange(example.length, example.length)
+  }
   const again = (prompt: string) => {
     setDrawer(false)
     void ask(prompt)
@@ -421,7 +529,7 @@ export function CuratorPage() {
         <BorderBeam {...beam} size="md" active={glow && busy} className="curator-field">
           <form className="curator-form" onSubmit={submit}>
             <label htmlFor={inputId} className="sr-only">질문</label>
-            <input id={inputId} type="text" value={text} maxLength={maxPrompt} autoComplete="off" placeholder="오늘은 뭘 볼까"
+            <input ref={field} id={inputId} type="text" value={text} maxLength={maxPrompt} autoComplete="off" placeholder="오늘은 뭘 볼까"
               onChange={(event) => setText(event.target.value.replace(/[\r\n]/g, ' '))} />
             <button type="submit" className="curator-send" aria-label="묻기" disabled={busy} aria-busy={busy || undefined}>
               <ArrowUp size={18} aria-hidden="true" />
@@ -430,12 +538,12 @@ export function CuratorPage() {
         </BorderBeam>
       </BorderBeam>
       <div className="curator-chips" role="group" aria-label="예시 질문">
-        {examples.map((example) => <button key={example} type="button" className="curator-chip" disabled={busy}
-          onClick={() => void ask(example)}>{example}</button>)}
+        {examples.map((example) => <button key={example} type="button" className="curator-chip"
+          onClick={() => fill(example)}>{example}</button>)}
       </div>
     </div>}
     {turn && !off ? <section className="curator-results" aria-label="추천" aria-busy={busy || undefined}>
-      <p className="curator-asked">{turn.prompt}</p>
+      <AskedRow turn={turn} busy={busy} onAgain={() => void ask(turn.prompt, true)} />
       <AnswerBody turn={turn} retry={() => void ask(turn.prompt)} />
     </section> : !turn && <WishShelf works={works.data ?? []} />}
     {drawer && <HistoryDrawer messages={history.data} failed={history.isError} busy={busy}

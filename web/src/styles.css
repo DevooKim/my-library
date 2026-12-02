@@ -604,11 +604,14 @@ svg.platform-mark { width: 16px; height: 16px; background: none; }
 .curator-send:disabled { background: var(--s3); color: var(--faint); cursor: not-allowed; }
 .curator-chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 .curator-chip { min-height: 36px; padding: 4px 12px; border: 1px solid var(--line2); border-radius: var(--r-control); background: none; color: var(--soft); font: inherit; font-size: 14px; }
-.curator-chip:hover:not(:disabled) { border-color: var(--faint); color: var(--ink); }
-.curator-chip:disabled { color: var(--faint); cursor: not-allowed; }
+.curator-chip:hover { border-color: var(--faint); color: var(--ink); }
 .curator-results, .curator-shelf, .curator-page > .curator-note { width: min(820px, 100%); margin-inline: auto; }
 .curator-results { display: grid; gap: 14px; margin-top: 10px; min-width: 0; }
-.curator-asked { margin: 0; color: var(--dim); font-size: 14px; overflow-wrap: anywhere; }
+.curator-askrow { display: flex; align-items: center; gap: 4px 12px; min-width: 0; }
+.curator-asked { flex: 1 1 0; min-width: 0; margin: 0; color: var(--dim); font-size: 14px; overflow-wrap: anywhere; }
+.curator-redo { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 2px; border: 0; background: none; color: var(--dim); font: inherit; font-size: 14px; font-weight: 700; white-space: nowrap; }
+.curator-redo:hover:not(:disabled) { color: var(--ink); }
+.curator-redo:disabled { color: var(--faint); cursor: not-allowed; }
 .curator-message { margin: 0; color: var(--ink); font-size: 17px; font-weight: 500; line-height: 1.5; text-wrap: pretty; overflow-wrap: anywhere; }
 .curator-status { display: inline-flex; align-items: center; gap: 8px; margin: 0; color: var(--soft); font-size: 15px; }
 .curator-hint { margin: 0; color: var(--dim); font-size: 14px; }
@@ -674,6 +677,16 @@ a.curator-card:hover .curator-title { text-decoration: underline; text-underline
 .curator-hlink { color: inherit; }
 .curator-hlink:hover { text-decoration: underline; text-underline-offset: 3px; }
 .curator-drawer .curator-why { margin-top: 4px; }
+.curator-hactions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 14px; min-width: 0; }
+.curator-hconfirm { color: var(--soft); font-size: 14px; }
+.curator-hconfirm-buttons { display: inline-flex; gap: 18px; margin-left: auto; }
+.curator-del, .curator-yes, .curator-no { min-height: 36px; padding: 0; border: 0; background: none; font: inherit; font-size: 14px; font-weight: 700; }
+.curator-del { color: var(--dim); }
+.curator-del:hover { color: var(--soft); }
+.curator-yes { color: var(--err); }
+.curator-no { color: var(--soft); }
+.curator-yes:hover:not(:disabled), .curator-no:hover:not(:disabled) { text-decoration: underline; text-underline-offset: 3px; }
+.curator-yes:disabled, .curator-no:disabled { color: var(--faint); cursor: not-allowed; }
 .curator-again { justify-self: start; min-height: 36px; padding: 0; border: 0; background: none; color: var(--amber); font: inherit; font-size: 14px; font-weight: 700; }
 .curator-again:hover:not(:disabled) { text-decoration: underline; text-underline-offset: 3px; }
 .curator-again:disabled { color: var(--faint); cursor: not-allowed; }

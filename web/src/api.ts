@@ -297,6 +297,12 @@ export const aiMessagesQuery = queryOptions({
   },
 })
 
+// One stored answer. The server answers 204 even when it is already gone.
+export async function deleteAIMessage(id: number): Promise<void> {
+  const { response } = await api.DELETE('/api/ai/messages/{id}', { params: { path: { id } } })
+  if (!response.ok) throw new ApiError(response.status)
+}
+
 export type ReportList = Omit<components['schemas']['ReportList'], '$schema'>
 export type Report = Omit<components['schemas']['Report'], '$schema'>
 export type ReportStats = components['schemas']['ReportStats']

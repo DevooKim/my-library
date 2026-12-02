@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"log"
+	"net/http"
 	"slices"
 	"time"
 
@@ -39,6 +40,10 @@ type aiMessageList struct {
 }
 
 type aiMessageListOutput struct{ Body aiMessageList }
+
+type aiMessagePathInput struct {
+	ID int64 `path:"id" doc:"Stored answer id from list-ai-messages."`
+}
 
 func registerCurate(api huma.API, conn *sql.DB, opts Options) {
 	// One curator per server so the taste summary cache lives across requests.
@@ -92,6 +97,17 @@ func registerCurate(api huma.API, conn *sql.DB, opts Options) {
 		op.OperationID = "list-ai-messages"
 		op.Description = "Newest 40 curator questions and answers. Reviews, descriptions and keys are not in the stored answer."
 		op.Errors = []int{500}
+	})
+	huma.Delete(api, "/api/ai/messages/{id}", func(ctx context.Context, in *aiMessagePathInput) (*struct{}, error) {
+		if err := db.New(conn).DeleteAIMessage(ctx, in.ID); err != nil {
+			return nil, libraryError(err)
+		}
+		return nil, nil
+	}, func(op *huma.Operation) {
+		op.OperationID = "delete-ai-message"
+		op.DefaultStatus = http.StatusNoContent
+		op.Description = "Deletes one stored curator question and answer. 204 even when it is already gone, so a repeated press ends the same way. Other answers stay."
+		op.Errors = []int{422, 500}
 	})
 }
 

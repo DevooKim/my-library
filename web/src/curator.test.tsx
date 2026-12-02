@@ -45,6 +45,7 @@ let works: Work[]
 let answers: (CurateResult | 'error' | 'down')[]
 const curateBodies: unknown[] = []
 let fetches: string[] = []
+let removeFails: boolean
 
 async function fakeFetch(input: Parameters<typeof fetch>[0], init?: RequestInit) {
   const request = input instanceof Request ? input : new Request(String(input), init)
@@ -53,6 +54,12 @@ async function fakeFetch(input: Parameters<typeof fetch>[0], init?: RequestInit)
   if (url.pathname === '/api/auth/session') return Response.json({ authenticated: true })
   if (url.pathname === '/api/ai/status') return Response.json(status)
   if (url.pathname === '/api/ai/messages') return Response.json({ messages })
+  const removal = /^\/api\/ai\/messages\/(\d+)$/.exec(url.pathname)
+  if (removal && request.method === 'DELETE') {
+    if (removeFails) return Response.json({ status: 500 }, { status: 500 })
+    messages = messages.filter((message) => message.id !== Number(removal[1]))
+    return new Response(null, { status: 204 })
+  }
   if (url.pathname === '/api/works' && request.method === 'GET') return Response.json(works)
   if (url.pathname === '/api/catalog/detail' && url.searchParams.get('sourceId') === '157336') {
     return Response.json({ ...interstellar, description: '우주를 탐사하는 이야기예요.', genres: ['SF'], cast: ['매튜 매커너히'] })
@@ -83,6 +90,7 @@ beforeEach(() => {
   answers = [mixedAnswer]
   curateBodies.length = 0
   fetches = []
+  removeFails = false
   vi.stubGlobal('fetch', vi.fn(fakeFetch))
   vi.stubGlobal('scrollTo', vi.fn())
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
@@ -100,18 +108,29 @@ function open(path: string) {
   return { router, client, user: userEvent.setup() }
 }
 
-// Holds every curate call until release() so the waiting state can be inspected.
-function gateCurate() {
+// Holds every call to one path until release() so the waiting state can be inspected.
+function gateCurate(path = '/api/ai/curate') {
   let release: () => void = () => {}
   const gate = new Promise<void>((resolve) => { release = resolve })
   vi.stubGlobal('fetch', vi.fn(async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
     const request = input instanceof Request ? input : new Request(String(input), init)
-    if (new URL(request.url).pathname === '/api/ai/curate') await gate
+    if (new URL(request.url).pathname.startsWith(path) && request.method !== 'GET') await gate
     return fakeFetch(request)
   }))
   return () => release()
 }
 
+// jsdom never ends the fade-out animation border-beam waits for; finish it by hand. Without
+// AnimationEvent in jsdom, React listens for the webkit-prefixed name.
+function finishFades() {
+  for (const beam of document.querySelectorAll('[data-beam][data-fading]')) {
+    for (const type of ['animationend', 'webkitAnimationEnd']) {
+      const end = new Event(type, { bubbles: true })
+      Object.defineProperty(end, 'animationName', { value: 'beam-fade-out' })
+      act(() => { beam.dispatchEvent(end) })
+    }
+  }
+}
 const beams = (state: 'active' | 'any') => document.querySelectorAll(state === 'active' ? '[data-beam][data-active]' : '[data-beam]')
 const cardsOf = () => within(screen.getByRole('list', { name: '추천 작품' })).getAllByRole('listitem')
 const historyMessages: AIMessage[] = [
@@ -191,7 +210,7 @@ describe('AI 큐레이터', () => {
     expect(beams('active')).toHaveLength(1)
     expect(beams('active')[0]?.classList.contains('curator-field')).toBe(true)
     expect(screen.getByRole('region', { name: '추천' }).getAttribute('aria-busy')).toBe('true')
-    expect(screen.getByRole('button', { name: '가볍게 90분 이내' }).hasAttribute('disabled')).toBe(true)
+    expect(screen.getByRole('button', { name: '가볍게 90분 이내' }).hasAttribute('disabled')).toBe(false)
     expect(screen.getByRole('button', { name: '묻기' }).hasAttribute('disabled')).toBe(true)
     expect(document.querySelectorAll('.curator-sk-art')).toHaveLength(3)
     release()
@@ -253,15 +272,7 @@ describe('AI 큐레이터', () => {
     await user.click(within(screen.getByRole('navigation', { name: '주 메뉴' })).getByRole('link', { name: '추천' }))
     expect(await screen.findByRole('region', { name: '찜해 둔 2편' })).toBeTruthy()
     expect(screen.queryByText('우주 이야기로 골랐어요.')).toBeNull()
-    // jsdom never ends the fade-out animation border-beam waits for; finish it by hand. Without
-    // AnimationEvent in jsdom, React listens for the webkit-prefixed name.
-    for (const beam of document.querySelectorAll('[data-beam][data-fading]')) {
-      for (const type of ['animationend', 'webkitAnimationEnd']) {
-        const end = new Event(type, { bubbles: true })
-        Object.defineProperty(end, 'animationName', { value: 'beam-fade-out' })
-        act(() => { beam.dispatchEvent(end) })
-      }
-    }
+    finishFades()
     await vi.waitFor(() => expect(beams('active')).toHaveLength(1))
     // The previous entry still holds its answer.
     router.history.back()
@@ -280,11 +291,44 @@ describe('AI 큐레이터', () => {
     expect(screen.queryByRole('alert')).toBeNull()
   })
 
-  it('예시 칩은 바로 묻는다', async () => {
+  it('예시 칩은 요청 없이 입력창에 문장을 넣고 끝에 커서를 둔다', async () => {
     const { user } = open('/curator')
-    await user.click(await screen.findByRole('button', { name: '인터스텔라 같은 영화 찾아줘' }))
+    const input = await screen.findByRole<HTMLInputElement>('textbox', { name: '질문' })
+    await user.type(input, '있던 글자')
+    await user.click(screen.getByRole('button', { name: '인터스텔라 같은 영화 찾아줘' }))
+    expect(input.value).toBe('인터스텔라 같은 영화 찾아줘')
+    expect(document.activeElement).toBe(input)
+    expect([input.selectionStart, input.selectionEnd]).toEqual([15, 15])
+    expect(curateBodies).toEqual([])
+    expect(fetches.filter((f) => f.endsWith('/api/ai/curate'))).toHaveLength(0)
+    expect(screen.queryByRole('region', { name: '추천' })).toBeNull()
+    // Filling the box is not a question: the pre-question light on the first visit stays on.
+    expect(beams('active')).toHaveLength(1)
+    expect(beams('active')[0]?.classList.contains('curator-field')).toBe(false)
+    // The person can edit the sentence, then send it with Enter.
+    await user.type(input, ' 추천해줘{Enter}')
     expect(await screen.findByText('우주 이야기로 골랐어요.')).toBeTruthy()
-    expect(curateBodies).toEqual([{ prompt: '인터스텔라 같은 영화 찾아줘' }])
+    expect(curateBodies).toEqual([{ prompt: '인터스텔라 같은 영화 찾아줘 추천해줘' }])
+    expect(input.value).toBe('')
+  })
+
+  it('칩은 묻는 중에도 눌러 입력창에 넣을 수 있고, 묻기 버튼은 잠겨 있다', async () => {
+    const release = gateCurate()
+    const { user } = open('/curator')
+    const input = await screen.findByRole<HTMLInputElement>('textbox', { name: '질문' })
+    await user.type(input, '첫 질문{Enter}')
+    await screen.findByText('고르는 중…')
+    const chip = screen.getByRole('button', { name: '여운 남는 영화' })
+    expect(chip.hasAttribute('disabled')).toBe(false)
+    await user.click(chip)
+    expect(input.value).toBe('여운 남는 영화')
+    expect(document.activeElement).toBe(input)
+    expect(screen.getByRole('button', { name: '묻기' }).hasAttribute('disabled')).toBe(true)
+    await user.keyboard('{Enter}')
+    release()
+    expect(await screen.findByText('우주 이야기로 골랐어요.')).toBeTruthy()
+    expect(curateBodies).toEqual([{ prompt: '첫 질문' }])
+    expect(input.value).toBe('여운 남는 영화')
   })
 
   it('기록 서랍은 접힌 채 열리고, 한 번에 하나만 펼치며 Esc로 닫힌다', async () => {
@@ -372,6 +416,7 @@ describe('AI 큐레이터', () => {
     answers = [result({ ...wishlistAnswer, filter: { ...mixedAnswer.filter!, relaxed: ['runtime', 'type'] } })]
     const { user } = open('/curator')
     await user.click(await screen.findByRole('button', { name: '가볍게 90분 이내' }))
+    await user.keyboard('{Enter}')
     expect(await screen.findByText('맞는 찜이 적어서 시간·유형 조건을 풀었어요.')).toBeTruthy()
   })
 
@@ -380,6 +425,7 @@ describe('AI 큐레이터', () => {
     answers = [result({ ...discoverAnswer, mode: 'auto', filter: { ...mixedAnswer.filter!, relaxed: ['type'] } })]
     const { user } = open('/curator')
     await user.click(await screen.findByRole('button', { name: '인터스텔라 같은 영화 찾아줘' }))
+    await user.keyboard('{Enter}')
     expect(await screen.findByText('새로 볼 만한 작품이에요.')).toBeTruthy()
     expect(cardsOf()).toHaveLength(2)
     expect(screen.queryByText(/조건을 풀었어요/)).toBeNull()
@@ -436,6 +482,328 @@ describe('AI 큐레이터', () => {
     expect(await screen.findByText('우주 이야기로 골랐어요.')).toBeTruthy()
     expect(curateBodies).toEqual([{ prompt: 'SF 추천' }, { prompt: 'SF 추천' }])
   })
+  describe('다시 추천', () => {
+    const second = result({ message: '이번엔 다르게 골랐어요.', finds: [{ item: glory, reason: '잔잔한 드라마예요.', rank: 1 }] })
+    const again = () => screen.getByRole('button', { name: '다시 추천' })
+
+    it('같은 질문을 mode 없이 다시 보내고, 기다리는 동안 묻는 중과 같으며, 답과 히스토리 state를 바꾼다', async () => {
+      answers = [mixedAnswer, second]
+      const { user, router } = open('/curator')
+      await user.type(await screen.findByRole('textbox', { name: '질문' }), '우주 영화{Enter}')
+      expect(await screen.findByText('우주 이야기로 골랐어요.')).toBeTruthy()
+      await vi.waitFor(() => expect(router.state.location.state.curator?.result.message).toBe('우주 이야기로 골랐어요.'))
+      // The button sits on the asked sentence's row, after the sentence.
+      const row = screen.getByText('우주 영화').parentElement!
+      expect(row.lastElementChild).toBe(again())
+      expect(again().querySelector('svg')).toBeTruthy()
+
+      await vi.waitFor(() => expect(beams('active')).toHaveLength(0))
+      finishFades()
+      const release = gateCurate()
+      answers = [second]
+      await user.click(again())
+      expect((await screen.findByRole('status')).textContent).toBe('고르는 중…')
+      expect(document.querySelectorAll('.curator-sk-art')).toHaveLength(3)
+      expect(beams('active')).toHaveLength(1)
+      expect(beams('active')[0]?.classList.contains('curator-field')).toBe(true)
+      expect(screen.getByRole('region', { name: '추천' }).getAttribute('aria-busy')).toBe('true')
+      expect(again().hasAttribute('disabled')).toBe(true)
+      expect(screen.getByText('우주 영화')).toBeTruthy()
+      release()
+      expect(await screen.findByText('이번엔 다르게 골랐어요.')).toBeTruthy()
+      expect(screen.queryByText('우주 이야기로 골랐어요.')).toBeNull()
+      expect(cardsOf()).toHaveLength(1)
+      expect(curateBodies).toEqual([{ prompt: '우주 영화' }, { prompt: '우주 영화' }])
+      expect(again().hasAttribute('disabled')).toBe(false)
+      await vi.waitFor(() => expect(router.state.location.state.curator?.result.message).toBe('이번엔 다르게 골랐어요.'))
+      expect(router.state.location.state.curator?.prompt).toBe('우주 영화')
+      expect(fetches.filter((f) => f === 'POST /api/ai/curate')).toHaveLength(2)
+    })
+
+    it('뒤로 가기로 복원된 답에서도 다시 받을 수 있고, 돌아와도 새 답이 남는다', async () => {
+      answers = [mixedAnswer, second]
+      const { user, router } = open('/curator')
+      await user.type(await screen.findByRole('textbox', { name: '질문' }), '우주 영화{Enter}')
+      expect(await screen.findByText('우주 이야기로 골랐어요.')).toBeTruthy()
+      await vi.waitFor(() => expect(router.state.location.state.curator).toBeTruthy())
+      await user.click(within(cardsOf()[1]!).getByRole('link'))
+      await vi.waitFor(() => expect(router.state.location.pathname).toBe('/works/w-recipe'))
+      router.history.back()
+      expect(await screen.findByText('우주 이야기로 골랐어요.')).toBeTruthy()
+      expect(curateBodies).toHaveLength(1)
+      await user.click(again())
+      expect(await screen.findByText('이번엔 다르게 골랐어요.')).toBeTruthy()
+      expect(curateBodies).toEqual([{ prompt: '우주 영화' }, { prompt: '우주 영화' }])
+      await vi.waitFor(() => expect(router.state.location.state.curator?.result.message).toBe('이번엔 다르게 골랐어요.'))
+      await user.click(within(cardsOf()[0]!).getByRole('link'))
+      await vi.waitFor(() => expect(router.state.location.pathname).toMatch(/^\/catalog\//))
+      router.history.back()
+      expect(await screen.findByText('이번엔 다르게 골랐어요.')).toBeTruthy()
+      expect(screen.queryByText('우주 이야기로 골랐어요.')).toBeNull()
+    })
+
+    it('다시 받는 동안 다른 항목으로 가면 그 항목의 state는 건드리지 않고 원래 항목은 이전 답을 지킨다', async () => {
+      answers = [mixedAnswer, second]
+      const { user, router } = open('/curator')
+      await user.type(await screen.findByRole('textbox', { name: '질문' }), '우주 영화{Enter}')
+      expect(await screen.findByText('우주 이야기로 골랐어요.')).toBeTruthy()
+      await vi.waitFor(() => expect(router.state.location.state.curator).toBeTruthy())
+      await vi.waitFor(() => expect(beams('active')).toHaveLength(0))
+      finishFades()
+      const release = gateCurate()
+      answers = [second]
+      await user.click(again())
+      await screen.findByText('고르는 중…')
+      // A new /curator entry while the request is in flight.
+      await user.click(within(screen.getByRole('navigation', { name: '주 메뉴' })).getByRole('link', { name: '추천' }))
+      await vi.waitFor(() => expect(router.state.location.state.curator).toBeUndefined())
+      release()
+      expect(await screen.findByText('이번엔 다르게 골랐어요.')).toBeTruthy()
+      // The new answer was shown but not written into the entry that never asked it.
+      expect(router.state.location.state.curator).toBeUndefined()
+      router.history.back()
+      expect(await screen.findByText('우주 이야기로 골랐어요.')).toBeTruthy()
+      expect(screen.queryByText('이번엔 다르게 골랐어요.')).toBeNull()
+      expect(router.state.location.state.curator?.result.message).toBe('우주 이야기로 골랐어요.')
+      expect(curateBodies).toEqual([{ prompt: '우주 영화' }, { prompt: '우주 영화' }])
+    })
+
+    it('맞는 작품 없음에도 있고, 실패·작품 확인 실패·꺼짐·묻는 중에는 없다', async () => {
+      answers = [result({ message: '' })]
+      const { user } = open('/curator')
+      await user.type(await screen.findByRole('textbox', { name: '질문' }), '뭐 볼까{Enter}')
+      expect(await screen.findByText('맞는 작품을 찾지 못했어요. 다르게 물어봐 주세요.')).toBeTruthy()
+      expect(again()).toBeTruthy()
+      cleanup()
+
+      answers = [result({ state: 'failed', errorKind: 'timeout', tasteUsed: false })]
+      const failed = open('/curator')
+      await failed.user.type(await screen.findByRole('textbox', { name: '질문' }), '뭐 볼까{Enter}')
+      expect(await screen.findByRole('button', { name: '다시 시도' })).toBeTruthy()
+      expect(screen.queryByRole('button', { name: '다시 추천' })).toBeNull()
+      cleanup()
+
+      answers = [result({ dropped: 3, catalogFailed: true })]
+      const catalog = open('/curator')
+      await catalog.user.type(await screen.findByRole('textbox', { name: '질문' }), '뭐 볼까{Enter}')
+      expect(await screen.findByRole('button', { name: '다시 시도' })).toBeTruthy()
+      expect(screen.queryByRole('button', { name: '다시 추천' })).toBeNull()
+      cleanup()
+
+      answers = [result({ state: 'not_configured', tasteUsed: false })]
+      const off = open('/curator')
+      await off.user.type(await screen.findByRole('textbox', { name: '질문' }), '뭐 볼까{Enter}')
+      expect(await screen.findByText(/AI 설정이 부족해요/)).toBeTruthy()
+      expect(screen.queryByRole('button', { name: '다시 추천' })).toBeNull()
+      cleanup()
+
+      status = { ...status, enabled: false }
+      open('/curator')
+      expect(await screen.findByText(/AI가 꺼져 있어요/)).toBeTruthy()
+      expect(screen.queryByRole('button', { name: '다시 추천' })).toBeNull()
+    })
+
+    it('처음 묻는 중에는 버튼이 없고, 다시 받다 실패하면 다시 시도만 남는다', async () => {
+      answers = [mixedAnswer, 'down']
+      const release = gateCurate()
+      const { user } = open('/curator')
+      await user.type(await screen.findByRole('textbox', { name: '질문' }), '우주 영화{Enter}')
+      await screen.findByText('고르는 중…')
+      expect(screen.queryByRole('button', { name: '다시 추천' })).toBeNull()
+      release()
+      expect(await screen.findByText('우주 이야기로 골랐어요.')).toBeTruthy()
+      await user.click(again())
+      expect((await screen.findByRole('alert')).textContent).toBe('추천을 받지 못했어요. 앱 서버에 연결할 수 없어요.')
+      expect(screen.queryByRole('button', { name: '다시 추천' })).toBeNull()
+      expect(screen.getByRole('button', { name: '다시 시도' })).toBeTruthy()
+    })
+  })
+
+  describe('기록 삭제', () => {
+    const openDrawer = async () => {
+      messages = [...historyMessages]
+      const view = open('/curator')
+      await view.user.click(await screen.findByRole('button', { name: '추천 기록' }))
+      const drawer = screen.getByRole('dialog', { name: '기록' })
+      return { ...view, drawer }
+    }
+    const head = (drawer: HTMLElement, name: RegExp) => within(drawer).getByRole('button', { name })
+
+    it('삭제는 바로 지우지 않고 확인 줄로 바뀌며, 취소하면 삭제 버튼으로 돌아온다', async () => {
+      const { user, drawer } = await openDrawer()
+      expect(within(drawer).queryByRole('button', { name: '삭제' })).toBeNull()
+      await user.click(head(drawer, /어제 물은 질문/))
+      const remove = within(drawer).getByRole('button', { name: '삭제' })
+      expect(within(drawer).getByRole('button', { name: '지금 다시 묻기' })).toBeTruthy()
+      // 삭제 follows 지금 다시 묻기 on the same row.
+      expect(remove.previousElementSibling).toBe(within(drawer).getByRole('button', { name: '지금 다시 묻기' }))
+      await user.click(remove)
+      expect(fetches.filter((f) => f.startsWith('DELETE'))).toHaveLength(0)
+      const group = within(drawer).getByRole('group', { name: /이 기록을 지울까요\?$/ })
+      // The group is named after the question it would delete, then the confirmation.
+      expect(within(drawer).getByRole('group', { name: '어제 물은 질문 이 기록을 지울까요?' })).toBe(group)
+      expect(within(group).getByRole('button', { name: '지우기' })).toBeTruthy()
+      expect(within(drawer).queryByRole('button', { name: '지금 다시 묻기' })).toBeNull()
+      expect(within(drawer).queryByRole('button', { name: '삭제' })).toBeNull()
+      expect(document.activeElement).toBe(within(group).getByRole('button', { name: '취소' }))
+      await user.click(within(group).getByRole('button', { name: '취소' }))
+      expect(within(drawer).queryByRole('group', { name: /이 기록을 지울까요\?$/ })).toBeNull()
+      expect(document.activeElement).toBe(within(drawer).getByRole('button', { name: '삭제' }))
+      expect(fetches.filter((f) => f.startsWith('DELETE'))).toHaveLength(0)
+      expect(within(drawer).getAllByRole('listitem')).toHaveLength(3)
+    })
+
+    it('Esc는 서랍을 닫기 전에 확인부터 취소한다', async () => {
+      const { user, drawer } = await openDrawer()
+      await user.click(head(drawer, /어제 물은 질문/))
+      await user.click(within(drawer).getByRole('button', { name: '삭제' }))
+      expect(within(drawer).getByRole('group', { name: /이 기록을 지울까요\?$/ })).toBeTruthy()
+      await user.keyboard('{Escape}')
+      expect(screen.getByRole('dialog', { name: '기록' })).toBeTruthy()
+      expect(within(drawer).queryByRole('group', { name: /이 기록을 지울까요\?$/ })).toBeNull()
+      expect(document.activeElement).toBe(within(drawer).getByRole('button', { name: '삭제' }))
+      // A browser may send the dialog's cancel event right after the same key press; it must not close it.
+      await user.click(within(drawer).getByRole('button', { name: '삭제' }))
+      fireEvent.keyDown(drawer, { key: 'Escape' })
+      fireEvent(drawer, new Event('cancel', { cancelable: true }))
+      expect(screen.getByRole('dialog', { name: '기록' })).toBeTruthy()
+      expect(within(drawer).queryByRole('group', { name: /이 기록을 지울까요\?$/ })).toBeNull()
+      await new Promise((done) => setTimeout(done, 5))
+      await user.keyboard('{Escape}')
+      expect(screen.queryByRole('dialog')).toBeNull()
+      expect(fetches.filter((f) => f.startsWith('DELETE'))).toHaveLength(0)
+    })
+
+    it('지우기는 요청하는 동안 두 버튼을 잠그고, 성공하면 목록에서 빠지며 포커스는 다음 항목으로 간다', async () => {
+      const release = gateCurate('/api/ai/messages/')
+      messages = [...historyMessages]
+      const { user } = open('/curator')
+      await user.click(await screen.findByRole('button', { name: '추천 기록' }))
+      const drawer = screen.getByRole('dialog', { name: '기록' })
+      await user.click(head(drawer, /최근 질문/))
+      await user.click(within(drawer).getByRole('button', { name: '삭제' }))
+      await user.click(within(drawer).getByRole('button', { name: '지우기' }))
+      expect(within(drawer).getByRole('button', { name: '지우기' }).hasAttribute('disabled')).toBe(true)
+      expect(within(drawer).getByRole('button', { name: '취소' }).hasAttribute('disabled')).toBe(true)
+      // Esc does not close the drawer or hide the pending delete.
+      await user.keyboard('{Escape}')
+      expect(screen.getByRole('dialog', { name: '기록' })).toBeTruthy()
+      expect(within(drawer).getByRole('group', { name: /이 기록을 지울까요\?$/ })).toBeTruthy()
+      release()
+      await vi.waitFor(() => expect(within(drawer).queryByText('최근 질문')).toBeNull())
+      expect(fetches).toContain('DELETE /api/ai/messages/8')
+      expect(within(drawer).getAllByRole('listitem')).toHaveLength(2)
+      expect(document.activeElement).toBe(head(drawer, /어제 물은 질문/))
+      expect(head(drawer, /어제 물은 질문/).getAttribute('aria-expanded')).toBe('false')
+    })
+
+    it('삭제 요청 중에는 다른 항목 펼침이 무시되고, 서랍을 닫아도 응답 뒤 목록에서 빠진다', async () => {
+      const release = gateCurate('/api/ai/messages/')
+      messages = [...historyMessages]
+      const { user, client } = open('/curator')
+      await user.click(await screen.findByRole('button', { name: '추천 기록' }))
+      const drawer = screen.getByRole('dialog', { name: '기록' })
+      const first = head(drawer, /최근 질문/)
+      const other = head(drawer, /어제 물은 질문/)
+      await user.click(first)
+      await user.click(within(drawer).getByRole('button', { name: '삭제' }))
+      await user.click(within(drawer).getByRole('button', { name: '지우기' }))
+      await user.click(other)
+      expect(other.getAttribute('aria-expanded')).toBe('false')
+      expect(first.getAttribute('aria-expanded')).toBe('true')
+      expect(within(drawer).getByRole('group', { name: /이 기록을 지울까요\?$/ })).toBeTruthy()
+      // The close button is not locked; the delete finishes without the drawer.
+      await user.click(within(drawer).getByRole('button', { name: '닫기' }))
+      expect(screen.queryByRole('dialog')).toBeNull()
+      release()
+      await vi.waitFor(() => expect(client.getQueryData<AIMessage[]>(['ai-messages'])?.map((message) => message.id)).toEqual([7, 6]))
+      await user.click(screen.getByRole('button', { name: '추천 기록' }))
+      const again = screen.getByRole('dialog', { name: '기록' })
+      expect(within(again).queryByText('최근 질문')).toBeNull()
+      expect(within(again).getAllByRole('listitem')).toHaveLength(2)
+    })
+
+    it('마지막 항목을 지우면 이전 항목으로, 하나뿐이면 닫기 버튼으로 포커스가 가고 빈 상태가 된다', async () => {
+      const { user, drawer } = await openDrawer()
+      await user.click(head(drawer, /그제 물은 질문/))
+      await user.click(within(drawer).getByRole('button', { name: '삭제' }))
+      await user.click(within(drawer).getByRole('button', { name: '지우기' }))
+      await vi.waitFor(() => expect(within(drawer).queryByText('그제 물은 질문')).toBeNull())
+      expect(document.activeElement).toBe(head(drawer, /어제 물은 질문/))
+
+      for (const name of [/어제 물은 질문/, /최근 질문/]) {
+        await user.click(head(drawer, name))
+        await user.click(within(drawer).getByRole('button', { name: '삭제' }))
+        await user.click(within(drawer).getByRole('button', { name: '지우기' }))
+        await vi.waitFor(() => expect(within(drawer).queryByRole('button', { name })).toBeNull())
+      }
+      expect(await within(drawer).findByText('물어본 질문이 여기에 남아요.')).toBeTruthy()
+      expect(document.activeElement).toBe(within(drawer).getByRole('button', { name: '닫기' }))
+      expect(within(drawer).queryByRole('list')).toBeNull()
+      expect(within(drawer).getByText('최근 40개까지 이 서버에 남아요.')).toBeTruthy()
+    })
+
+    it('실패하면 확인 줄 아래에 안내하고 다시 누를 수 있다', async () => {
+      const { user, drawer } = await openDrawer()
+      await user.click(head(drawer, /어제 물은 질문/))
+      await user.click(within(drawer).getByRole('button', { name: '삭제' }))
+      removeFails = true
+      await user.click(within(drawer).getByRole('button', { name: '지우기' }))
+      expect((await within(drawer).findByRole('alert')).textContent).toBe('지우지 못했어요. 다시 해 주세요.')
+      expect(within(drawer).getByRole('group', { name: /이 기록을 지울까요\?$/ })).toBeTruthy()
+      expect(within(drawer).getAllByRole('listitem')).toHaveLength(3)
+      const yes = within(drawer).getByRole('button', { name: '지우기' })
+      expect(yes.hasAttribute('disabled')).toBe(false)
+      expect(within(drawer).getByRole('button', { name: '취소' }).hasAttribute('disabled')).toBe(false)
+      expect(document.activeElement).toBe(yes)
+      removeFails = false
+      await user.click(yes)
+      await vi.waitFor(() => expect(within(drawer).queryByText('어제 물은 질문')).toBeNull())
+      expect(within(drawer).queryByRole('alert')).toBeNull()
+      expect(within(drawer).getAllByRole('listitem')).toHaveLength(2)
+    })
+
+    it('실패·포스터 없음·예전 wishlist, discover 기록도 지울 수 있다', async () => {
+      const failed = result({ state: 'failed', errorKind: 'timeout', tasteUsed: false })
+      messages = [
+        { id: 12, createdAt: '2026-12-02T01:00:00.000Z', prompt: '실패한 질문', result: failed },
+        { id: 11, createdAt: '2026-12-02T00:30:00.000Z', prompt: '빈 답 질문', result: result({ message: '' }) },
+        { id: 10, createdAt: '2026-12-02T00:20:00.000Z', prompt: '옛 찜 질문', result: wishlistAnswer },
+        { id: 9, createdAt: '2026-12-02T00:10:00.000Z', prompt: '옛 새 작품 질문', result: discoverAnswer },
+      ]
+      const { user } = open('/curator')
+      await user.click(await screen.findByRole('button', { name: '추천 기록' }))
+      const drawer = screen.getByRole('dialog', { name: '기록' })
+      for (const [name, id] of [[/실패한 질문/, 12], [/빈 답 질문/, 11], [/옛 찜 질문/, 10], [/옛 새 작품 질문/, 9]] as const) {
+        await user.click(head(drawer, name))
+        await user.click(within(drawer).getByRole('button', { name: '삭제' }))
+        await user.click(within(drawer).getByRole('button', { name: '지우기' }))
+        await vi.waitFor(() => expect(fetches).toContain(`DELETE /api/ai/messages/${id}`))
+        await vi.waitFor(() => expect(within(drawer).queryByRole('button', { name })).toBeNull())
+      }
+      expect(await within(drawer).findByText('물어본 질문이 여기에 남아요.')).toBeTruthy()
+    })
+
+    it('지금 화면에 떠 있는 답은 기록을 지워도 그대로다', async () => {
+      messages = [{ id: 21, createdAt: '2026-12-02T02:00:00.000Z', prompt: '우주 영화', result: mixedAnswer }]
+      const { user, router } = open('/curator')
+      await user.type(await screen.findByRole('textbox', { name: '질문' }), '우주 영화{Enter}')
+      expect(await screen.findByText('우주 이야기로 골랐어요.')).toBeTruthy()
+      await vi.waitFor(() => expect(router.state.location.state.curator).toBeTruthy())
+      await user.click(screen.getByRole('button', { name: '추천 기록' }))
+      const drawer = screen.getByRole('dialog', { name: '기록' })
+      await user.click(await within(drawer).findByRole('button', { name: /우주 영화/ }))
+      await user.click(within(drawer).getByRole('button', { name: '삭제' }))
+      await user.click(within(drawer).getByRole('button', { name: '지우기' }))
+      await vi.waitFor(() => expect(within(drawer).queryByRole('list')).toBeNull())
+      await user.keyboard('{Escape}')
+      expect(screen.queryByRole('dialog')).toBeNull()
+      expect(screen.getByText('우주 이야기로 골랐어요.')).toBeTruthy()
+      expect(cardsOf()).toHaveLength(3)
+      expect(router.state.location.state.curator?.result.message).toBe('우주 이야기로 골랐어요.')
+    })
+  })
+
 })
 
 // jsdom cannot measure layout; the 360/720/1280px widths were checked in headless Chrome

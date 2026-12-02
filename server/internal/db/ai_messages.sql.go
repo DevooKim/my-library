@@ -9,6 +9,15 @@ import (
 	"context"
 )
 
+const deleteAIMessage = `-- name: DeleteAIMessage :exec
+DELETE FROM ai_messages WHERE id = ?1
+`
+
+func (q *Queries) DeleteAIMessage(ctx context.Context, id int64) error {
+	_, err := q.db.ExecContext(ctx, deleteAIMessage, id)
+	return err
+}
+
 const insertAIMessage = `-- name: InsertAIMessage :one
 INSERT INTO ai_messages (created_at, mode, prompt, state, error_kind, message, result_json)
 VALUES (
