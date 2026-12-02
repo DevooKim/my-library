@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryHistory, RouterProvider } from '@tanstack/react-router'
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -12,7 +12,8 @@ const recipe: Work = {
   id: 'w-recipe', type: 'movie', title: '주말의 레시피', creators: ['감독'], runtimeMin: 85, color: '#3a2a1a', status: 'wishlist',
   rating: null, review: null, platform: null, startedAt: null, finishedAt: null, updatedAt: '2026-12-01T00:00:00Z', genres: [], cast: [],
 }
-const vlog: Work = { ...recipe, id: 'w-vlog', type: 'youtube', title: '도쿄 브이로그', runtimeMin: undefined, durationSec: 1440 }
+const vlog: Work = { ...recipe, id: 'w-vlog', type: 'youtube', title: '도쿄 브이로그', runtimeMin: undefined, durationSec: 1440, posterUrl: '/api/art/vlog.jpg' }
+const seen: Work = { ...recipe, id: 'w-seen', title: '이미 본 영화', status: 'done' }
 const interstellar: SearchItem = {
   type: 'movie', source: 'tmdb', sourceId: '157336', title: '인터스텔라', creators: ['크리스토퍼 놀란'], releaseDate: '2014-11-06', more: false,
   previewUrl: 'https://image.tmdb.org/t/p/w342/157336.jpg',
@@ -20,24 +21,29 @@ const interstellar: SearchItem = {
 const glory: SearchItem = { type: 'tv', source: 'tmdb', sourceId: '78188', title: '나의 아저씨', creators: [], releaseDate: '2018-03-21', more: false }
 
 function result(patch: Partial<CurateResult>): CurateResult {
-  return { state: 'ok', mode: 'wishlist', message: '', tasteUsed: true, candidates: 0, picks: [], finds: [], dropped: 0, catalogFailed: false, ...patch }
+  return { state: 'ok', mode: 'auto', message: '', tasteUsed: true, candidates: 0, picks: [], finds: [], dropped: 0, catalogFailed: false, ...patch }
 }
 
-const wishlistAnswer = result({
-  message: '머리 비우기 좋은 걸로 골랐어요.', candidates: 3,
+// The server ranks across both lists: the new find comes first here.
+const mixedAnswer = result({
+  message: '우주 이야기로 골랐어요.', candidates: 3,
   filter: { types: ['movie', 'youtube'], maxRuntimeMin: 90, moodKeywords: ['가볍게'], preferShort: false, relaxed: [] },
-  picks: [{ work: recipe, reason: '잔잔한 요리 영화예요.' }, { work: vlog, reason: '짧고 가벼워요.' }],
+  picks: [{ work: recipe, reason: '잔잔한 요리 영화예요.', rank: 2 }, { work: vlog, reason: '짧고 가벼워요.', rank: 3 }],
+  finds: [{ item: interstellar, reason: '여운 있는 SF예요.', rank: 1 }],
+})
+const wishlistAnswer = result({
+  mode: 'wishlist', message: '머리 비우기 좋은 걸로 골랐어요.',
+  picks: [{ work: recipe, reason: '잔잔한 요리 영화예요.', rank: 1 }, { work: vlog, reason: '짧고 가벼워요.', rank: 2 }],
 })
 const discoverAnswer = result({ mode: 'discover', message: '새로 볼 만한 작품이에요.', finds: [
-  { item: interstellar, reason: '여운 있는 SF예요.' }, { item: glory, reason: '잔잔한 드라마예요.' },
+  { item: interstellar, reason: '여운 있는 SF예요.', rank: 1 }, { item: glory, reason: '잔잔한 드라마예요.', rank: 2 },
 ], dropped: 1 })
 
 let status: AIStatus
 let messages: AIMessage[]
+let works: Work[]
 let answers: (CurateResult | 'error' | 'down')[]
 const curateBodies: unknown[] = []
-const registered: unknown[] = []
-let registerFails = 0
 let fetches: string[] = []
 
 async function fakeFetch(input: Parameters<typeof fetch>[0], init?: RequestInit) {
@@ -47,6 +53,7 @@ async function fakeFetch(input: Parameters<typeof fetch>[0], init?: RequestInit)
   if (url.pathname === '/api/auth/session') return Response.json({ authenticated: true })
   if (url.pathname === '/api/ai/status') return Response.json(status)
   if (url.pathname === '/api/ai/messages') return Response.json({ messages })
+  if (url.pathname === '/api/works' && request.method === 'GET') return Response.json(works)
   if (url.pathname === '/api/catalog/detail' && url.searchParams.get('sourceId') === '157336') {
     return Response.json({ ...interstellar, description: '우주를 탐사하는 이야기예요.', genres: ['SF'], cast: ['매튜 매커너히'] })
   }
@@ -57,25 +64,24 @@ async function fakeFetch(input: Parameters<typeof fetch>[0], init?: RequestInit)
     if (next === 'down') throw new TypeError('Failed to fetch')
     return Response.json(next)
   }
-  if (url.pathname === '/api/works' && request.method === 'POST') {
-    const body = await request.json()
-    registered.push(body)
-    if (registerFails > 0) {
-      registerFails -= 1
-      return Response.json({ status: 500 }, { status: 500 })
-    }
-    return Response.json({ work: { ...recipe, id: 'w-new', title: '인터스텔라' }, created: true }, { status: 201 })
-  }
   return Response.json([])
 }
 
+// jsdom has no matchMedia; border-beam reads the colour scheme through it on every render.
+function stubMedia(reducedMotion: boolean) {
+  vi.stubGlobal('matchMedia', vi.fn((query: string) => ({
+    matches: reducedMotion && query === '(prefers-reduced-motion: reduce)', media: query,
+    addEventListener() {}, removeEventListener() {},
+  })))
+}
+
 beforeEach(() => {
+  stubMedia(false)
   status = { enabled: true, configured: true, missing: [], modelFast: 'fast', modelBatch: 'batch' }
   messages = []
-  answers = [wishlistAnswer]
+  works = [recipe, seen, vlog]
+  answers = [mixedAnswer]
   curateBodies.length = 0
-  registered.length = 0
-  registerFails = 0
   fetches = []
   vi.stubGlobal('fetch', vi.fn(fakeFetch))
   vi.stubGlobal('scrollTo', vi.fn())
@@ -91,117 +97,300 @@ function open(path: string) {
   const router = makeRouter(createMemoryHistory({ initialEntries: [path] }))
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>)
-  return { router, user: userEvent.setup() }
+  return { router, client, user: userEvent.setup() }
 }
 
+// Holds every curate call until release() so the waiting state can be inspected.
+function gateCurate() {
+  let release: () => void = () => {}
+  const gate = new Promise<void>((resolve) => { release = resolve })
+  vi.stubGlobal('fetch', vi.fn(async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+    const request = input instanceof Request ? input : new Request(String(input), init)
+    if (new URL(request.url).pathname === '/api/ai/curate') await gate
+    return fakeFetch(request)
+  }))
+  return () => release()
+}
+
+const beams = (state: 'active' | 'any') => document.querySelectorAll(state === 'active' ? '[data-beam][data-active]' : '[data-beam]')
+const cardsOf = () => within(screen.getByRole('list', { name: '추천 작품' })).getAllByRole('listitem')
+const historyMessages: AIMessage[] = [
+  { id: 8, createdAt: '2026-12-02T00:00:00.000Z', prompt: '최근 질문', result: mixedAnswer },
+  { id: 7, createdAt: '2026-12-01T00:00:00.000Z', prompt: '어제 물은 질문', result: wishlistAnswer },
+  { id: 6, createdAt: '2026-11-30T00:00:00.000Z', prompt: '그제 물은 질문', result: discoverAnswer },
+]
+
 describe('AI 큐레이터', () => {
-  it('주 메뉴에서 열린다', async () => {
+  it('주 메뉴에서 열리고 범위 탭이 없다', async () => {
     const { user, router } = open('/')
     const nav = await screen.findByRole('navigation', { name: '주 메뉴' })
     await user.click(within(nav).getByRole('link', { name: '추천' }))
     expect(await screen.findByRole('heading', { name: '뭘 볼까?', level: 1 })).toBeTruthy()
     expect(router.state.location.pathname).toBe('/curator')
-    expect(screen.getByRole('button', { name: '내 찜 목록에서', pressed: true })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: '내 찜 목록에서' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '새 작품 찾기' })).toBeNull()
+    expect(screen.getByRole('textbox', { name: '질문' }).getAttribute('placeholder')).toBe('오늘은 뭘 볼까')
+    expect(screen.getByRole('button', { name: '묻기' })).toBeTruthy()
     expect(fetches.filter((f) => f.endsWith('/api/ai/curate'))).toHaveLength(0)
   })
 
-  it('찜 목록에서 고른 작품과 이유를 보여 주고 상세로 이동한다', async () => {
+  it('처음 화면에는 찜 선반만 있고 지난 답은 펼치지 않는다', async () => {
+    messages = historyMessages
     const { user, router } = open('/curator')
-    const input = await screen.findByRole('textbox', { name: '질문' })
-    await user.type(input, '오늘 머리 쓰기 싫어{Enter}')
-    expect(await screen.findByText('머리 비우기 좋은 걸로 골랐어요.')).toBeTruthy()
-    expect(curateBodies).toEqual([{ prompt: '오늘 머리 쓰기 싫어', mode: 'wishlist' }])
-    const cards = within(screen.getByRole('list', { name: '추천 작품' })).getAllByRole('listitem')
-    expect(cards).toHaveLength(2)
-    expect(cards[0]?.textContent).toContain('영화 · 1시간 25분')
-    expect(cards[0]?.textContent).toContain('잔잔한 요리 영화예요.')
-    expect(cards[1]?.textContent).toContain('유튜브 · 24:00')
-    expect(screen.queryByRole('button', { name: /찜하기/ })).toBeNull()
-    expect(screen.getByText('최근 대화가 이 서버에 남아요.')).toBeTruthy()
-    await user.click(within(cards[0]!).getByRole('link'))
+    const shelf = await screen.findByRole('region', { name: '찜해 둔 2편' })
+    const links = within(shelf).getAllByRole('link')
+    expect(links.map((link) => link.getAttribute('aria-label'))).toEqual(['주말의 레시피', '도쿄 브이로그'])
+    expect(screen.queryByText('우주 이야기로 골랐어요.')).toBeNull()
+    expect(screen.queryByRole('list', { name: '추천 작품' })).toBeNull()
+    await user.click(links[0]!)
     expect(router.state.location.pathname).toBe('/works/w-recipe')
   })
 
-  it('최근 추천은 펼치고 이전 대화는 질문과 날짜로 찾아 연다', async () => {
-    messages = [
-      { id: 8, createdAt: '2026-12-02T00:00:00.000Z', prompt: '최근 질문', result: wishlistAnswer },
-      { id: 7, createdAt: '2026-12-01T00:00:00.000Z', prompt: '어제 물은 질문', result: discoverAnswer },
-    ]
-    const { user } = open('/curator')
-    const recent = await screen.findByRole('region', { name: '최근 추천' })
-    expect(within(recent).getByText('머리 비우기 좋은 걸로 골랐어요.')).toBeTruthy()
-    const history = screen.getByRole('region', { name: '이전 대화' })
-    const question = within(history).getByText(/어제 물은 질문/)
-    const older = question.closest('details')!
-    expect(older.open).toBe(false)
-    expect(older.querySelector('time')?.dateTime).toBe('2026-12-01T00:00:00.000Z')
-    await user.click(question)
-    expect(older.open).toBe(true)
-    expect(within(history).getByRole('list', { name: '추천 작품' })).toBeTruthy()
+  it('찜이 없으면 선반을 그리지 않는다', async () => {
+    works = [seen]
+    const { client } = open('/curator')
+    await screen.findByRole('textbox', { name: '질문' })
+    await vi.waitFor(() => expect(client.getQueryData(['works'])).toEqual([seen]))
+    expect(screen.queryByText(/찜해 둔/)).toBeNull()
   })
 
-  it('예시 칩은 바로 묻고, 모드를 바꾸면 새 작품 찾기로 묻는다', async () => {
-    answers = [discoverAnswer]
+  it('mode 없이 묻고, 섞인 답을 rank 순서로 보여 주며 카드 전체가 상세로 간다', async () => {
     const { user, router } = open('/curator')
-    await user.click(await screen.findByRole('button', { name: '새 작품 찾기' }))
-    expect(screen.getByRole('button', { name: '새 작품 찾기', pressed: true })).toBeTruthy()
-    expect(screen.getByRole('button', { name: '내 찜 목록에서', pressed: false })).toBeTruthy()
-    await user.click(screen.getByRole('button', { name: '새로 볼 만한 작품' }))
-    expect(await screen.findByText('새로 볼 만한 작품이에요.')).toBeTruthy()
-    expect(curateBodies).toEqual([{ prompt: '새로 볼 만한 작품', mode: 'discover' }])
-    const cards = within(screen.getByRole('list', { name: '추천 작품' })).getAllByRole('listitem')
-    expect(cards).toHaveLength(2)
-    expect(cards[0]?.textContent).toContain('영화 · 2014 · 크리스토퍼 놀란')
-    expect(cards[1]?.textContent).toContain('OTT · 2018')
-    const poster = cards[0]?.querySelector('img')
-    expect(poster?.getAttribute('src')).toBe('/api/catalog/posters/157336.jpg')
-    expect(cards[1]?.querySelector('img')).toBeNull()
-    fireEvent.error(poster!)
-    expect(cards[0]?.querySelector('img')).toBeNull()
-
-    expect(fetches).not.toContain('GET /api/catalog/detail')
-    expect(within(cards[0]!).queryByText('상세 보기')).toBeNull()
-    await user.click(within(cards[0]!).getByRole('link', { name: '인터스텔라' }))
+    await user.type(await screen.findByRole('textbox', { name: '질문' }), '우주 영화{Enter}')
+    expect(await screen.findByText('우주 이야기로 골랐어요.')).toBeTruthy()
+    expect(curateBodies).toEqual([{ prompt: '우주 영화' }])
+    expect(screen.getByText('우주 영화')).toBeTruthy()
+    expect(screen.queryByRole('region', { name: /찜해 둔/ })).toBeNull()
+    const cards = cardsOf()
+    expect(cards.map((card) => card.querySelector('.curator-title')?.textContent)).toEqual(['인터스텔라새 작품', '주말의 레시피', '도쿄 브이로그'])
+    expect(within(cards[0]!).getByText('새 작품')).toBeTruthy()
+    expect(within(cards[1]!).queryByText('새 작품')).toBeNull()
+    expect(cards[0]?.textContent).toContain('영화 · 2014')
+    expect(cards[1]?.textContent).toContain('영화 · 1시간 25분')
+    expect(cards[1]?.textContent).toContain('잔잔한 요리 영화예요.')
+    expect(cards[2]?.textContent).toContain('유튜브 · 24:00')
+    expect(screen.queryByRole('button', { name: /찜하기/ })).toBeNull()
+    expect(cards[0]?.querySelector('img')?.getAttribute('src')).toBe('/api/catalog/posters/157336.jpg')
+    // YouTube sits uncut in the 2:3 frame on a blur of itself.
+    expect(cards[2]?.querySelector('.artwork.poster .blur-fill')).toBeTruthy()
+    expect(cards[2]?.querySelector('.curator-fit img')?.getAttribute('src')).toBe('/api/art/vlog.jpg')
+    const links = cards.map((card) => within(card).getByRole('link'))
+    expect(links.map((link) => link.getAttribute('href'))).toEqual(['/catalog/movie/tmdb/157336', '/works/w-recipe', '/works/w-vlog'])
+    await user.click(links[0]!)
     expect(await screen.findByRole('heading', { name: '인터스텔라', level: 1 })).toBeTruthy()
     expect(router.state.location.pathname).toBe('/catalog/movie/tmdb/157336')
-    expect(screen.getByText('우주를 탐사하는 이야기예요.')).toBeTruthy()
-    expect(screen.getByText('출연 매튜 매커너히')).toBeTruthy()
-    expect(registered).toEqual([])
   })
 
-  it('새 작품은 한 번에 찜 목록에 저장한다', async () => {
-    answers = [discoverAnswer]
-    registerFails = 1
-    const { user } = open('/curator')
-    await user.click(await screen.findByRole('button', { name: '새 작품 찾기' }))
-    await user.type(screen.getByRole('textbox', { name: '질문' }), '여운 남는 영화{Enter}')
-    const wish = await screen.findByRole('button', { name: '인터스텔라 찜하기' })
-    await user.click(wish)
-    expect((await screen.findByRole('alert')).textContent).toBe('찜하지 못했어요. 다시 눌러 주세요.')
-    await user.click(screen.getByRole('button', { name: '인터스텔라 찜하기' }))
-    expect(await screen.findByText('찜했어요')).toBeTruthy()
-    expect(registered).toEqual([
-      { type: 'movie', source: 'tmdb', sourceId: '157336', status: 'wishlist' },
-      { type: 'movie', source: 'tmdb', sourceId: '157336', status: 'wishlist' },
-    ])
-    expect(screen.getByRole('link', { name: '인터스텔라' }).getAttribute('href')).toBe('/works/w-new')
-    expect(screen.getByRole('button', { name: '나의 아저씨 찜하기' })).toBeTruthy()
-  })
-
-  it('찜 목록이 비었으면 안내하고 새 작품 찾기로 넘어간다', async () => {
-    answers = [result({ state: 'empty', tasteUsed: false })]
+  it('묻기 전엔 숨쉬는 빛, 기다릴 땐 도는 빛, 답이 오면 빛을 끈다', async () => {
+    const release = gateCurate()
     const { user } = open('/curator')
     await user.type(await screen.findByRole('textbox', { name: '질문' }), '뭐 볼까{Enter}')
-    expect(await screen.findByText('찜 목록이 비어 있어요. 새 작품을 찾아 찜해 보세요.')).toBeTruthy()
-    await user.click(screen.getAllByRole('button', { name: '새 작품 찾기' }).at(-1)!)
-    expect(screen.getByRole('button', { name: '새 작품 찾기', pressed: true })).toBeTruthy()
+    // Before the first question only the outer pulse was on; asking switches to the inner beam.
+    expect((await screen.findByRole('status')).textContent).toBe('고르는 중…')
+    expect(beams('any')).toHaveLength(2)
+    expect(beams('active')).toHaveLength(1)
+    expect(beams('active')[0]?.classList.contains('curator-field')).toBe(true)
+    expect(screen.getByRole('region', { name: '추천' }).getAttribute('aria-busy')).toBe('true')
+    expect(screen.getByRole('button', { name: '가볍게 90분 이내' }).hasAttribute('disabled')).toBe(true)
+    expect(screen.getByRole('button', { name: '묻기' }).hasAttribute('disabled')).toBe(true)
+    expect(document.querySelectorAll('.curator-sk-art')).toHaveLength(3)
+    release()
+    expect(await screen.findByText('우주 이야기로 골랐어요.')).toBeTruthy()
+    expect(screen.getByRole('region', { name: '추천' }).hasAttribute('aria-busy')).toBe(false)
+    await vi.waitFor(() => expect(beams('active')).toHaveLength(0))
+    expect(curateBodies).toHaveLength(1)
   })
 
-  it('조건을 풀었으면 알려 준다', async () => {
-    answers = [result({ ...wishlistAnswer, filter: { ...wishlistAnswer.filter!, relaxed: ['runtime', 'type'] } })]
+  it('처음 화면에서는 바깥 빛만 켜져 있다', async () => {
+    open('/curator')
+    await screen.findByRole('textbox', { name: '질문' })
+    expect(beams('active')).toHaveLength(1)
+    expect(beams('active')[0]?.classList.contains('curator-field')).toBe(false)
+  })
+
+  it('동작 줄이기에서는 빛을 켜지 않고 글자로만 알린다', async () => {
+    stubMedia(true)
+    const release = gateCurate()
+    const { user } = open('/curator')
+    const input = await screen.findByRole('textbox', { name: '질문' })
+    expect(beams('any')).toHaveLength(2)
+    expect(beams('active')).toHaveLength(0)
+    await user.type(input, '뭐 볼까{Enter}')
+    expect((await screen.findByRole('status')).textContent).toBe('고르는 중…')
+    expect(screen.getByRole('region', { name: '추천' }).getAttribute('aria-busy')).toBe('true')
+    expect(beams('active')).toHaveLength(0)
+    release()
+    expect(await screen.findByText('우주 이야기로 골랐어요.')).toBeTruthy()
+  })
+
+  it('카드로 상세에 갔다가 뒤로 오면 물은 문장과 답을 다시 그리고, 묻기 전 빛은 켜지 않는다', async () => {
+    const { user, router } = open('/curator')
+    await user.type(await screen.findByRole('textbox', { name: '질문' }), '우주 영화{Enter}')
+    expect(await screen.findByText('우주 이야기로 골랐어요.')).toBeTruthy()
+    await vi.waitFor(() => expect(router.state.location.state.curator?.prompt).toBe('우주 영화'))
+    await user.click(within(cardsOf()[1]!).getByRole('link'))
+    await vi.waitFor(() => expect(router.state.location.pathname).toBe('/works/w-recipe'))
+    router.history.back()
+    expect(await screen.findByText('우주 이야기로 골랐어요.')).toBeTruthy()
+    expect(router.state.location.pathname).toBe('/curator')
+    expect(within(screen.getByRole('region', { name: '추천' })).getByText('우주 영화')).toBeTruthy()
+    expect(cardsOf()).toHaveLength(3)
+    expect(screen.queryByRole('region', { name: /찜해 둔/ })).toBeNull()
+    expect(beams('active')).toHaveLength(0)
+    expect(curateBodies).toHaveLength(1)
+    // Forward and back again land on the same entries.
+    router.history.forward()
+    await vi.waitFor(() => expect(router.state.location.pathname).toBe('/works/w-recipe'))
+    router.history.back()
+    expect(await screen.findByText('우주 이야기로 골랐어요.')).toBeTruthy()
+  })
+
+  it('상단 메뉴로 새로 들어오면 답 없이 처음 화면이다', async () => {
+    const { user, router } = open('/curator')
+    await user.type(await screen.findByRole('textbox', { name: '질문' }), '우주 영화{Enter}')
+    expect(await screen.findByText('우주 이야기로 골랐어요.')).toBeTruthy()
+    await vi.waitFor(() => expect(router.state.location.state.curator).toBeTruthy())
+    await user.click(within(screen.getByRole('navigation', { name: '주 메뉴' })).getByRole('link', { name: '추천' }))
+    expect(await screen.findByRole('region', { name: '찜해 둔 2편' })).toBeTruthy()
+    expect(screen.queryByText('우주 이야기로 골랐어요.')).toBeNull()
+    // jsdom never ends the fade-out animation border-beam waits for; finish it by hand. Without
+    // AnimationEvent in jsdom, React listens for the webkit-prefixed name.
+    for (const beam of document.querySelectorAll('[data-beam][data-fading]')) {
+      for (const type of ['animationend', 'webkitAnimationEnd']) {
+        const end = new Event(type, { bubbles: true })
+        Object.defineProperty(end, 'animationName', { value: 'beam-fade-out' })
+        act(() => { beam.dispatchEvent(end) })
+      }
+    }
+    await vi.waitFor(() => expect(beams('active')).toHaveLength(1))
+    // The previous entry still holds its answer.
+    router.history.back()
+    expect(await screen.findByText('우주 이야기로 골랐어요.')).toBeTruthy()
+  })
+
+  it('실패한 답은 히스토리에 남기지 않는다', async () => {
+    answers = [result({ state: 'failed', errorKind: 'timeout', tasteUsed: false })]
+    const { user, router } = open('/curator')
+    await user.type(await screen.findByRole('textbox', { name: '질문' }), '뭐 볼까{Enter}')
+    expect(await screen.findByRole('alert')).toBeTruthy()
+    expect(router.state.location.state.curator).toBeUndefined()
+    await router.navigate({ to: '/works/$id', params: { id: 'w-recipe' } })
+    router.history.back()
+    expect(await screen.findByRole('region', { name: '찜해 둔 2편' })).toBeTruthy()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('예시 칩은 바로 묻는다', async () => {
+    const { user } = open('/curator')
+    await user.click(await screen.findByRole('button', { name: '인터스텔라 같은 영화 찾아줘' }))
+    expect(await screen.findByText('우주 이야기로 골랐어요.')).toBeTruthy()
+    expect(curateBodies).toEqual([{ prompt: '인터스텔라 같은 영화 찾아줘' }])
+  })
+
+  it('기록 서랍은 접힌 채 열리고, 한 번에 하나만 펼치며 Esc로 닫힌다', async () => {
+    messages = historyMessages
+    const { user } = open('/curator')
+    const button = await screen.findByRole('button', { name: '추천 기록' })
+    await user.click(button)
+    const drawer = screen.getByRole('dialog', { name: '기록' })
+    expect(within(drawer).getByText('최근 40개까지 이 서버에 남아요.')).toBeTruthy()
+    const heads = within(drawer).getAllByRole('button', { expanded: false })
+    expect(heads).toHaveLength(3)
+    expect(heads[0]?.querySelector('time')?.dateTime).toBe('2026-12-02T00:00:00.000Z')
+    expect(heads[0]?.querySelectorAll('.curator-trio .curator-art')).toHaveLength(3)
+
+    await user.click(heads[0]!)
+    expect(heads[0]?.getAttribute('aria-expanded')).toBe('true')
+    expect(within(drawer).getByText('우주 이야기로 골랐어요.')).toBeTruthy()
+    const posters = within(within(drawer).getByRole('group', { name: '그때 추천받은 작품' })).getAllByRole('button')
+    expect(posters.map((poster) => poster.getAttribute('aria-label'))).toEqual(['인터스텔라', '주말의 레시피', '도쿄 브이로그'])
+    expect(posters[0]?.getAttribute('aria-pressed')).toBe('true')
+    expect(within(drawer).getByText('여운 있는 SF예요.')).toBeTruthy()
+    expect(within(drawer).getByRole('link', { name: '인터스텔라' }).getAttribute('href')).toBe('/catalog/movie/tmdb/157336')
+    await user.click(posters[1]!)
+    expect(posters[1]?.getAttribute('aria-pressed')).toBe('true')
+    expect(posters[0]?.getAttribute('aria-pressed')).toBe('false')
+    expect(within(drawer).queryByText('여운 있는 SF예요.')).toBeNull()
+    expect(within(drawer).getByText('잔잔한 요리 영화예요.')).toBeTruthy()
+    expect(within(drawer).getByRole('link', { name: '주말의 레시피' }).getAttribute('href')).toBe('/works/w-recipe')
+
+    // An older discover answer opens the same way; the first one folds.
+    await user.click(heads[2]!)
+    expect(heads[0]?.getAttribute('aria-expanded')).toBe('false')
+    expect(heads[2]?.getAttribute('aria-expanded')).toBe('true')
+    expect(within(drawer).getAllByRole('group', { name: '그때 추천받은 작품' })).toHaveLength(1)
+    expect(within(drawer).getByText('새로 볼 만한 작품이에요.')).toBeTruthy()
+
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(document.activeElement).toBe(button)
+  })
+
+  it('서랍이 열린 동안 Tab은 서랍 안에서 돌고 뒤 페이지는 스크롤되지 않는다', async () => {
+    messages = historyMessages
+    const { user } = open('/curator')
+    await user.click(await screen.findByRole('button', { name: '추천 기록' }))
+    const drawer = screen.getByRole('dialog', { name: '기록' })
+    const close = within(drawer).getByRole('button', { name: '닫기' })
+    const heads = within(drawer).getAllByRole('button', { expanded: false })
+    expect(document.activeElement).toBe(close)
+    expect(document.body.style.position).toBe('fixed')
+    heads.at(-1)!.focus()
+    await user.tab()
+    expect(document.activeElement).toBe(close)
+    await user.tab({ shift: true })
+    expect(document.activeElement).toBe(heads.at(-1))
+    await user.tab({ shift: true })
+    expect(document.activeElement).toBe(heads.at(-2))
+    await user.keyboard('{Escape}')
+    expect(document.body.style.position).toBe('')
+  })
+
+  it('서랍 바깥을 누르면 닫힌다', async () => {
+    const { user } = open('/curator')
+    await user.click(await screen.findByRole('button', { name: '추천 기록' }))
+    const drawer = screen.getByRole('dialog', { name: '기록' })
+    expect(within(drawer).getByText('물어본 질문이 여기에 남아요.')).toBeTruthy()
+    fireEvent.click(drawer)
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('지금 다시 묻기는 서랍을 닫고 같은 질문을 다시 보낸다', async () => {
+    messages = historyMessages
+    const { user } = open('/curator')
+    await user.click(await screen.findByRole('button', { name: '추천 기록' }))
+    const drawer = screen.getByRole('dialog', { name: '기록' })
+    await user.click(within(drawer).getByRole('button', { name: /어제 물은 질문/ }))
+    await user.click(within(drawer).getByRole('button', { name: '지금 다시 묻기' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(await screen.findByText('우주 이야기로 골랐어요.')).toBeTruthy()
+    expect(curateBodies).toEqual([{ prompt: '어제 물은 질문' }])
+    expect(within(screen.getByRole('region', { name: '추천' })).getByText('어제 물은 질문')).toBeTruthy()
+  })
+
+  it('찜 목록 답에서 조건을 풀었으면 알려 준다', async () => {
+    answers = [result({ ...wishlistAnswer, filter: { ...mixedAnswer.filter!, relaxed: ['runtime', 'type'] } })]
     const { user } = open('/curator')
     await user.click(await screen.findByRole('button', { name: '가볍게 90분 이내' }))
     expect(await screen.findByText('맞는 찜이 적어서 시간·유형 조건을 풀었어요.')).toBeTruthy()
+  })
+
+  it('auto 답에는 조건을 풀었어도 안내하지 않는다', async () => {
+    // e.g. "인터스텔라 같은 영화 찾아줘": three new finds, while relaxing gathered wishlist candidates.
+    answers = [result({ ...discoverAnswer, mode: 'auto', filter: { ...mixedAnswer.filter!, relaxed: ['type'] } })]
+    const { user } = open('/curator')
+    await user.click(await screen.findByRole('button', { name: '인터스텔라 같은 영화 찾아줘' }))
+    expect(await screen.findByText('새로 볼 만한 작품이에요.')).toBeTruthy()
+    expect(cardsOf()).toHaveLength(2)
+    expect(screen.queryByText(/조건을 풀었어요/)).toBeNull()
+  })
+
+  it('맞는 작품이 없으면 다르게 물어보라고 한다', async () => {
+    answers = [result({ message: '' })]
+    const { user } = open('/curator')
+    await user.type(await screen.findByRole('textbox', { name: '질문' }), '뭐 볼까{Enter}')
+    expect(await screen.findByText('맞는 작품을 찾지 못했어요. 다르게 물어봐 주세요.')).toBeTruthy()
+    expect(screen.queryByRole('list', { name: '추천 작품' })).toBeNull()
   })
 
   it('AI가 꺼져 있거나 설정이 부족하면 묻지 않고 설정으로 안내한다', async () => {
@@ -210,6 +399,7 @@ describe('AI 큐레이터', () => {
     expect(await screen.findByText(/AI가 꺼져 있어요/)).toBeTruthy()
     expect(screen.getByRole('link', { name: '설정 보기' }).getAttribute('href')).toBe('/settings')
     expect(screen.queryByRole('textbox', { name: '질문' })).toBeNull()
+    expect(screen.getByRole('button', { name: '추천 기록' })).toBeTruthy()
     cleanup()
     status = { ...status, enabled: true, configured: false, missing: ['LLM_API_KEY'] }
     open('/curator')
@@ -225,46 +415,26 @@ describe('AI 큐레이터', () => {
   })
 
   it('실패하면 이유를 알리고 다시 시도한다', async () => {
-    answers = [result({ state: 'failed', errorKind: 'timeout', tasteUsed: false }), 'down', wishlistAnswer]
+    answers = [result({ state: 'failed', errorKind: 'timeout', tasteUsed: false }), 'down', mixedAnswer]
     const { user } = open('/curator')
     await user.type(await screen.findByRole('textbox', { name: '질문' }), '뭐 볼까{Enter}')
     expect((await screen.findByRole('alert')).textContent).toBe('추천을 받지 못했어요. 응답이 늦어요.')
     await user.click(screen.getByRole('button', { name: '다시 시도' }))
     expect((await screen.findByRole('alert')).textContent).toBe('추천을 받지 못했어요. 앱 서버에 연결할 수 없어요.')
     await user.click(screen.getByRole('button', { name: '다시 시도' }))
-    expect(await screen.findByText('머리 비우기 좋은 걸로 골랐어요.')).toBeTruthy()
-    expect(curateBodies).toHaveLength(3)
-    expect(screen.getAllByRole('article')).toHaveLength(1)
+    expect(await screen.findByText('우주 이야기로 골랐어요.')).toBeTruthy()
+    expect(curateBodies).toEqual([{ prompt: '뭐 볼까' }, { prompt: '뭐 볼까' }, { prompt: '뭐 볼까' }])
   })
 
   it('작품 확인에 실패하면 다르게 묻기 대신 다시 시도를 안내한다', async () => {
-    answers = [result({ mode: 'discover', dropped: 3, catalogFailed: true }), discoverAnswer]
+    answers = [result({ dropped: 3, catalogFailed: true }), mixedAnswer]
     const { user } = open('/curator')
-    await user.click(await screen.findByRole('button', { name: '새 작품 찾기' }))
-    await user.type(screen.getByRole('textbox', { name: '질문' }), 'SF 추천{Enter}')
+    await user.type(await screen.findByRole('textbox', { name: '질문' }), 'SF 추천{Enter}')
     expect((await screen.findByRole('alert')).textContent).toBe('작품 정보를 확인하지 못했어요. 잠시 뒤에 다시 해 주세요.')
     expect(screen.queryByText(/다르게 물어봐/)).toBeNull()
     await user.click(screen.getByRole('button', { name: '다시 시도' }))
-    expect(await screen.findByRole('button', { name: '인터스텔라 찜하기' })).toBeTruthy()
-    expect(curateBodies).toEqual([{ prompt: 'SF 추천', mode: 'discover' }, { prompt: 'SF 추천', mode: 'discover' }])
-  })
-
-  it('고르는 동안 aria-busy를 걸고 다시 보내지 않는다', async () => {
-    let release: () => void = () => {}
-    const gate = new Promise<void>((resolve) => { release = resolve })
-    vi.stubGlobal('fetch', vi.fn(async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
-      const request = input instanceof Request ? input : new Request(String(input), init)
-      if (new URL(request.url).pathname === '/api/ai/curate') await gate
-      return fakeFetch(request)
-    }))
-    const { user } = open('/curator')
-    await user.type(await screen.findByRole('textbox', { name: '질문' }), '뭐 볼까{Enter}')
-    expect((await screen.findByRole('status')).textContent).toBe('고르는 중…')
-    expect(screen.getByRole('region', { name: '최근 추천' }).getAttribute('aria-busy')).toBe('true')
-    expect(screen.getByRole('button', { name: '가볍게 90분 이내' }).hasAttribute('disabled')).toBe(true)
-    release()
-    expect(await screen.findByText('머리 비우기 좋은 걸로 골랐어요.')).toBeTruthy()
-    expect(screen.getByRole('region', { name: '최근 추천' }).hasAttribute('aria-busy')).toBe(false)
+    expect(await screen.findByText('우주 이야기로 골랐어요.')).toBeTruthy()
+    expect(curateBodies).toEqual([{ prompt: 'SF 추천' }, { prompt: 'SF 추천' }])
   })
 })
 
@@ -282,9 +452,18 @@ describe('AI 큐레이터 스타일', () => {
     for (const [, size] of rules.matchAll(/font-size:\s*(\d+)px/g)) expect(Number(size)).toBeGreaterThanOrEqual(13)
   })
 
-  it('좁은 화면에서 줄바꿈하고 넘치지 않게 한다', () => {
-    expect(rules).toMatch(/@media \(max-width: 560px\)[\s\S]*\.curator-card \{ grid-template-columns: 56px minmax\(0, 1fr\)/)
-    expect(rules).toMatch(/\.curator-card \{[^}]*minmax\(0, 1fr\)/)
+  it('넓은 화면은 3열, 폰 폭에서는 옆으로 넘기고 페이지는 넘치지 않는다', () => {
+    expect(rules).toMatch(/\.curator-cards \{[^}]*grid-template-columns: repeat\(3, minmax\(0, 1fr\)\)/)
+    expect(rules).toMatch(/@media \(max-width: 520px\)[\s\S]*\.curator-cards \{[^}]*overflow-x: auto; scroll-snap-type: x mandatory/)
+    expect(rules).toMatch(/@media \(max-width: 520px\)[\s\S]*\.curator-cards > li \{ flex: 0 0 62%/)
+    // Bleeding rows use the page gutter itself, so they never stick out past the viewport.
+    expect(rules).toMatch(/\.curator-cards \{[^}]*margin: -18px calc\(-1 \* var\(--gutter\)\)/)
     expect(rules).toMatch(/\.curator-form input \{[^}]*min-width: 0/)
+    // The pulse glow blooms about 30px outside the box; at 360px that is wider than the gutter.
+    expect(rules).toMatch(/\.curator-page \{[^}]*overflow-x: clip/)
+  })
+
+  it('동작 줄이기에서 스켈레톤과 서랍 움직임을 멈춘다', () => {
+    expect(rules).toMatch(/@media \(prefers-reduced-motion: reduce\) \{[^}]*\.curator-sk, \.curator-drawer \{ animation: none/)
   })
 })

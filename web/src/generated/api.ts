@@ -15,7 +15,7 @@ export interface paths {
         put?: never;
         /**
          * Post API ai curate
-         * @description AI curator. wishlist: the fast model reads conditions from the question, SQL filters the wishlist (relaxing runtime, then type, when fewer than 3 match), and the model picks at most 3 of those candidates; the server rejects any other ID (one retry, then invalid_output). discover: the model suggests new movies and TV, and only titles found in TMDB and not in the library are returned (at most 3). Both use a cached taste summary of records rated 3.0 stars or higher. The question and this answer are stored in ai_messages (newest 40; reviews and descriptions stripped). llm_calls stays metadata-only. Disabled or not configured: state says so and nothing is sent. An empty wishlist answers state empty without a model call.
+         * @description AI curator. auto (default) chooses from filtered wishlist candidates and new movies or TV verified in TMDB, up to 3 works ranked across picks and finds. wishlist and discover restrict results to one source; only wishlist returns state empty for an empty wishlist. Candidate IDs are validated with one retry. A cached taste summary uses records rated 3.0 stars or higher. ai_messages keeps the newest 40 questions and answers with reviews and descriptions stripped; llm_calls stays metadata-only.
          */
         post: operations["curate"];
         delete?: never;
@@ -804,10 +804,10 @@ export interface components {
              */
             readonly $schema?: string;
             /**
-             * @description wishlist: pick from the wishlist. discover: suggest new movies and TV found in TMDB.
+             * @description Defaults to auto. auto: choose from the wishlist and new works. wishlist: only wishlist works. discover: only new movies and TV found in TMDB.
              * @enum {string}
              */
-            mode: "wishlist" | "discover";
+            mode?: "auto" | "wishlist" | "discover";
             /** @description What the person asked. Stored in ai_messages, never logged. */
             prompt: string;
         };
@@ -820,27 +820,27 @@ export interface components {
             readonly $schema?: string;
             /**
              * Format: int64
-             * @description Wishlist mode: works the model could choose from.
+             * @description Auto and wishlist modes: wishlist works the model could choose from.
              */
             candidates: number;
-            /** @description Discover mode: at least one lookup failed (no TMDB key, timeout, provider error), so a suggestion may be missing only for that reason. Try again later. */
+            /** @description At least one catalog lookup failed. Auto returns only wishlist picks in this case. */
             catalogFailed: boolean;
             /**
              * Format: int64
-             * @description Discover mode: suggestions left out (not found in the catalog, already in the library, or repeated).
+             * @description New suggestions left out after catalog verification and the display limit.
              */
             dropped: number;
             /** @enum {string} */
             errorKind?: "invalid_output" | "truncated" | "refused" | "canceled" | "timeout" | "rate_limited" | "quota" | "auth" | "bad_request" | "provider" | "network";
-            /** @description Wishlist mode: the conditions read from the question. */
+            /** @description Auto and wishlist modes: the conditions read from the question. */
             filter?: components["schemas"]["CurateFilter"];
-            /** @description Discover mode: at most 3, each found in the catalog and not in the library. */
+            /** @description Verified new works found in the catalog and not in the library. */
             finds: components["schemas"]["DiscoverPick"][];
             /** @description The model's one-line introduction (Korean); empty when there is none. */
             message: string;
             /** @enum {string} */
-            mode: "wishlist" | "discover";
-            /** @description Wishlist mode: at most 3, all from the wishlist. */
+            mode: "auto" | "wishlist" | "discover";
+            /** @description Verified wishlist picks. Picks and finds together contain at most 3 works. */
             picks: components["schemas"]["WishlistPick"][];
             /**
              * @description empty: the wishlist has no works (wishlist mode); nothing was sent. disabled/not_configured: nothing was sent. failed: see errorKind.
@@ -852,6 +852,11 @@ export interface components {
         };
         DiscoverPick: {
             item: components["schemas"]["SearchItem"];
+            /**
+             * Format: int64
+             * @description Display order across picks and finds, starting at 1.
+             */
+            rank: number;
             reason: string;
         };
         EntryPatch: {
@@ -1740,6 +1745,11 @@ export interface components {
             scope: "title" | "series";
         };
         WishlistPick: {
+            /**
+             * Format: int64
+             * @description Display order across picks and finds, starting at 1.
+             */
+            rank: number;
             reason: string;
             work: components["schemas"]["Work"];
         };

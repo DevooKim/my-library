@@ -14,15 +14,14 @@ import (
 	"my-library/server/internal/library"
 )
 
-// CurateTimeout bounds one curate request: up to three model calls in
-// wishlist mode (taste summary only when it changed, filter, picks) or two
-// plus catalog lookups in discover mode. A variable for tests.
+// CurateTimeout bounds the model phases (taste, filter and selection) and
+// catalog lookups. A variable for tests.
 var CurateTimeout = 45 * time.Second
 
 type curateInput struct {
 	Body struct {
 		Prompt string `json:"prompt" minLength:"1" maxLength:"300" pattern:"^[^\\r\\n]*\\S[^\\r\\n]*$" doc:"What the person asked. Stored in ai_messages, never logged."`
-		Mode   string `json:"mode" enum:"wishlist,discover" doc:"wishlist: pick from the wishlist. discover: suggest new movies and TV found in TMDB."`
+		Mode   string `json:"mode,omitempty" enum:"auto,wishlist,discover" doc:"Defaults to auto. auto: choose from the wishlist and new works. wishlist: only wishlist works. discover: only new movies and TV found in TMDB."`
 	}
 }
 
@@ -55,7 +54,7 @@ func registerCurate(api huma.API, conn *sql.DB, opts Options) {
 		return &curateOutput{Body: res}, nil
 	}, func(op *huma.Operation) {
 		op.OperationID = "curate"
-		op.Description = "AI curator. wishlist: the fast model reads conditions from the question, SQL filters the wishlist (relaxing runtime, then type, when fewer than 3 match), and the model picks at most 3 of those candidates; the server rejects any other ID (one retry, then invalid_output). discover: the model suggests new movies and TV, and only titles found in TMDB and not in the library are returned (at most 3). Both use a cached taste summary of records rated 3.0 stars or higher. The question and this answer are stored in ai_messages (newest 40; reviews and descriptions stripped). llm_calls stays metadata-only. Disabled or not configured: state says so and nothing is sent. An empty wishlist answers state empty without a model call."
+		op.Description = "AI curator. auto (default) chooses from filtered wishlist candidates and new movies or TV verified in TMDB, up to 3 works ranked across picks and finds. wishlist and discover restrict results to one source; only wishlist returns state empty for an empty wishlist. Candidate IDs are validated with one retry. A cached taste summary uses records rated 3.0 stars or higher. ai_messages keeps the newest 40 questions and answers with reviews and descriptions stripped; llm_calls stays metadata-only."
 		op.Errors = []int{413, 415, 422, 500}
 		op.MaxBodyBytes = 8 << 10
 	})
@@ -76,6 +75,15 @@ func registerCurate(api huma.API, conn *sql.DB, opts Options) {
 			}
 			if result.Finds == nil {
 				result.Finds = []library.DiscoverPick{}
+			}
+			if result.Mode != "auto" {
+				// Older answers have no ranks. Legacy modes use wishlist-then-discover order.
+				for i := range result.Picks {
+					result.Picks[i].Rank = i + 1
+				}
+				for i := range result.Finds {
+					result.Finds[i].Rank = len(result.Picks) + i + 1
+				}
 			}
 			out.Messages = append(out.Messages, aiMessage{ID: row.ID, CreatedAt: row.CreatedAt, Prompt: row.Prompt, Result: result})
 		}
@@ -114,9 +122,15 @@ func saveAIMessage(ctx context.Context, conn *sql.DB, prompt string, res library
 	if runes := []rune(message); len(runes) > 200 {
 		message = string(runes[:200])
 	}
+	mode := res.Mode
+	if mode == "auto" {
+		// The legacy column only accepts wishlist/discover. History reads the
+		// actual mode from result_json, so auto needs no schema migration.
+		mode = "discover"
+	}
 	q := db.New(conn)
 	if _, err := q.InsertAIMessage(sctx, db.InsertAIMessageParams{
-		CreatedAt: time.Now().UTC().Format(db.TimestampLayout), Mode: res.Mode, Prompt: prompt,
+		CreatedAt: time.Now().UTC().Format(db.TimestampLayout), Mode: mode, Prompt: prompt,
 		State: res.State, ErrorKind: kind, Message: message, ResultJson: string(raw),
 	}); err != nil {
 		log.Printf("ai: save message: insert")

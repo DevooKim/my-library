@@ -448,8 +448,9 @@
             "type": "string"
           },
           "mode": {
-            "description": "wishlist: pick from the wishlist. discover: suggest new movies and TV found in TMDB.",
+            "description": "Defaults to auto. auto: choose from the wishlist and new works. wishlist: only wishlist works. discover: only new movies and TV found in TMDB.",
             "enum": [
+              "auto",
               "wishlist",
               "discover"
             ],
@@ -464,8 +465,7 @@
           }
         },
         "required": [
-          "prompt",
-          "mode"
+          "prompt"
         ],
         "type": "object"
       },
@@ -482,16 +482,16 @@
             "type": "string"
           },
           "candidates": {
-            "description": "Wishlist mode: works the model could choose from.",
+            "description": "Auto and wishlist modes: wishlist works the model could choose from.",
             "format": "int64",
             "type": "integer"
           },
           "catalogFailed": {
-            "description": "Discover mode: at least one lookup failed (no TMDB key, timeout, provider error), so a suggestion may be missing only for that reason. Try again later.",
+            "description": "At least one catalog lookup failed. Auto returns only wishlist picks in this case.",
             "type": "boolean"
           },
           "dropped": {
-            "description": "Discover mode: suggestions left out (not found in the catalog, already in the library, or repeated).",
+            "description": "New suggestions left out after catalog verification and the display limit.",
             "format": "int64",
             "type": "integer"
           },
@@ -513,10 +513,10 @@
           },
           "filter": {
             "$ref": "#/components/schemas/CurateFilter",
-            "description": "Wishlist mode: the conditions read from the question."
+            "description": "Auto and wishlist modes: the conditions read from the question."
           },
           "finds": {
-            "description": "Discover mode: at most 3, each found in the catalog and not in the library.",
+            "description": "Verified new works found in the catalog and not in the library.",
             "items": {
               "$ref": "#/components/schemas/DiscoverPick"
             },
@@ -528,13 +528,14 @@
           },
           "mode": {
             "enum": [
+              "auto",
               "wishlist",
               "discover"
             ],
             "type": "string"
           },
           "picks": {
-            "description": "Wishlist mode: at most 3, all from the wishlist.",
+            "description": "Verified wishlist picks. Picks and finds together contain at most 3 works.",
             "items": {
               "$ref": "#/components/schemas/WishlistPick"
             },
@@ -575,13 +576,20 @@
           "item": {
             "$ref": "#/components/schemas/SearchItem"
           },
+          "rank": {
+            "description": "Display order across picks and finds, starting at 1.",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
           "reason": {
             "type": "string"
           }
         },
         "required": [
           "item",
-          "reason"
+          "reason",
+          "rank"
         ],
         "type": "object"
       },
@@ -2955,6 +2963,12 @@
       "WishlistPick": {
         "additionalProperties": false,
         "properties": {
+          "rank": {
+            "description": "Display order across picks and finds, starting at 1.",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
           "reason": {
             "type": "string"
           },
@@ -2964,7 +2978,8 @@
         },
         "required": [
           "work",
-          "reason"
+          "reason",
+          "rank"
         ],
         "type": "object"
       },
@@ -3213,7 +3228,7 @@
   "paths": {
     "/api/ai/curate": {
       "post": {
-        "description": "AI curator. wishlist: the fast model reads conditions from the question, SQL filters the wishlist (relaxing runtime, then type, when fewer than 3 match), and the model picks at most 3 of those candidates; the server rejects any other ID (one retry, then invalid_output). discover: the model suggests new movies and TV, and only titles found in TMDB and not in the library are returned (at most 3). Both use a cached taste summary of records rated 3.0 stars or higher. The question and this answer are stored in ai_messages (newest 40; reviews and descriptions stripped). llm_calls stays metadata-only. Disabled or not configured: state says so and nothing is sent. An empty wishlist answers state empty without a model call.",
+        "description": "AI curator. auto (default) chooses from filtered wishlist candidates and new movies or TV verified in TMDB, up to 3 works ranked across picks and finds. wishlist and discover restrict results to one source; only wishlist returns state empty for an empty wishlist. Candidate IDs are validated with one retry. A cached taste summary uses records rated 3.0 stars or higher. ai_messages keeps the newest 40 questions and answers with reviews and descriptions stripped; llm_calls stays metadata-only.",
         "operationId": "curate",
         "requestBody": {
           "content": {

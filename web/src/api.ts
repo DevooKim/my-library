@@ -271,7 +271,6 @@ export async function quickParse(text: string, signal?: AbortSignal): Promise<Qu
 }
 
 export type CurateResult = Omit<components['schemas']['CurateResult'], '$schema'>
-export type CurateMode = CurateResult['mode']
 export type WishlistPick = components['schemas']['WishlistPick']
 export type DiscoverPick = components['schemas']['DiscoverPick']
 export type AIMessage = Omit<components['schemas']['AiMessage'], '$schema'>
@@ -281,8 +280,9 @@ function curateResult(data: CurateResult): CurateResult {
 }
 
 // "뭘 볼까?": one question, one answer. The server keeps the newest 40.
-export async function curate(prompt: string, mode: CurateMode, signal?: AbortSignal): Promise<CurateResult> {
-  const { data, response } = await api.POST('/api/ai/curate', { body: { prompt, mode }, signal })
+// No mode: the server's default (auto) mixes wishlist picks and new finds.
+export async function curate(prompt: string, signal?: AbortSignal): Promise<CurateResult> {
+  const { data, response } = await api.POST('/api/ai/curate', { body: { prompt }, signal })
   if (!data) throw new ApiError(response.status)
   return curateResult(data)
 }

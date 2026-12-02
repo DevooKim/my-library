@@ -147,7 +147,11 @@ func (h *curateHarness) seed(works ...seedWork) {
 
 func (h *curateHarness) curate(prompt, mode string, want int) library.CurateResult {
 	h.t.Helper()
-	body, _ := json.Marshal(map[string]string{"prompt": prompt, "mode": mode})
+	fields := map[string]string{"prompt": prompt}
+	if mode != "" {
+		fields["mode"] = mode
+	}
+	body, _ := json.Marshal(fields)
 	req := httptest.NewRequest("POST", "/api/ai/curate", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	resp := httptest.NewRecorder()
@@ -368,7 +372,7 @@ func TestCurateWishlistSQLFilter(t *testing.T) {
 		t.Fatalf("candidates = %v", got)
 	}
 	if len(out.Picks) != 2 || out.Picks[0].Work.ID != "w-yt20" || out.Picks[0].Reason != "짧고 가벼워요." || out.Picks[1].Work.ID != "w-movie85" ||
-		out.Picks[0].Work.Status != "wishlist" || out.Message == "" {
+		out.Picks[0].Work.Status != "wishlist" || out.Picks[0].Rank != 1 || out.Picks[1].Rank != 2 || out.Message == "" {
 		t.Fatalf("picks = %+v", out.Picks)
 	}
 	// The question reached the filter only as a JSON value.
@@ -503,9 +507,9 @@ func TestCurateDiscoverVerifiesInCatalog(t *testing.T) {
 		t.Fatalf("result = %+v", out)
 	}
 	got := []string{}
-	for _, f := range out.Finds {
+	for i, f := range out.Finds {
 		got = append(got, f.Item.Type+":"+f.Item.SourceID+":"+f.Reason)
-		if f.Item.WorkID != nil || f.Item.Source != "tmdb" {
+		if f.Item.WorkID != nil || f.Item.Source != "tmdb" || f.Rank != i+1 {
 			t.Fatalf("find = %+v", f.Item)
 		}
 	}
@@ -635,7 +639,7 @@ func TestCurateInputAndAuth(t *testing.T) {
 	h.on("curate_discover", discoverReply(suggest{"인터스텔라", nil, "movie", nil, "SF"}))
 	for _, body := range []string{
 		`{"prompt":"","mode":"wishlist"}`, `{"prompt":"   ","mode":"wishlist"}`, `{"prompt":"뭐\n볼까","mode":"wishlist"}`,
-		`{"prompt":"` + strings.Repeat("가", 301) + `","mode":"wishlist"}`, `{"prompt":"뭐 볼까","mode":"chat"}`, `{"prompt":"뭐 볼까"}`,
+		`{"prompt":"` + strings.Repeat("가", 301) + `","mode":"wishlist"}`, `{"prompt":"뭐 볼까","mode":"chat"}`, `{}`,
 	} {
 		req := httptest.NewRequest("POST", "/api/ai/curate", strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")

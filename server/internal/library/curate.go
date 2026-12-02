@@ -25,7 +25,7 @@ import (
 // conversation is never stored.
 const (
 	CuratePromptMaxRunes = 300
-	CuratePicks          = 3  // results shown, both modes
+	CuratePicks          = 3  // results shown in any mode
 	curateCandidates     = 40 // wishlist candidates sent to the model
 	curateMinCandidates  = 3  // fewer than this relaxes the filter
 	TasteRecordLimit     = 80 // newest highest-rated records in the taste input
@@ -136,6 +136,7 @@ type CurateFilter struct {
 type WishlistPick struct {
 	Work   Work   `json:"work"`
 	Reason string `json:"reason"`
+	Rank   int    `json:"rank" minimum:"1" doc:"Display order across picks and finds, starting at 1."`
 }
 
 // DiscoverPick is a new work the server found in the catalog. Register it
@@ -143,22 +144,23 @@ type WishlistPick struct {
 type DiscoverPick struct {
 	Item   SearchItem `json:"item"`
 	Reason string     `json:"reason"`
+	Rank   int        `json:"rank" minimum:"1" doc:"Display order across picks and finds, starting at 1."`
 }
 
 // CurateResult answers one question. The API stores a copy; this type does not.
 type CurateResult struct {
 	State      string         `json:"state" enum:"ok,empty,failed,disabled,not_configured" doc:"empty: the wishlist has no works (wishlist mode); nothing was sent. disabled/not_configured: nothing was sent. failed: see errorKind."`
 	ErrorKind  string         `json:"errorKind,omitempty" required:"false" enum:"invalid_output,truncated,refused,canceled,timeout,rate_limited,quota,auth,bad_request,provider,network"`
-	Mode       string         `json:"mode" enum:"wishlist,discover"`
+	Mode       string         `json:"mode" enum:"auto,wishlist,discover"`
 	Message    string         `json:"message" doc:"The model's one-line introduction (Korean); empty when there is none."`
 	TasteUsed  bool           `json:"tasteUsed" doc:"A taste summary of records rated ★3.0 or higher was part of the request."`
-	Filter     *CurateFilter  `json:"filter,omitempty" doc:"Wishlist mode: the conditions read from the question."`
-	Candidates int            `json:"candidates" doc:"Wishlist mode: works the model could choose from."`
-	Picks      []WishlistPick `json:"picks" nullable:"false" doc:"Wishlist mode: at most 3, all from the wishlist."`
-	Finds      []DiscoverPick `json:"finds" nullable:"false" doc:"Discover mode: at most 3, each found in the catalog and not in the library."`
-	Dropped    int            `json:"dropped" doc:"Discover mode: suggestions left out (not found in the catalog, already in the library, or repeated)."`
+	Filter     *CurateFilter  `json:"filter,omitempty" doc:"Auto and wishlist modes: the conditions read from the question."`
+	Candidates int            `json:"candidates" doc:"Auto and wishlist modes: wishlist works the model could choose from."`
+	Picks      []WishlistPick `json:"picks" nullable:"false" doc:"Verified wishlist picks. Picks and finds together contain at most 3 works."`
+	Finds      []DiscoverPick `json:"finds" nullable:"false" doc:"Verified new works found in the catalog and not in the library."`
+	Dropped    int            `json:"dropped" doc:"New suggestions left out after catalog verification and the display limit."`
 	// CatalogFailed separates "the catalog could not be asked" from "nothing matched".
-	CatalogFailed bool `json:"catalogFailed" doc:"Discover mode: at least one lookup failed (no TMDB key, timeout, provider error), so a suggestion may be missing only for that reason. Try again later."`
+	CatalogFailed bool `json:"catalogFailed" doc:"At least one catalog lookup failed. Auto returns only wishlist picks in this case."`
 }
 
 // Curator answers "what should I watch?" from the wishlist or with new works.
@@ -272,9 +274,12 @@ func (c *Curator) tasteSummary(ctx context.Context, q *db.Queries) (string, erro
 	return summary, nil
 }
 
-// Curate answers prompt in mode "wishlist" or "discover". prompt is never
-// logged. The only rows this method writes are llm_calls metadata.
+// Curate answers a question without logging it. The only rows this method
+// writes are llm_calls metadata.
 func (c *Curator) Curate(ctx context.Context, prompt, mode string) (CurateResult, error) {
+	if mode == "" {
+		mode = "auto"
+	}
 	out := CurateResult{State: "ok", Mode: mode, Picks: []WishlistPick{}, Finds: []DiscoverPick{}}
 	switch st := c.LLM.Status(); {
 	case !st.Enabled:
@@ -329,11 +334,13 @@ type candidate struct {
 
 func (c *Curator) wishlist(ctx context.Context, q *db.Queries, prompt string, out CurateResult) (CurateResult, error) {
 	// An empty wishlist answers before any model call, the taste summary included.
-	if n, err := q.CountWishlist(ctx); err != nil {
-		return out, fmt.Errorf("count wishlist: %w", err)
-	} else if n == 0 {
-		out.State = "empty"
-		return out, nil
+	if out.Mode == "wishlist" {
+		if n, err := q.CountWishlist(ctx); err != nil {
+			return out, fmt.Errorf("count wishlist: %w", err)
+		} else if n == 0 {
+			out.State = "empty"
+			return out, nil
+		}
 	}
 	taste, err := c.tasteSummary(ctx, q)
 	if err != nil {
@@ -363,7 +370,7 @@ func (c *Curator) wishlist(ctx context.Context, q *db.Queries, prompt string, ou
 	}
 	out.Filter = &filter
 	out.Candidates = len(rows)
-	if len(rows) == 0 { // unreachable while the wishlist is not empty; kept as a guard
+	if out.Mode == "wishlist" && len(rows) == 0 { // wishlist changed during the request
 		out.State = "empty"
 		return out, nil
 	}
@@ -385,26 +392,30 @@ func (c *Curator) wishlist(ctx context.Context, q *db.Queries, prompt string, ou
 		ids = append(ids, r.ID)
 		allowed[r.ID] = true
 	}
-	schema, err := pickSchema(ids)
-	if err != nil {
-		return out, err
-	}
 	var tasteValue *string
 	if taste != "" {
 		tasteValue = &taste
 	}
-	input, err := json.Marshal(map[string]any{
+	input := map[string]any{
 		"question":   prompt,
 		"conditions": map[string]any{"moodKeywords": filter.MoodKeywords, "maxRuntimeMin": filter.MaxRuntimeMin, "preferShort": filter.PreferShort},
 		"taste":      tasteValue,
 		"candidates": cands,
-	})
+	}
+	if out.Mode == "auto" {
+		return c.auto(ctx, q, out, input, ids, allowed)
+	}
+	schema, err := pickSchema(ids)
+	if err != nil {
+		return out, err
+	}
+	raw, err := json.Marshal(input)
 	if err != nil {
 		return out, fmt.Errorf("encode candidates: %w", err)
 	}
 	pctx, cancel := context.WithTimeout(ctx, CuratePickBudget)
 	got, _, err := llm.Decode(pctx, c.LLM, llm.Request{
-		Prompt: pickPrompt, Profile: llm.Fast, Schema: schema, Input: string(input), Timeout: CuratePickBudget,
+		Prompt: pickPrompt, Profile: llm.Fast, Schema: schema, Input: string(raw), Timeout: CuratePickBudget,
 	}, func(v pickOut) error { return checkPicks(v, allowed) })
 	cancel()
 	if err != nil {
@@ -412,23 +423,34 @@ func (c *Curator) wishlist(ctx context.Context, q *db.Queries, prompt string, ou
 	}
 	out.Message = strings.TrimSpace(got.Message)
 	for _, p := range got.Picks {
-		row, err := q.GetWork(ctx, p.WorkID)
-		if errors.Is(err, sql.ErrNoRows) {
-			continue // deleted meanwhile
-		}
-		if err != nil {
-			return out, fmt.Errorf("load picked work: %w", err)
-		}
-		if row.Entry.Status != "wishlist" {
-			continue
-		}
-		view, err := FromRow(row.Work, row.Entry)
+		pick, err := loadWishlistPick(ctx, q, p.WorkID, p.Reason)
 		if err != nil {
 			return out, err
 		}
-		out.Picks = append(out.Picks, WishlistPick{Work: view, Reason: strings.TrimSpace(p.Reason)})
+		if pick != nil {
+			pick.Rank = len(out.Picks) + 1
+			out.Picks = append(out.Picks, *pick)
+		}
 	}
 	return out, nil
+}
+
+func loadWishlistPick(ctx context.Context, q *db.Queries, id, reason string) (*WishlistPick, error) {
+	row, err := q.GetWork(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil // deleted meanwhile
+	}
+	if err != nil {
+		return nil, fmt.Errorf("load picked work: %w", err)
+	}
+	if row.Entry.Status != "wishlist" {
+		return nil, nil
+	}
+	view, err := FromRow(row.Work, row.Entry)
+	if err != nil {
+		return nil, err
+	}
+	return &WishlistPick{Work: view, Reason: strings.TrimSpace(reason)}, nil
 }
 
 // checkPicks rejects any ID outside the candidates the server sent, repeated
@@ -491,14 +513,16 @@ func wishlistCandidates(ctx context.Context, q *db.Queries, f *CurateFilter) ([]
 }
 
 type discoverOut struct {
-	Message string `json:"message"`
-	Items   []struct {
-		Title         string  `json:"title"`
-		OriginalTitle *string `json:"originalTitle"`
-		Type          string  `json:"type"`
-		Year          *int64  `json:"year"`
-		Reason        string  `json:"reason"`
-	} `json:"items"`
+	Message string       `json:"message"`
+	Items   []suggestion `json:"items"`
+}
+
+type suggestion struct {
+	Title         string  `json:"title"`
+	OriginalTitle *string `json:"originalTitle"`
+	Type          string  `json:"type"`
+	Year          *int64  `json:"year"`
+	Reason        string  `json:"reason"`
 }
 
 func (c *Curator) discover(ctx context.Context, q *db.Queries, prompt string, out CurateResult) (CurateResult, error) {
@@ -532,6 +556,24 @@ func (c *Curator) discover(ctx context.Context, q *db.Queries, prompt string, ou
 	if len(items) > discoverMax {
 		items = items[:discoverMax]
 	}
+	finds, failed, err := c.verifySuggestions(ctx, q, items, false)
+	if err != nil {
+		return out, err
+	}
+	out.CatalogFailed = failed
+	for _, find := range finds {
+		if find != nil && len(out.Finds) < CuratePicks {
+			find.Rank = len(out.Finds) + 1
+			out.Finds = append(out.Finds, *find)
+		}
+	}
+	out.Dropped = len(items) - len(out.Finds)
+	return out, nil
+}
+
+// verifySuggestions keeps each surviving match at its original index, so
+// auto can merge them with wishlist picks without changing model order.
+func (c *Curator) verifySuggestions(ctx context.Context, q *db.Queries, items []suggestion, strict bool) ([]*DiscoverPick, bool, error) {
 	// Look every suggestion up in parallel; only catalog matches survive.
 	found := make([]*SearchItem, len(items))
 	failed := make([]bool, len(items))
@@ -542,33 +584,37 @@ func (c *Curator) discover(ctx context.Context, q *db.Queries, prompt string, ou
 			if s.OriginalTitle != nil {
 				orig = *s.OriginalTitle
 			}
-			found[i], failed[i] = c.verify(ctx, s.Type, strings.TrimSpace(s.Title), strings.TrimSpace(orig), s.Year)
+			found[i], failed[i] = c.verify(ctx, s.Type, strings.TrimSpace(s.Title), strings.TrimSpace(orig), s.Year, strict)
 		})
 	}
 	wg.Wait()
+	finds := make([]*DiscoverPick, len(items))
+	catalogFailed := slices.Contains(failed, true)
+	if strict && catalogFailed { // auto falls back to wishlist only
+		return finds, true, nil
+	}
 	var verified []SearchItem
-	var reasons []string
+	var indices []int
 	for i, it := range found {
-		out.CatalogFailed = out.CatalogFailed || failed[i]
 		if it != nil {
 			verified = append(verified, *it)
-			reasons = append(reasons, strings.TrimSpace(items[i].Reason))
+			indices = append(indices, i)
 		}
 	}
 	if err := markExisting(ctx, q, verified); err != nil {
-		return out, err
+		return nil, catalogFailed, err
 	}
 	seen := map[string]bool{}
 	for i, it := range verified {
 		key := it.Type + ":" + it.Source + ":" + it.SourceID
-		if it.WorkID != nil || seen[key] || len(out.Finds) == CuratePicks {
+		if it.WorkID != nil || seen[key] {
 			continue
 		}
 		seen[key] = true
-		out.Finds = append(out.Finds, DiscoverPick{Item: it, Reason: reasons[i]})
+		idx := indices[i]
+		finds[idx] = &DiscoverPick{Item: it, Reason: strings.TrimSpace(items[idx].Reason)}
 	}
-	out.Dropped = len(items) - len(out.Finds)
-	return out, nil
+	return finds, catalogFailed, nil
 }
 
 // verify searches the catalog for one suggestion and returns the best match,
@@ -576,7 +622,7 @@ func (c *Curator) discover(ctx context.Context, q *db.Queries, prompt string, ou
 // lookup that could not run (no provider, timeout, provider error), so a nil
 // match may only mean "not checked". A TV match is the series itself, never
 // an expanded season.
-func (c *Curator) verify(ctx context.Context, kind, title, orig string, year *int64) (match *SearchItem, failed bool) {
+func (c *Curator) verify(ctx context.Context, kind, title, orig string, year *int64, strict bool) (match *SearchItem, failed bool) {
 	if title == "" || (kind != catalog.Movie && kind != catalog.TV) {
 		return nil, false
 	}
@@ -595,7 +641,7 @@ func (c *Curator) verify(ctx context.Context, kind, title, orig string, year *in
 			failed = true
 			continue
 		}
-		if best := bestMatch(results, kind, title, orig, year); best != nil {
+		if best := bestMatch(results, kind, title, orig, year, strict); best != nil {
 			return best, false
 		}
 	}
@@ -603,8 +649,9 @@ func (c *Curator) verify(ctx context.Context, kind, title, orig string, year *in
 }
 
 // bestMatch keeps results whose title or original title matches a suggested
-// title (relevance score above 0), preferring the suggested year.
-func bestMatch(results []catalog.SearchResult, kind, title, orig string, year *int64) *SearchItem {
+// title, preferring the suggested year. Auto requires an exact normalized
+// title so a partial search hit cannot stand in for a fabricated suggestion.
+func bestMatch(results []catalog.SearchResult, kind, title, orig string, year *int64, strict bool) *SearchItem {
 	matchers := []matcher{newMatcher(title)}
 	if orig != "" {
 		matchers = append(matchers, newMatcher(orig))
@@ -620,15 +667,19 @@ func bestMatch(results []catalog.SearchResult, kind, title, orig string, year *i
 		for _, m := range matchers {
 			score = max(score, m.score(r.Title), m.score(r.OriginalTitle))
 		}
-		if score == 0 {
+		if score == 0 || strict && score < 3 {
 			continue
 		}
 		score *= 4
-		if year != nil && strings.HasPrefix(r.ReleaseDate, fmt.Sprintf("%04d-", *year)) {
-			score += 2
-		} else if year != nil && len(r.ReleaseDate) >= 4 {
-			if y := atoi(r.ReleaseDate[:4]); y != 0 && (y == int(*year)-1 || y == int(*year)+1) {
+		if year != nil && len(r.ReleaseDate) >= 4 {
+			y := atoi(r.ReleaseDate[:4])
+			switch {
+			case y == int(*year):
+				score += 2
+			case y == int(*year)-1 || y == int(*year)+1:
 				score++
+			case strict && y != 0:
+				continue
 			}
 		}
 		if score > bestScore {
