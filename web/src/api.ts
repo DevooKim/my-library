@@ -71,6 +71,18 @@ export const searchQuery = (q: string) => queryOptions({
   },
 })
 
+export const catalogDetailQuery = (item: SearchItem) => queryOptions({
+  queryKey: ['catalog-detail', item.type, item.source, item.sourceId],
+  staleTime: 5 * 60_000,
+  retry: false,
+  queryFn: async ({ signal }) => {
+    const { type, source, sourceId } = item
+    const { data, response } = await api.GET('/api/catalog/detail', { params: { query: { type, source, sourceId } }, signal })
+    if (!data) throw new ApiError(response.status)
+    return data
+  },
+})
+
 export async function registerWork(body: RegisterRequest) {
   const { data, response } = await api.POST('/api/works', { body })
   if (!data) throw new ApiError(response.status)

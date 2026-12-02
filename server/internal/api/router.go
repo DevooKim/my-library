@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"net/http"
 	"path"
+	"regexp"
 	"strings"
 	"time"
 
@@ -16,6 +17,7 @@ import (
 	"my-library/server/internal/auth"
 	"my-library/server/internal/library"
 	"my-library/server/internal/llm"
+	"my-library/server/internal/media/images"
 )
 
 type healthOutput struct {
@@ -98,6 +100,7 @@ func New(dist fs.FS, conn *sql.DB, opts Options) http.Handler {
 	register(r, conn, opts)
 	r.Get(library.ImagePrefix+"{name}", serveImage(opts.DataDir))
 	r.Head(library.ImagePrefix+"{name}", serveImage(opts.DataDir))
+	r.Get("/api/catalog/posters/{name}", catalogPoster(images.New("", nil).Thumbnail))
 	r.HandleFunc("/*", func(w http.ResponseWriter, req *http.Request) {
 		if req.URL.Path == "/api" || strings.HasPrefix(req.URL.Path, "/api/") {
 			http.NotFound(w, req)
@@ -138,4 +141,25 @@ func New(dist fs.FS, conn *sql.DB, opts Options) http.Handler {
 		}
 	})
 	return r
+}
+
+var tmdbPosterName = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,64}\.jpg$`)
+
+func catalogPoster(thumbnail func(context.Context, string) ([]byte, error)) http.HandlerFunc {
+	return func(w http.ResponseWriter, req *http.Request) {
+		name := chi.URLParam(req, "name")
+		if !tmdbPosterName.MatchString(name) {
+			http.NotFound(w, req)
+			return
+		}
+		ctx, cancel := context.WithTimeout(req.Context(), 5*time.Second)
+		defer cancel()
+		data, err := thumbnail(ctx, "https://image.tmdb.org/t/p/w185/"+name)
+		if err != nil {
+			http.NotFound(w, req)
+			return
+		}
+		w.Header().Set("Content-Type", "image/jpeg")
+		_, _ = w.Write(data)
+	}
 }

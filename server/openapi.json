@@ -280,6 +280,117 @@
         },
         "type": "object"
       },
+      "CatalogDetail": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/CatalogDetail.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "cast": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "creators": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "description": {
+            "description": "Shortened to 300 characters in search results.",
+            "type": "string"
+          },
+          "durationSec": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "episodeCount": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "episodeRuntime": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "genres": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "more": {
+            "description": "Hidden until the user asks for more results: less relevant, over the per-type limit, or an extra season.",
+            "type": "boolean"
+          },
+          "originalTitle": {
+            "type": "string"
+          },
+          "pageCount": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "previewUrl": {
+            "description": "Remote provider image on an allowlisted HTTPS CDN, for search previews only. Library artwork is served from /api/images after registration.",
+            "type": "string"
+          },
+          "releaseDate": {
+            "format": "date",
+            "type": "string"
+          },
+          "runtimeMin": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "source": {
+            "enum": [
+              "tmdb",
+              "youtube",
+              "kakao",
+              "naver"
+            ],
+            "type": "string"
+          },
+          "sourceId": {
+            "description": "Provider ID: TMDB number (TV seasons as \u003cseries\u003e-s\u003cseason\u003e), YouTube video ID, or ISBN.",
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "movie",
+              "tv",
+              "youtube",
+              "book"
+            ],
+            "type": "string"
+          },
+          "workId": {
+            "description": "Set when this item is already in the library.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "genres",
+          "cast",
+          "type",
+          "source",
+          "sourceId",
+          "title",
+          "creators",
+          "more"
+        ],
+        "type": "object"
+      },
       "CurateFilter": {
         "additionalProperties": false,
         "properties": {
@@ -2242,7 +2353,7 @@
             "type": "array"
           },
           "description": {
-            "description": "Shortened to 300 characters.",
+            "description": "Shortened to 300 characters in search results.",
             "type": "string"
           },
           "durationSec": {
@@ -3711,6 +3822,128 @@
         "tags": [
           "backup"
         ]
+      }
+    },
+    "/api/catalog/detail": {
+      "get": {
+        "description": "Reads provider metadata without adding a work to the library.",
+        "operationId": "catalog-detail",
+        "parameters": [
+          {
+            "explode": false,
+            "in": "query",
+            "name": "type",
+            "required": true,
+            "schema": {
+              "enum": [
+                "movie",
+                "tv",
+                "youtube",
+                "book"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "source",
+            "required": true,
+            "schema": {
+              "enum": [
+                "tmdb",
+                "youtube",
+                "kakao",
+                "naver"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "sourceId",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogDetail"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Get API catalog detail"
       }
     },
     "/api/events": {

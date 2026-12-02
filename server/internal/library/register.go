@@ -255,6 +255,21 @@ func (r *Registrar) load(ctx context.Context, q *db.Queries, id string, err erro
 	return Registration{Work: work}, err
 }
 
+// CatalogDetail reads provider metadata without writing a work or entry.
+func (r *Registrar) CatalogDetail(ctx context.Context, kind, source, id string) (CatalogDetail, error) {
+	req := RegisterRequest{Type: kind, Source: source, SourceID: id}
+	if err := validate(req); err != nil {
+		return CatalogDetail{}, err
+	}
+	meta, err := r.resolve(ctx, req)
+	if err != nil {
+		return CatalogDetail{}, err
+	}
+	item := toItem(meta)
+	item.Description = text(meta.Description)
+	return CatalogDetail{SearchItem: item, Genres: nonNil(meta.Genres), Cast: nonNil(meta.Cast)}, nil
+}
+
 func (r *Registrar) resolve(ctx context.Context, req RegisterRequest) (catalog.Metadata, error) {
 	ctx, cancel := context.WithTimeout(ctx, RegisterTimeout)
 	defer cancel()

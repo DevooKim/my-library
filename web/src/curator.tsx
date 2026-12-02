@@ -6,8 +6,9 @@ import type { FormEvent } from 'react'
 import { aiMessagesQuery, aiStatusQuery, ApiError, curate, registerWork, worksQuery } from './api'
 import type { CurateMode, CurateResult, DiscoverPick, WishlistPick } from './api'
 import { Artwork } from './artwork'
+import { CatalogDetails, DiscoverPoster } from './catalog-preview'
 import { duration, workLabels } from './library'
-import { itemMeta, Thumb } from './quick-ai'
+import { itemMeta } from './quick-ai'
 
 type Kind = NonNullable<CurateResult['errorKind']>
 
@@ -41,6 +42,7 @@ interface Turn {
   id: number
   mode: CurateMode
   prompt: string
+  createdAt: string
   result?: CurateResult
   failed?: string
 }
@@ -99,7 +101,7 @@ function DiscoverCard({ find }: { find: DiscoverPick }) {
     }
   }
   return <li className="curator-card">
-    <div className={`curator-art ${item.type === 'youtube' ? 'video' : 'poster'}`}><Thumb type={item.type} large /></div>
+    <div className="curator-art"><DiscoverPoster item={item} /></div>
     <div className="curator-body">
       <b>{item.title}</b>
       <span className="curator-meta">{[workLabels[item.type], itemMeta(item)].filter(Boolean).join(' · ')}</span>
@@ -107,13 +109,14 @@ function DiscoverCard({ find }: { find: DiscoverPick }) {
       <div className="curator-actions">
         {save.kind === 'saved' ? <>
           <span className="curator-saved" role="status"><Heart size={15} fill="currentColor" aria-hidden="true" />{save.existed ? '이미 보관함에 있어요' : '찜했어요'}</span>
-          <Link to="/works/$id" params={{ id: save.id }} state={{ fromApp: true }}>상세 보기</Link>
+          <Link to="/works/$id" params={{ id: save.id }} state={{ fromApp: true }}>기록 보기</Link>
         </> : <button type="button" className="button curator-wish" onClick={() => void wish()} disabled={save.kind === 'busy'}
           aria-busy={save.kind === 'busy' || undefined} aria-describedby={save.kind === 'failed' ? noteId : undefined}
           aria-label={`${item.title} 찜하기`}>
           <Heart size={15} aria-hidden="true" />{save.kind === 'busy' ? '저장하는 중…' : '찜하기'}
         </button>}
       </div>
+      {save.kind !== 'saved' && <CatalogDetails item={item} />}
       {save.kind === 'failed' && <p id={noteId} className="curator-error" role="alert">찜하지 못했어요. 다시 눌러 주세요.</p>}
     </div>
   </li>
@@ -166,8 +169,12 @@ function Answer({ turn, retry, discover }: { turn: Turn; retry: () => void; disc
   </div>
 }
 
+const historyTime = new Intl.DateTimeFormat('ko-KR', { month: 'short', day: 'numeric', hour: 'numeric', minute: 'numeric' })
+const modeLabel = (mode: CurateMode) => mode === 'wishlist' ? '찜 목록' : '새 작품'
+
 // The AI curator. Questions and answers are stored on the server (newest 40).
 export function CuratorPage() {
+  const client = useQueryClient()
   const status = useQuery(aiStatusQuery)
   const history = useQuery(aiMessagesQuery)
   const [mode, setMode] = useState<CurateMode>('wishlist')
@@ -179,10 +186,10 @@ export function CuratorPage() {
   const inputId = useId()
   const off = status.data && (!status.data.enabled || !status.data.configured)
     ? (status.data.enabled ? 'not_configured' : 'disabled') : null
-  if (!seeded && !history.isPending) {
+  if (!seeded && !history.isPending && !history.isFetching) {
     setSeeded(true)
     setTurns((history.data ?? []).map((message) => ({
-      id: message.id, mode: message.result.mode, prompt: message.prompt, result: message.result,
+      id: message.id, mode: message.result.mode, prompt: message.prompt, createdAt: message.createdAt, result: message.result,
     })))
   }
 
@@ -190,8 +197,8 @@ export function CuratorPage() {
     const trimmed = prompt.trim()
     if (!trimmed || busy || !seeded) return
     const id = replace ?? next.current--
-    const turn: Turn = { id, mode: askMode, prompt: trimmed }
-    setTurns((previous) => replace ? previous.map((item) => item.id === id ? turn : item) : [turn, ...previous])
+    const turn: Turn = { id, mode: askMode, prompt: trimmed, createdAt: new Date().toISOString() }
+    setTurns((previous) => [turn, ...previous.filter((item) => item.id !== id)].slice(0, 40))
     setBusy(true)
     let done: Turn
     try {
@@ -201,6 +208,7 @@ export function CuratorPage() {
     }
     setTurns((previous) => previous.map((item) => item.id === id ? done : item))
     setBusy(false)
+    if (done.result) void client.invalidateQueries({ queryKey: aiMessagesQuery.queryKey })
     if (done.result?.state === 'disabled' || done.result?.state === 'not_configured') void status.refetch()
   }
   const submit = (event: FormEvent) => {
@@ -209,6 +217,9 @@ export function CuratorPage() {
     setText('')
     void ask(value, mode)
   }
+
+  const [latest, ...older] = turns
+  const answer = (turn: Turn) => <Answer turn={turn} retry={() => void ask(turn.prompt, turn.mode, turn.id)} discover={() => setMode('discover')} />
 
   return <div className="shell curator-page">
     <p className="eyebrow"><Sparkles size={14} aria-hidden="true" /> AI 큐레이터</p>
@@ -233,12 +244,22 @@ export function CuratorPage() {
         </button>
       </form>
     </>}
-    <section className="curator-turns" aria-label="추천 결과" aria-busy={busy || undefined}>
-      {turns.map((turn) => <article key={turn.id} className="curator-turn">
-        <p className="curator-question"><span className="curator-mode">{turn.mode === 'wishlist' ? '찜 목록' : '새 작품'}</span>{turn.prompt}</p>
-        <Answer turn={turn} retry={() => void ask(turn.prompt, turn.mode, turn.id)} discover={() => setMode('discover')} />
-      </article>)}
-    </section>
+    {latest && <section className="curator-turns" aria-label="최근 추천" aria-busy={busy || undefined}>
+      <article key={latest.id} className="curator-turn">
+        <p className="curator-question"><span className="curator-mode">{modeLabel(latest.mode)}</span>{latest.prompt}</p>
+        {answer(latest)}
+      </article>
+    </section>}
+    {older.length > 0 && <section className="curator-history" aria-label="이전 대화">
+      <h2>이전 대화</h2>
+      {older.map((turn) => <details key={turn.id} className="curator-history-turn">
+        <summary>
+          <span className="curator-mode">{modeLabel(turn.mode)}</span>{turn.prompt}
+          <time dateTime={turn.createdAt}>{historyTime.format(new Date(turn.createdAt))}</time>
+        </summary>
+        {answer(turn)}
+      </details>)}
+    </section>}
     {turns.length > 0 && <p className="curator-foot">최근 대화가 이 서버에 남아요.</p>}
   </div>
 }

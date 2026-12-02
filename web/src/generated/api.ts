@@ -241,6 +241,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/catalog/detail": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get API catalog detail
+         * @description Reads provider metadata without adding a work to the library.
+         */
+        get: operations["catalog-detail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/events": {
         parameters: {
             query?: never;
@@ -723,6 +743,45 @@ export interface components {
             readonly $schema?: string;
             /** @description Make a new summary even when the input is unchanged (다시 요약). */
             regenerate?: boolean;
+        };
+        CatalogDetail: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/CatalogDetail.json
+             */
+            readonly $schema?: string;
+            cast: string[];
+            creators: string[];
+            /** @description Shortened to 300 characters in search results. */
+            description?: string;
+            /** Format: int64 */
+            durationSec?: number;
+            /** Format: int64 */
+            episodeCount?: number;
+            /** Format: int64 */
+            episodeRuntime?: number;
+            genres: string[];
+            /** @description Hidden until the user asks for more results: less relevant, over the per-type limit, or an extra season. */
+            more: boolean;
+            originalTitle?: string;
+            /** Format: int64 */
+            pageCount?: number;
+            /** @description Remote provider image on an allowlisted HTTPS CDN, for search previews only. Library artwork is served from /api/images after registration. */
+            previewUrl?: string;
+            /** Format: date */
+            releaseDate?: string;
+            /** Format: int64 */
+            runtimeMin?: number;
+            /** @enum {string} */
+            source: "tmdb" | "youtube" | "kakao" | "naver";
+            /** @description Provider ID: TMDB number (TV seasons as <series>-s<season>), YouTube video ID, or ISBN. */
+            sourceId: string;
+            title: string;
+            /** @enum {string} */
+            type: "movie" | "tv" | "youtube" | "book";
+            /** @description Set when this item is already in the library. */
+            workId?: string;
         };
         CurateFilter: {
             /**
@@ -1424,7 +1483,7 @@ export interface components {
         };
         SearchItem: {
             creators: string[];
-            /** @description Shortened to 300 characters. */
+            /** @description Shortened to 300 characters in search results. */
             description?: string;
             /** Format: int64 */
             durationSec?: number;
@@ -2305,6 +2364,84 @@ export interface operations {
             };
             /** @description Internal Server Error */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "catalog-detail": {
+        parameters: {
+            query: {
+                type: "movie" | "tv" | "youtube" | "book";
+                source: "tmdb" | "youtube" | "kakao" | "naver";
+                sourceId: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogDetail"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -14,6 +14,8 @@ import (
 	"testing/fstest"
 	"time"
 
+	"github.com/go-chi/chi/v5"
+
 	"my-library/server/internal/db"
 	"my-library/server/internal/jobs"
 	"my-library/server/internal/library"
@@ -89,6 +91,69 @@ func (f fakeBooks) Detail(ctx context.Context, id string) (catalog.Metadata, err
 		}
 	}
 	return catalog.Metadata{Type: catalog.Book, Source: catalog.Naver, SourceID: id, Title: "듄 1"}, nil
+}
+
+func TestCatalogDetailDoesNotRegister(t *testing.T) {
+	h := newHarness(t)
+	screen := &fakeScreen{cast: []string{"배우"}}
+	handler := authed(t, fstest.MapFS{}, h.conn, Options{Providers: library.Providers{Screen: screen}})
+	for _, tc := range []struct {
+		query string
+		code  int
+	}{
+		{"type=tv&source=tmdb&sourceId=7-s2", 200},
+		{"type=movie&source=youtube&sourceId=7", 422},
+		{"type=tv&source=tmdb&sourceId=404", 404},
+	} {
+		res := httptest.NewRecorder()
+		handler.ServeHTTP(res, httptest.NewRequest("GET", "/api/catalog/detail?"+tc.query, nil))
+		if res.Code != tc.code {
+			t.Fatalf("%s = %d: %s", tc.query, res.Code, res.Body.String())
+		}
+		if res.Code == 200 {
+			var out library.CatalogDetail
+			if err := json.Unmarshal(res.Body.Bytes(), &out); err != nil || out.Title != "듄 tv" ||
+				out.SourceID != "7-s2" || len(out.Cast) != 1 || out.Cast[0] != "배우" {
+				t.Fatalf("detail = %+v, %v", out, err)
+			}
+		}
+	}
+	for _, query := range []string{"SELECT count(*) FROM works", "SELECT count(*) FROM entries"} {
+		var count int
+		if err := h.conn.QueryRowContext(t.Context(), query).Scan(&count); err != nil || count != 0 {
+			t.Fatalf("%s = %d, %v", query, count, err)
+		}
+	}
+}
+
+func TestCatalogPosterUsesFixedCDN(t *testing.T) {
+	var requested []string
+	handler := catalogPoster(func(_ context.Context, url string) ([]byte, error) {
+		requested = append(requested, url)
+		return []byte("thumbnail"), nil
+	})
+	for _, tc := range []struct {
+		name string
+		code int
+	}{
+		{"poster_1.jpg", 200},
+		{"https://other.example/poster.jpg", 404},
+		{"../poster.jpg", 404},
+		{"poster.svg", 404},
+	} {
+		route := chi.NewRouteContext()
+		route.URLParams.Add("name", tc.name)
+		req := httptest.NewRequest("GET", "/api/catalog/posters/test?url=https://other.example", nil)
+		req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, route))
+		res := httptest.NewRecorder()
+		handler.ServeHTTP(res, req)
+		if res.Code != tc.code || tc.code == 200 && res.Header().Get("Content-Type") != "image/jpeg" {
+			t.Fatalf("%q: %d %q", tc.name, res.Code, res.Header().Get("Content-Type"))
+		}
+	}
+	if len(requested) != 1 || requested[0] != "https://image.tmdb.org/t/p/w185/poster_1.jpg" {
+		t.Fatalf("requested = %v", requested)
+	}
 }
 
 func TestRegisterConcurrentBookProviders(t *testing.T) {

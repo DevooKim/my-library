@@ -46,6 +46,24 @@ func testStore(t *testing.T, srv *httptest.Server) *Store {
 	return s
 }
 
+func TestThumbnailDoesNotStoreArtwork(t *testing.T) {
+	body := solidPNG(t, 400, 600, color.White)
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.Write(body) }))
+	defer srv.Close()
+	s := testStore(t, srv)
+	data, err := s.Thumbnail(t.Context(), srv.URL+"/poster")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := jpeg.DecodeConfig(bytes.NewReader(data))
+	if err != nil || cfg.Width != 185 || cfg.Height > 278 {
+		t.Fatalf("thumbnail config = %+v, %v", cfg, err)
+	}
+	if _, err := os.Stat(s.dir); !os.IsNotExist(err) {
+		t.Fatalf("thumbnail unexpectedly used image directory: %v", err)
+	}
+}
+
 func TestSaveSuccess(t *testing.T) {
 	body := solidPNG(t, 1200, 1800, color.RGBA{200, 30, 30, 255})
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.Write(body) }))

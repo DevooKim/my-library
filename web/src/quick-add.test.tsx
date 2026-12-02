@@ -44,6 +44,9 @@ function created(body: RegisterRequest, id = 'new-work'): Work {
 async function fetchMock(request: Request) {
   const url = new URL(request.url)
   const path = url.pathname
+  if (request.method === 'GET' && path === '/api/catalog/detail' && url.searchParams.get('sourceId') === dune.sourceId) {
+    return Response.json({ ...dune, description: '사막 행성의 이야기예요.', genres: ['SF'], cast: [] })
+  }
   if (request.method === 'GET' && path === '/api/works') return Response.json(works)
   if (request.method === 'GET' && path === '/api/search') {
     searches.push(request)
@@ -118,6 +121,20 @@ async function openPalette(user: ReturnType<typeof userEvent.setup>) {
 const option = (name: RegExp | string) => screen.findByRole('option', { name }, { timeout: 3000 })
 
 describe('빠른 기록', () => {
+  it('검색 결과의 상세를 확인해도 작품을 저장하지 않는다', async () => {
+    const { user } = open()
+    const input = await openPalette(user)
+    await user.type(input, '듄')
+    await user.click(await option(/듄: 파트 2/))
+    const summary = screen.getByText('상세 보기')
+    summary.focus()
+    await user.keyboard('{Enter}')
+    expect(registrations).toEqual([])
+    await user.click(summary)
+    expect(await screen.findByText('사막 행성의 이야기예요.')).toBeTruthy()
+    expect(registrations).toEqual([])
+    expect(screen.getByRole('button', { name: '저장' })).toBeTruthy()
+  })
   it('⌘K → 입력 → ↵ → 4 → → → ↵ 로 4.5점을 저장하고 즉시 반영한 뒤 되돌린다', async () => {
     const { user, client } = open()
     await openPalette(user)

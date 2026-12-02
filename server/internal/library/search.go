@@ -92,10 +92,17 @@ type SearchItem struct {
 	EpisodeRuntime *int64   `json:"episodeRuntime,omitempty"`
 	DurationSec    *int64   `json:"durationSec,omitempty"`
 	PageCount      *int64   `json:"pageCount,omitempty"`
-	Description    *string  `json:"description,omitempty" doc:"Shortened to 300 characters."`
+	Description    *string  `json:"description,omitempty" doc:"Shortened to 300 characters in search results."`
 	PreviewURL     *string  `json:"previewUrl,omitempty" doc:"Remote provider image on an allowlisted HTTPS CDN, for search previews only. Library artwork is served from /api/images after registration."`
 	WorkID         *string  `json:"workId,omitempty" doc:"Set when this item is already in the library."`
 	More           bool     `json:"more" doc:"Hidden until the user asks for more results: less relevant, over the per-type limit, or an extra season."`
+}
+
+// CatalogDetail holds provider metadata only, with no personal record.
+type CatalogDetail struct {
+	SearchItem
+	Genres []string `json:"genres" nullable:"false"`
+	Cast   []string `json:"cast" nullable:"false"`
 }
 
 // SearchFailure reports a provider that did not contribute results.

@@ -7,6 +7,7 @@ import type { KeyboardEvent, RefObject, SyntheticEvent } from 'react'
 import { aiStatusQuery, ApiError, quickParse, registerWork, requestKey, searchQuery, undoRegistration, workQuery, worksQuery } from './api'
 import type { RegisterRequest, SearchFailure, SearchItem, Work } from './api'
 import { ArtLayer } from './artwork'
+import { CatalogDetails } from './catalog-preview'
 import { Stars } from './detail'
 import { statusLabel, workLabels } from './library'
 import type { WorkType } from './library'
@@ -509,7 +510,7 @@ export function QuickAdd() {
   const onStageKey = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key !== 'Enter' || composing(event)) return
     const target = event.target as HTMLElement
-    if (target.tagName === 'BUTTON' || target.tagName === 'SELECT') return
+    if (target.closest('button, select, summary, a')) return
     event.preventDefault()
     void save()
   }
@@ -628,6 +629,7 @@ export function QuickAdd() {
         {preview ? <AIPreview drafts={preview.drafts} today={preview.today} saving={saving} error={aiSaveError} stage={aiStage}
           change={changeDraft} remove={removeDraft} save={() => void saveDrafts()} />
         : pick ? <div className="qa-stage" ref={stage} role="group" aria-label={`${pickedTitle} 기록`} onKeyDown={onStageKey}>
+          {pick.kind === 'item' && <CatalogDetails key={pickedValue} item={pick.item} />}
           <div className="qa-foot">
             <Stars rating={rating} change={(next) => setRating((value) => next(value))} />
             <span>상태 <b>{status}</b></span>

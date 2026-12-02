@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryHistory, RouterProvider } from '@tanstack/react-router'
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -47,6 +47,9 @@ async function fakeFetch(input: Parameters<typeof fetch>[0], init?: RequestInit)
   if (url.pathname === '/api/auth/session') return Response.json({ authenticated: true })
   if (url.pathname === '/api/ai/status') return Response.json(status)
   if (url.pathname === '/api/ai/messages') return Response.json({ messages })
+  if (url.pathname === '/api/catalog/detail' && url.searchParams.get('sourceId') === '157336') {
+    return Response.json({ ...interstellar, description: '우주를 탐사하는 이야기예요.', genres: ['SF'], cast: ['매튜 매커너히'] })
+  }
   if (url.pathname === '/api/ai/curate') {
     curateBodies.push(await request.json())
     const next = answers.length > 1 ? answers.shift() : answers[0]
@@ -118,12 +121,22 @@ describe('AI 큐레이터', () => {
     expect(router.state.location.pathname).toBe('/works/w-recipe')
   })
 
-  it('저장된 대화를 다시 보여 준다', async () => {
-    messages = [{ id: 7, createdAt: '2026-12-02T00:00:00.000Z', prompt: '어제 물은 질문', result: wishlistAnswer }]
-    open('/curator')
-    expect(await screen.findByText('어제 물은 질문')).toBeTruthy()
-    expect(screen.getByText('머리 비우기 좋은 걸로 골랐어요.')).toBeTruthy()
-    expect(screen.getByText('최근 대화가 이 서버에 남아요.')).toBeTruthy()
+  it('최근 추천은 펼치고 이전 대화는 질문과 날짜로 찾아 연다', async () => {
+    messages = [
+      { id: 8, createdAt: '2026-12-02T00:00:00.000Z', prompt: '최근 질문', result: wishlistAnswer },
+      { id: 7, createdAt: '2026-12-01T00:00:00.000Z', prompt: '어제 물은 질문', result: discoverAnswer },
+    ]
+    const { user } = open('/curator')
+    const recent = await screen.findByRole('region', { name: '최근 추천' })
+    expect(within(recent).getByText('머리 비우기 좋은 걸로 골랐어요.')).toBeTruthy()
+    const history = screen.getByRole('region', { name: '이전 대화' })
+    const question = within(history).getByText(/어제 물은 질문/)
+    const older = question.closest('details')!
+    expect(older.open).toBe(false)
+    expect(older.querySelector('time')?.dateTime).toBe('2026-12-01T00:00:00.000Z')
+    await user.click(question)
+    expect(older.open).toBe(true)
+    expect(within(history).getByRole('list', { name: '추천 작품' })).toBeTruthy()
   })
 
   it('예시 칩은 바로 묻고, 모드를 바꾸면 새 작품 찾기로 묻는다', async () => {
@@ -139,8 +152,17 @@ describe('AI 큐레이터', () => {
     expect(cards).toHaveLength(2)
     expect(cards[0]?.textContent).toContain('영화 · 2014 · 크리스토퍼 놀란')
     expect(cards[1]?.textContent).toContain('OTT · 2018')
-    // Search previews never load remote images.
-    expect(document.querySelector('img[src^="https://"]')).toBeNull()
+    const poster = cards[0]?.querySelector('img')
+    expect(poster?.getAttribute('src')).toBe('/api/catalog/posters/157336.jpg')
+    expect(cards[1]?.querySelector('img')).toBeNull()
+    fireEvent.error(poster!)
+    expect(cards[0]?.querySelector('img')).toBeNull()
+
+    expect(fetches).not.toContain('GET /api/catalog/detail')
+    await user.click(within(cards[0]!).getByText('상세 보기'))
+    expect(await screen.findByText('우주를 탐사하는 이야기예요.')).toBeTruthy()
+    expect(screen.getByText('출연: 매튜 매커너히')).toBeTruthy()
+    expect(registered).toEqual([])
   })
 
   it('새 작품은 한 번에 찜 목록에 저장한다', async () => {
@@ -158,7 +180,7 @@ describe('AI 큐레이터', () => {
       { type: 'movie', source: 'tmdb', sourceId: '157336', status: 'wishlist' },
       { type: 'movie', source: 'tmdb', sourceId: '157336', status: 'wishlist' },
     ])
-    expect(screen.getByRole('link', { name: '상세 보기' }).getAttribute('href')).toBe('/works/w-new')
+    expect(screen.getByRole('link', { name: '기록 보기' }).getAttribute('href')).toBe('/works/w-new')
     expect(screen.getByRole('button', { name: '나의 아저씨 찜하기' })).toBeTruthy()
   })
 
@@ -234,11 +256,11 @@ describe('AI 큐레이터', () => {
     const { user } = open('/curator')
     await user.type(await screen.findByRole('textbox', { name: '질문' }), '뭐 볼까{Enter}')
     expect((await screen.findByRole('status')).textContent).toBe('고르는 중…')
-    expect(screen.getByRole('region', { name: '추천 결과' }).getAttribute('aria-busy')).toBe('true')
+    expect(screen.getByRole('region', { name: '최근 추천' }).getAttribute('aria-busy')).toBe('true')
     expect(screen.getByRole('button', { name: '가볍게 90분 이내' }).hasAttribute('disabled')).toBe(true)
     release()
     expect(await screen.findByText('머리 비우기 좋은 걸로 골랐어요.')).toBeTruthy()
-    expect(screen.getByRole('region', { name: '추천 결과' }).hasAttribute('aria-busy')).toBe(false)
+    expect(screen.getByRole('region', { name: '최근 추천' }).hasAttribute('aria-busy')).toBe(false)
   })
 })
 

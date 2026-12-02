@@ -28,6 +28,14 @@ type searchInput struct {
 
 type searchOutput struct{ Body library.SearchResult }
 
+type catalogDetailInput struct {
+	Type     string `query:"type" required:"true" enum:"movie,tv,youtube,book"`
+	Source   string `query:"source" required:"true" enum:"tmdb,youtube,kakao,naver"`
+	SourceID string `query:"sourceId" required:"true" minLength:"1" maxLength:"100"`
+}
+
+type catalogDetailOutput struct{ Body library.CatalogDetail }
+
 type registerInput struct{ Body library.RegisterRequest }
 
 // RegisterResult is the registration response. undoToken is only present for
@@ -125,6 +133,18 @@ func registerMedia(api huma.API, conn *sql.DB, opts Options) {
 	}, func(op *huma.Operation) {
 		op.OperationID = "search"
 		op.Description = "Searches providers in parallel with a 3s limit each. Providers that fail or have no key are listed in failures; the rest still return items."
+	})
+
+	huma.Get(api, "/api/catalog/detail", func(ctx context.Context, in *catalogDetailInput) (*catalogDetailOutput, error) {
+		detail, err := m.registrar.CatalogDetail(ctx, in.Type, in.Source, in.SourceID)
+		if err != nil {
+			return nil, registerError(err)
+		}
+		return &catalogDetailOutput{Body: detail}, nil
+	}, func(op *huma.Operation) {
+		op.OperationID = "catalog-detail"
+		op.Description = "Reads provider metadata without adding a work to the library."
+		op.Errors = []int{400, 404, 422, 502, 503}
 	})
 
 	huma.Post(api, "/api/works", func(ctx context.Context, in *registerInput) (*registerOutput, error) {

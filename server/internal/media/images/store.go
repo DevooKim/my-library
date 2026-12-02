@@ -63,6 +63,19 @@ func New(dataDir string, client *http.Client) *Store {
 	return s
 }
 
+// Thumbnail returns a small JPEG without storing a library image.
+func (s *Store) Thumbnail(ctx context.Context, raw string) ([]byte, error) {
+	img, err := s.fetch(ctx, raw)
+	if err != nil {
+		return nil, fmt.Errorf("fetch thumbnail: %w", err)
+	}
+	var buf bytes.Buffer
+	if err := jpeg.Encode(&buf, resizeFit(flatten(img), 185, 278), &jpeg.Options{Quality: jpegQuality}); err != nil {
+		return nil, fmt.Errorf("encode thumbnail: %w", err)
+	}
+	return buf.Bytes(), nil
+}
+
 // Save tries candidates in order and stores the first usable image. When every
 // candidate fails, the error is transient if any failure may be temporary.
 func (s *Store) Save(ctx context.Context, kind Kind, candidates []string) (Result, error) {

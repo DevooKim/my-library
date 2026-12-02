@@ -55,6 +55,7 @@ func TestAuthFlow(t *testing.T) {
 
 	// Protected without a session.
 	for _, p := range []string{"/api/works", "/api/works/x", "/api/search?q=a", "/api/events", "/api/images/" + strings.Repeat("a", 64) + ".jpg",
+		"/api/catalog/detail?type=movie&source=tmdb&sourceId=1", "/api/catalog/posters/test.jpg",
 		"/api/backup", "/api/export.json", "/api/export.csv", "/openapi.json", "/openapi.yaml", "/docs", "/schemas/Work.json"} {
 		r := do("GET", p, "", nil, nil)
 		if r.Code != 401 || r.Header().Get("Content-Type") != "application/problem+json" || r.Header().Get("Cache-Control") != "no-store" {
