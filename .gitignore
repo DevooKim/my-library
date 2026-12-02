@@ -27,3 +27,6 @@ coverage/
 docs/progress/
 docs/ORCHESTRATOR.md
 docs/ORCHESTRATOR-PHASE2.md
+
+# local diagrams (kept locally, not published)
+docs/diagrams/
