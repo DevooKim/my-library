@@ -89,15 +89,6 @@ export async function registerWork(body: RegisterRequest) {
   return data
 }
 
-export type RefreshResult = components['schemas']['RefreshOutputBody']
-
-// Only on an explicit press in the detail ⋯ menu. The server asks the work's own provider again.
-export async function refreshMetadata(id: string): Promise<RefreshResult> {
-  const { data, response } = await api.POST('/api/works/{id}/metadata-refresh', { params: { path: { id } } })
-  if (!data) throw new ApiError(response.status)
-  return { ...data, changed: Array.isArray(data.changed) ? data.changed : [] }
-}
-
 export type ImportReport = Omit<components['schemas']['ImportReport'], '$schema'>
 export type ImportRow = components['schemas']['ImportRow']
 

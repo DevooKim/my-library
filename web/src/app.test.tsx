@@ -626,21 +626,8 @@ describe('어디서 봤나요와 볼 수 있는 곳', () => {
 })
 
 describe('상세에서 상태 해제', () => {
-  it('더보기에는 작품 정보 갱신만 남고, Esc로 닫으면 메뉴 버튼으로 돌아간다', async () => {
-    works = [{ ...sampleWorks[0]!, source: 'tmdb' }]
-    const { user } = open('/works/dune-2')
-    const trigger = await screen.findByRole('button', { name: '더보기' })
-    await user.click(trigger)
-    const item = await screen.findByRole('menuitem', { name: '작품 정보 새로 받기' })
-    expect(screen.getAllByRole('menuitem')).toEqual([item])
-    await waitFor(() => expect(document.activeElement).toBe(item))
-    await user.keyboard('{Escape}')
-    expect(screen.queryByRole('menu')).toBeNull()
-    expect(document.activeElement).toBe(trigger)
-  })
-
   it('현재 상태를 다시 누르면 같은 상세에서 빠지고, 다시 선택하면 기록이 복구된다', async () => {
-    works = [{ ...sampleWorks[0]!, review: '보존할 한줄평' }, book]
+    works = [{ ...sampleWorks[0]!, source: 'tmdb', review: '보존할 한줄평' }, book]
     const { user, router } = open('/works/dune-2')
     const done = await screen.findByRole('button', { name: '봤어요', pressed: true })
     expect(screen.queryByRole('button', { name: '더보기' })).toBeNull()
@@ -1080,28 +1067,6 @@ describe('메뉴 닫기', () => {
     expect(screen.queryByRole('link', { name: '설정' })).toBeNull()
   })
 
-  it('더보기 메뉴도 Tab이나 다른 메뉴로 옮기면 닫히고, 닫힌 메뉴로 포커스가 가지 않는다', async () => {
-    works = [{ ...sampleWorks[0]!, source: 'tmdb' }]
-    const { user } = open('/works/dune-2')
-    const trigger = await screen.findByRole('button', { name: '더보기' })
-    await user.click(trigger)
-    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: '작품 정보 새로 받기' })))
-    await user.tab()
-    expect(screen.queryByRole('menu')).toBeNull()
-    expect(document.activeElement).not.toBe(trigger)
-    expect(document.activeElement?.closest('[role="menu"]')).toBeNull()
-
-    await user.click(trigger)
-    await screen.findByRole('menu')
-    const account = screen.getByRole('button', { name: '계정 메뉴' })
-    await user.click(account)
-    expect(screen.queryByRole('menu')).toBeNull()
-    expect(account.getAttribute('aria-expanded')).toBe('true')
-    expect(screen.getByRole('link', { name: '설정' })).toBeTruthy()
-    // The trigger still toggles: pressing it again closes.
-    await user.click(account)
-    expect(account.getAttribute('aria-expanded')).toBe('false')
-  })
 })
 
 describe('카드의 플랫폼 표기', () => {
@@ -1181,60 +1146,6 @@ describe('카드의 플랫폼 표기', () => {
   })
 })
 
-describe('작품 정보 새로 받기', () => {
-  const tmdbMovie: Work = { ...book, id: 'dune-2', type: 'movie', title: '듄: 파트 2', source: 'tmdb', status: 'done', rating: 9, review: '좋았다', platform: '극장' }
-
-  function refreshApi(reply: () => Response) {
-    const calls: string[] = []
-    fetchMock.mockImplementation(async (request: Request) => {
-      const path = new URL(request.url).pathname
-      if (request.method === 'POST' && path.endsWith('/metadata-refresh')) {
-        calls.push(path)
-        return reply()
-      }
-      return fetchLibrary(request)
-    })
-    return calls
-  }
-
-  it('메뉴에서 고를 때만 받고, 작품 정보만 바꾸며 기록은 그대로 둔다', async () => {
-    works = [tmdbMovie]
-    // The server answer carries stale record values; the page must keep its own.
-    const calls = refreshApi(() => Response.json({
-      work: { ...tmdbMovie, title: '듄: 파트 투', runtimeMin: 166, rating: 2, review: null, cast: ['티모시 샬라메'] },
-      changed: ['title', 'runtimeMin', 'cast'], artworkQueued: true,
-    }))
-    const { user } = open('/works/dune-2')
-    await screen.findByRole('heading', { name: '듄: 파트 2' })
-    expect(calls).toEqual([])
-    await user.click(screen.getByRole('button', { name: '더보기' }))
-    await user.click(await screen.findByRole('menuitem', { name: '작품 정보 새로 받기' }))
-    expect(await screen.findByRole('heading', { name: '듄: 파트 투' })).toBeTruthy()
-    expect((await screen.findByText(/새로 받았어요/)).textContent).toBe('새로 받았어요: 제목, 러닝타임, 출연 이미지도 받는 중이에요.')
-    expect(screen.getByText('출연 티모시 샬라메')).toBeTruthy()
-    expect(screen.getByRole('slider', { name: '별점' }).getAttribute('aria-valuenow')).toBe('4.5')
-    expect((screen.getByRole('textbox', { name: '한줄평' }) as HTMLInputElement).value).toBe('좋았다')
-    expect(calls).toEqual(['/api/works/dune-2/metadata-refresh'])
-  })
-
-  it('실패하면 저장된 정보가 그대로라고 알린다', async () => {
-    works = [tmdbMovie]
-    refreshApi(() => Response.json({ status: 502 }, { status: 502 }))
-    const { user } = open('/works/dune-2')
-    await user.click(await screen.findByRole('button', { name: '더보기' }))
-    await user.click(await screen.findByRole('menuitem', { name: '작품 정보 새로 받기' }))
-    expect((await screen.findByRole('alert')).textContent).toContain('저장된 정보는 그대로예요')
-    expect(screen.getByRole('heading', { name: '듄: 파트 2' })).toBeTruthy()
-  })
-
-  it('직접 등록한 작품에는 더보기 메뉴가 없다', async () => {
-    works = [{ ...tmdbMovie, source: 'manual' }]
-    open('/works/dune-2')
-    await screen.findByRole('heading', { name: tmdbMovie.title })
-    expect(screen.queryByRole('button', { name: '더보기' })).toBeNull()
-  })
-})
-
 describe('CSV 가져오기', () => {
   type Sent = { url: string; body: unknown; type: string | null }
   function importApi(reply: (commit: boolean) => Response) {
@@ -1293,16 +1204,4 @@ describe('CSV 가져오기', () => {
     expect((await screen.findByRole('alert')).textContent).toContain('5MB')
     expect(sent).toEqual([])
   })
-})
-
-it('새로 받을 정보 없이 이미지만 받으면 그 사실만 알린다', async () => {
-  const movie: Work = { ...book, id: 'dune-2', type: 'movie', title: '듄: 파트 2', source: 'tmdb', status: 'done', rating: 9 }
-  works = [movie]
-  fetchMock.mockImplementation(async (request: Request) => request.method === 'POST' && request.url.endsWith('/metadata-refresh')
-    ? Response.json({ work: movie, changed: [], artworkQueued: true })
-    : fetchLibrary(request))
-  const { user } = open('/works/dune-2')
-  await user.click(await screen.findByRole('button', { name: '더보기' }))
-  await user.click(await screen.findByRole('menuitem', { name: '작품 정보 새로 받기' }))
-  expect(await screen.findByText('이미지를 받는 중이에요.')).toBeTruthy()
 })

@@ -1,8 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Bookmark, Check, Ellipsis, Pencil, Play, Plus, RefreshCw, Star, X } from 'lucide-react'
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
-import type { FormEvent, KeyboardEvent, PointerEvent, ReactNode, RefObject } from 'react'
-import { ApiError, addRound, catalogDetailQuery, patchRound, refreshMetadata, registerWork, requestKey, roundsQuery, workQuery, worksQuery } from './api'
+import { Bookmark, Check, Pencil, Play, Plus, Star, X } from 'lucide-react'
+import { useId, useLayoutEffect, useRef, useState } from 'react'
+import type { FormEvent, KeyboardEvent, PointerEvent, ReactNode } from 'react'
+import { addRound, catalogDetailQuery, patchRound, registerWork, requestKey, roundsQuery, workQuery, worksQuery } from './api'
 import type { Round, SearchItem, WatchProviders } from './api'
 import { AISummaryBlock } from './ai-summary'
 import { ArtLayer, Artwork, artworkColor } from './artwork'
@@ -11,7 +11,6 @@ import { useEditWork } from './entry-saves'
 import { statusLabel, statuses, workLabels, youtubeMeta } from './library'
 import type { Status, Work, WorkType } from './library'
 import { PlatformMark, platformNames, usePlatforms } from './platforms'
-import { useDismiss } from './popover'
 
 const statusIcons = { wishlist: Bookmark, in_progress: Play, done: Check, dropped: X }
 
@@ -273,113 +272,12 @@ function Rounds({ work }: { work: Work }) {
   </section>
 }
 
-// ⋯ menu for rarely used actions. Opening it focuses its first item. Closing follows the shared
-// popover rules (useDismiss): Esc returns focus to the trigger; a tap outside or Tab just closes.
-function DetailMenu({ trigger, onRefresh }: { trigger: RefObject<HTMLButtonElement | null>; onRefresh: () => void }) {
-  const [open, setOpen] = useState(false)
-  const root = useRef<HTMLDivElement>(null)
-  const menu = useRef<HTMLDivElement>(null)
-  const menuId = useId()
-  useDismiss(open, () => setOpen(false), root, trigger)
-  useEffect(() => {
-    if (open) menu.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus()
-  }, [open])
-  const onMenuKey = (event: KeyboardEvent<HTMLDivElement>) => {
-    const items = [...(menu.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])]
-    const index = items.findIndex((item) => item === document.activeElement)
-    const move = { ArrowDown: index + 1, ArrowUp: index - 1, Home: 0, End: items.length - 1 }[event.key]
-    // Tab is left alone: focus moves on and the focusin rule closes the menu.
-    if (move !== undefined && items.length) {
-      event.preventDefault()
-      items[(move + items.length) % items.length]?.focus()
-    }
-  }
-  return <div className="detail-menu" ref={root}>
-    <button type="button" ref={trigger} className="detail-menu-trigger" aria-label="더보기" aria-haspopup="menu" aria-expanded={open}
-      aria-controls={open ? menuId : undefined} onClick={() => setOpen(!open)}
-      onKeyDown={(event) => { if (event.key === 'ArrowDown' && !open) { event.preventDefault(); setOpen(true) } }}>
-      <Ellipsis size={20} aria-hidden="true" />
-    </button>
-    {open && <div className="detail-menu-list" role="menu" id={menuId} aria-label="더보기" ref={menu} onKeyDown={onMenuKey}>
-      <button type="button" role="menuitem" tabIndex={-1} onClick={() => { setOpen(false); onRefresh() }}>
-        <RefreshCw size={15} aria-hidden="true" />작품 정보 새로 받기
-      </button>
-    </div>}
-  </div>
-}
-
-// Works whose stored provider can be asked again. Manual works (and Aladin, whose API ended) cannot.
-export function refreshable(work: Pick<Work, 'type' | 'source'>) {
-  switch (work.source) {
-    case 'tmdb': return work.type === 'movie' || work.type === 'tv'
-    case 'youtube': return work.type === 'youtube'
-    case 'kakao': case 'naver': return work.type === 'book'
-    default: return false
-  }
-}
-
-const changedNames: Record<string, string> = {
-  title: '제목', originalTitle: '원제', creators: '만든 사람', releaseDate: '공개일', runtimeMin: '러닝타임', episodeCount: '회차 수',
-  episodeRuntime: '회당 러닝타임', durationSec: '길이', pageCount: '쪽수', description: '줄거리', url: '출처 링크', genres: '장르', cast: '출연',
-}
-
-// Provider metadata only: the record fields (and their unsaved edits) are never replaced.
-function metadataOf(work: Work) {
-  return {
-    title: work.title, originalTitle: work.originalTitle, creators: work.creators, releaseDate: work.releaseDate, runtimeMin: work.runtimeMin,
-    episodeCount: work.episodeCount, episodeRuntime: work.episodeRuntime, durationSec: work.durationSec, pageCount: work.pageCount,
-    description: work.description, sourceUrl: work.sourceUrl, genres: work.genres, cast: work.cast,
-  }
-}
-
-type RefreshState = { id: string; step: 'busy' } | { id: string; step: 'done' | 'failed'; text: string }
-
-function refreshFailure(error: unknown) {
-  const status = error instanceof ApiError ? error.status : 0
-  if (status === 404) return '작품을 찾을 수 없어요.'
-  if (status === 422) return '이 작품은 새로 받을 수 없어요.'
-  if (status === 503) return '공급자가 아직 연결되지 않았어요. 저장된 정보는 그대로예요.'
-  return '작품 정보를 받지 못했어요. 저장된 정보는 그대로예요.'
-}
-
-// Runs only when the person picks the menu item; one request at a time per work.
-function useMetadataRefresh(id: string) {
-  const client = useQueryClient()
-  const [state, setState] = useState<RefreshState | null>(null)
-  const run = async () => {
-    if (state?.id === id && state.step === 'busy') return
-    setState({ id, step: 'busy' })
-    try {
-      const result = await refreshMetadata(id)
-      const meta = metadataOf(result.work)
-      client.setQueryData(workQuery(id).queryKey, (prev) => prev && { ...prev, ...meta })
-      client.setQueryData(worksQuery.queryKey, (list) => list?.map((item) => item.id === id ? { ...item, ...meta } : item))
-      const names = result.changed.map((key) => changedNames[key]).filter(Boolean)
-      const text = names.length
-        ? `새로 받았어요: ${names.join(', ')}${result.artworkQueued ? ' 이미지도 받는 중이에요.' : ''}`
-        : result.artworkQueued ? '이미지를 받는 중이에요.' : '새로 받을 정보가 없었어요.'
-      setState({ id, step: 'done', text })
-    } catch (error) {
-      setState({ id, step: 'failed', text: refreshFailure(error) })
-    }
-  }
-  return { state: state?.id === id ? state : null, run, clear: () => setState(null) }
-}
-
-function RefreshNote({ state, clear }: { state: RefreshState; clear: () => void }) {
-  if (state.step === 'busy') return <p className="refresh-note" role="status">작품 정보를 받는 중…</p>
-  return <p className={`refresh-note${state.step === 'failed' ? ' failed' : ''}`} role={state.step === 'failed' ? 'alert' : 'status'}>
-    <span>{state.text}</span>
-    <button type="button" aria-label="알림 닫기" onClick={clear}><X size={15} aria-hidden="true" /></button>
-  </p>
-}
-
 type DetailWork = Pick<Work, 'type' | 'title' | 'originalTitle' | 'releaseDate' | 'creators' | 'cast' | 'genres'
   | 'description' | 'runtimeMin' | 'episodeCount' | 'episodeRuntime' | 'pageCount' | 'durationSec' | 'videoId'
   | 'posterUrl' | 'backdropUrl'> & { color?: string }
 
-function DetailLayout({ work, artwork, menu, notice, children, afterPlot }: {
-  work: DetailWork; artwork?: string; menu?: ReactNode; notice?: ReactNode; children?: ReactNode; afterPlot?: ReactNode
+function DetailLayout({ work, artwork, children, afterPlot }: {
+  work: DetailWork; artwork?: string; children?: ReactNode; afterPlot?: ReactNode
 }) {
   const [playing, setPlaying] = useState(false)
   const video = work.type === 'youtube'
@@ -404,15 +302,11 @@ function DetailLayout({ work, artwork, menu, notice, children, afterPlot }: {
           </Artwork>}
       </div>
       <div className="detail-heading">
-        <div className="detail-top">
-          <p className="eyebrow">{workLabels[work.type]}</p>
-          {menu}
-        </div>
+        <p className="eyebrow">{workLabels[work.type]}</p>
         <h1>{work.title}</h1>
         {metadata.some(Boolean) && <p className="detail-meta">{metadata.filter(Boolean).join(' · ')}</p>}
         {!video && creator && <p className="detail-meta">{creator}</p>}
         {screenWork && !!work.cast?.length && <p className="detail-meta detail-cast">출연 {work.cast.join(', ')}</p>}
-        {notice}
       </div>
       <div className="detail-body">
         {children}
@@ -444,15 +338,11 @@ export function CatalogDetails({ item }: { item: SearchItem & Pick<Work, 'cast' 
 }
 
 export function WorkDetails({ work, artwork }: { work: Work; artwork?: string }) {
-  const menuTrigger = useRef<HTMLButtonElement>(null)
   const available = new Set(work.watchProviders?.items.map((item) => item.key))
   const update = useEditWork(work.id)
-  const refresh = useMetadataRefresh(work.id)
   const screenWork = work.type === 'movie' || work.type === 'tv'
 
   return <DetailLayout work={work} artwork={artwork}
-    menu={refreshable(work) && <DetailMenu trigger={menuTrigger} onRefresh={() => void refresh.run()} />}
-    notice={refresh.state && <RefreshNote state={refresh.state} clear={refresh.clear} />}
     afterPlot={screenWork && work.watchProviders && <WatchSection watch={work.watchProviders} />}>
     <StatusControl type={work.type} current={work.removed ? undefined : work.status}
       change={(status) => update((current) => ({ status: !current.removed && current.status === status ? null : status }))} />

@@ -139,6 +139,7 @@ describe('빠른 기록', () => {
     expect(router.state.location.pathname).toBe('/catalog/movie/tmdb/693134')
     expect(registrations).toEqual([])
     expect(screen.queryByRole('button', { name: '기록하기' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '더보기' })).toBeNull()
     const group = screen.getByRole('group', { name: '상태' })
     expect(within(group).getAllByRole('button', { pressed: false })).toHaveLength(4)
     await user.click(within(group).getByRole('button', { name: label }))

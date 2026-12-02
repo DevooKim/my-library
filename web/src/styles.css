@@ -245,13 +245,6 @@ svg.platform-mark { width: 16px; height: 16px; background: none; }
 .ai-summary-note a, .ai-summary-note .text-button { color: var(--amber); text-decoration: underline; text-underline-offset: 3px; font-size: 14px; }
 .ai-summary-button { margin-top: 12px; gap: 6px; padding-inline: 14px; color: var(--amber); font-weight: 750; }
 .ai-summary-button:disabled { color: var(--faint); border-color: var(--line); cursor: not-allowed; }
-.detail-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
-.detail-menu { position: relative; flex: none; margin: -10px -10px 0 0; }
-.detail-menu-trigger { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; border-radius: var(--r-control); color: var(--dim); }
-.detail-menu-trigger:hover, .detail-menu-trigger[aria-expanded="true"] { color: var(--ink); background: var(--s2); }
-.detail-menu-list { position: absolute; z-index: 2; top: calc(100% + 4px); right: 0; min-width: 168px; padding: 6px; background: var(--s1); border: 1px solid var(--line2); border-radius: var(--r-panel); box-shadow: 0 12px 32px color-mix(in srgb, var(--bg) 80%, transparent); }
-.detail-menu-list [role="menuitem"] { display: flex; width: 100%; align-items: center; gap: 8px; min-height: 44px; padding: 0 10px; border-radius: var(--r-control); font-size: 15px; color: var(--soft); white-space: nowrap; }
-.detail-menu-list [role="menuitem"]:hover, .detail-menu-list [role="menuitem"]:focus-visible { background: var(--s2); }
 .entry-dates { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 8px; }
 .entry-date { display: flex; gap: 4px; align-items: center; color: var(--dim); font-size: 14px; }
 .entry-date label { display: flex; gap: 6px; align-items: center; }
@@ -439,11 +432,6 @@ svg.platform-mark { width: 16px; height: 16px; background: none; }
 .import-confirm { margin-top: 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .import-confirm .primary-button { margin-top: 0; }
 .import-confirm .button { min-height: 46px; padding-inline: 16px; }
-.refresh-note { margin: 12px 0 0; display: flex; align-items: center; gap: 8px; color: var(--ok); font-size: 14px; overflow-wrap: anywhere; }
-.refresh-note.failed { color: var(--err); }
-.refresh-note[role="status"]:not(:has(button)) { color: var(--dim); }
-.refresh-note button { display: inline-flex; align-items: center; justify-content: center; flex: none; min-width: 32px; min-height: 32px; border-radius: var(--r-control); color: var(--dim); }
-.refresh-note button:hover { color: var(--ink); background: var(--s2); }
 .settings-section { margin-top: 22px; padding: 18px; background: var(--s1); border: 1px solid var(--line); border-radius: var(--r-panel); }
 .settings-section h2 { font-size: 18px; }
 .settings-choice { margin: 12px 0 0; padding: 0; border: 0; display: grid; gap: 8px; }
