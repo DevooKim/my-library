@@ -20,8 +20,10 @@ export function withEntryEdits(work: Work, save?: EntrySave) {
   if (!save) return work
   const patches = save.failed ? save.queue.slice(1) : save.queue
   const failedReview = save.failed ? save.queue[0]?.review : undefined
-  return Object.assign({}, work, failedReview === undefined ? {} : { review: failedReview },
-    ...patches, save.draft && { review: save.draft.review })
+  const optimistic = patches.reduce<Work>((current, { status, ...patch }) => ({
+    ...current, ...patch, ...(status === null ? { removed: true } : status ? { removed: false, status } : {}),
+  }), failedReview === undefined ? work : { ...work, review: failedReview })
+  return save.draft ? { ...optimistic, review: save.draft.review } : optimistic
 }
 
 function getSave(client: QueryClient, id: string) {
@@ -55,9 +57,19 @@ async function sendHead(client: QueryClient, id: string) {
   const listKey = worksQuery.queryKey
   // Older GETs must not overwrite the PATCH response, including server-filled dates.
   await Promise.all([client.cancelQueries({ queryKey: detailKey }), client.cancelQueries({ queryKey: listKey })])
+  const changedMembership = !!client.getQueryData(detailKey)?.removed !== !!work.removed
   client.setQueryData(detailKey, work)
-  client.setQueryData(listKey, (list) => list?.map((item) => item.id === id ? work : item))
+  client.setQueryData(listKey, (list) => {
+    if (work.removed) return list?.filter((item) => item.id !== id)
+    return list?.some((item) => item.id === id)
+      ? list.map((item) => item.id === id ? work : item)
+      : list && [work, ...list]
+  })
   if (!client.getQueryData(listKey)) void client.invalidateQueries({ queryKey: listKey })
+  if (changedMembership) {
+    void client.invalidateQueries({ queryKey: ['search'] })
+    void client.invalidateQueries({ queryKey: ['stats'] })
+  }
   // Round 1 follows the entry on the server.
   void client.invalidateQueries({ queryKey: roundsQuery(id).queryKey })
   advance(client, id)
@@ -100,7 +112,8 @@ export function useEditWork(id: string) {
     const save: EntrySave = getSave(client, id) ?? { title: work.title, queue: [], failed: false }
     const visible = withEntryEdits(work, save)
     const { review, ...patch } = typeof edit === 'function' ? edit(visible) : edit
-    if (Object.entries(patch).some(([key, value]) => visible[key as keyof typeof patch] !== value)) enqueue(client, id, save, patch)
+    if (Object.entries(patch).some(([key, value]) =>
+      (key === 'status' && visible.removed ? null : visible[key as keyof typeof patch]) !== value)) enqueue(client, id, save, patch)
     if (review !== undefined && review !== visible.review) {
       const current = getSave(client, id) ?? save
       window.clearTimeout(current.draft?.timer)

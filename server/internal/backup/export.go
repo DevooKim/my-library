@@ -79,7 +79,7 @@ type Export struct {
 	Works      []ExportWork `json:"works" nullable:"false"`
 }
 
-// ReadExport loads every work in one read transaction, oldest first.
+// ReadExport loads active library works in one read transaction, oldest first.
 func ReadExport(ctx context.Context, conn *sql.DB, now time.Time) (Export, error) {
 	tx, err := conn.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
@@ -93,6 +93,7 @@ SELECT w.id, w.type, w.source, w.source_id, w.title, w.original_title, w.creator
   w.poster_path, w.backdrop_path, w.extra, w.created_at, w.updated_at,
   e.status, e.rating, e.review, e.platform, e.started_at, e.finished_at, e.created_at, e.updated_at
 FROM works w LEFT JOIN entries e ON e.work_id = w.id
+WHERE w.removed_at IS NULL
 ORDER BY w.created_at, w.id`)
 	if err != nil {
 		return Export{}, fmt.Errorf("query export: %w", err)

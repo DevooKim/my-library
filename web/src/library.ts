@@ -25,7 +25,7 @@ export function statusLabel(type: WorkType, status: Status) {
 export function useWorks() {
   const { data, error, refetch } = useQuery(worksQuery)
   const saves = useEntrySaves()
-  return { data: data?.map((work) => withEntryEdits(work, saves.get(work.id))), error, refetch }
+  return { data: data?.map((work) => withEntryEdits(work, saves.get(work.id))).filter((work) => !work.removed), error, refetch }
 }
 
 export function useWork(id: string) {

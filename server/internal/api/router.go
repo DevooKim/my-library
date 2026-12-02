@@ -76,7 +76,7 @@ func register(r chi.Router, conn *sql.DB, opts Options) huma.API {
 		op.Description = "Public. 200 {status: ok}, or 503 {status: unavailable} when the database does not answer."
 	})
 	registerAuth(api, opts.Auth)
-	registerLibrary(api, conn)
+	registerLibrary(api, conn, opts.Hub)
 	registerRounds(api, conn)
 	registerStats(api, conn)
 	registerSettings(api, conn, opts.Hub)

@@ -78,29 +78,20 @@ func (r *Registrar) Undo(ctx context.Context, id string, allowed func(workCreate
 	return nil
 }
 
-// Delete removes a work, its entry, rounds, tags and pending jobs. Stored image files
-// are content-addressed and may be shared, so they are left in place.
-func (r *Registrar) Delete(ctx context.Context, id string) error {
-	tx, err := r.DB.BeginTx(ctx, nil)
+// RemoveMembership hides the work from the library without discarding its record.
+func RemoveMembership(ctx context.Context, q *db.Queries, id, stamp string) error {
+	n, err := q.RemoveMembership(ctx, db.RemoveMembershipParams{ID: id, RemovedAt: &stamp})
 	if err != nil {
-		return fmt.Errorf("begin delete: %w", err)
+		return fmt.Errorf("remove library membership: %w", err)
 	}
-	defer tx.Rollback() //nolint:errcheck // no-op after commit
-	q := db.New(tx)
-	for _, del := range []func(context.Context, string) error{q.DeleteWorkTags, q.DeleteWorkRounds, q.DeleteEntry, q.DeleteWorkJobs} {
-		if err := del(ctx, id); err != nil {
-			return fmt.Errorf("delete work records: %w", err)
-		}
-	}
-	if n, err := q.DeleteWork(ctx, id); err != nil {
-		return fmt.Errorf("delete work: %w", err)
-	} else if n != 1 {
+	if n == 0 {
 		return ErrWorkNotFound
 	}
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("commit delete: %w", err)
-	}
 	return nil
+}
+
+func (r *Registrar) Delete(ctx context.Context, id string) error {
+	return RemoveMembership(ctx, db.New(r.DB), id, r.now().UTC().Format(db.TimestampLayout))
 }
 
 // RegisterTimeout bounds the server-side provider lookup during registration.
@@ -154,11 +145,11 @@ func CleanPlatform(p *string) (*string, error) {
 	return &v, nil
 }
 
-// Registration is the outcome. Created is false when the work already existed;
-// its entry is then returned unchanged.
+// Registration is the outcome. An active duplicate is returned unchanged.
 type Registration struct {
 	Work      Work
 	Created   bool
+	Restored  bool
 	CreatedAt string // works.created_at of a new work, for undo tokens
 }
 
@@ -192,7 +183,7 @@ func (r *Registrar) Register(ctx context.Context, req RegisterRequest) (Registra
 	} else {
 		storedID := storedSourceID(req.Type, req.Source, req.SourceID)
 		if id, err := r.existing(ctx, q, req.Type, req.Source, storedID); err != nil || id != "" {
-			return r.load(ctx, q, id, err)
+			return r.reuse(ctx, q, req, id, err)
 		}
 		if meta, err = r.resolve(ctx, req); err != nil {
 			return Registration{}, err
@@ -255,11 +246,61 @@ func (r *Registrar) load(ctx context.Context, q *db.Queries, id string, err erro
 	return Registration{Work: work}, err
 }
 
-// CatalogDetail reads provider metadata without writing a work or entry.
+// reuse restores an archived duplicate without replacing its personal record.
+func (r *Registrar) reuse(ctx context.Context, q *db.Queries, req RegisterRequest, id string, err error) (Registration, error) {
+	reg, err := r.load(ctx, q, id, err)
+	if err != nil || !reg.Work.Removed {
+		return reg, err
+	}
+	tx, err := r.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return Registration{}, fmt.Errorf("begin restore: %w", err)
+	}
+	defer tx.Rollback()
+	q = q.WithTx(tx)
+	n, err := q.RestoreMembership(ctx, id)
+	if err != nil {
+		return Registration{}, fmt.Errorf("restore membership: %w", err)
+	}
+	if n != 0 {
+		now := r.now()
+		if err := q.UpdateEntry(ctx, db.UpdateEntryParams{WorkID: id, Status: req.Status,
+			Today: new(now.Format(time.DateOnly)), UpdatedAt: now.UTC().Format(db.TimestampLayout)}); err != nil {
+			return Registration{}, fmt.Errorf("update restored entry: %w", err)
+		}
+	}
+	reg, err = r.load(ctx, q, id, nil)
+	if err != nil {
+		return Registration{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Registration{}, fmt.Errorf("commit restore: %w", err)
+	}
+	reg.Restored = n != 0
+	return reg, nil
+}
+
+// CatalogDetail reads a stored detail when possible, or provider metadata without writing.
 func (r *Registrar) CatalogDetail(ctx context.Context, kind, source, id string) (CatalogDetail, error) {
 	req := RegisterRequest{Type: kind, Source: source, SourceID: id}
 	if err := validate(req); err != nil {
 		return CatalogDetail{}, err
+	}
+	q := db.New(r.DB)
+	stored, err := r.existing(ctx, q, kind, source, storedSourceID(kind, source, id))
+	if err != nil {
+		return CatalogDetail{}, err
+	}
+	if stored != "" {
+		reg, err := r.load(ctx, q, stored, nil)
+		if err != nil {
+			return CatalogDetail{}, err
+		}
+		w := reg.Work
+		item := SearchItem{Type: kind, Source: source, SourceID: id, WorkID: &stored, Title: w.Title, Creators: nonNil(w.Creators),
+			OriginalTitle: w.OriginalTitle, ReleaseDate: w.ReleaseDate, Description: w.Description, RuntimeMin: w.RuntimeMin,
+			EpisodeCount: w.EpisodeCount, EpisodeRuntime: w.EpisodeRuntime, DurationSec: w.DurationSec, PageCount: w.PageCount}
+		return CatalogDetail{SearchItem: item, Genres: nonNil(w.Genres), Cast: nonNil(w.Cast)}, nil
 	}
 	meta, err := r.resolve(ctx, req)
 	if err != nil {
@@ -393,7 +434,7 @@ func (r *Registrar) insert(ctx context.Context, q *db.Queries, req RegisterReque
 	if meta.Source != "manual" {
 		if existing, err := r.existing(ctx, qtx, meta.Type, meta.Source, meta.SourceID); err != nil || existing != "" {
 			_ = tx.Rollback()
-			return r.load(ctx, q, existing, err)
+			return r.reuse(ctx, q, req, existing, err)
 		}
 	}
 	added, err := qtx.InsertWork(ctx, db.InsertWorkParams{
@@ -413,7 +454,7 @@ func (r *Registrar) insert(ctx context.Context, q *db.Queries, req RegisterReque
 		if err == nil && existing == "" {
 			err = fmt.Errorf("work conflict without a match")
 		}
-		return r.load(ctx, q, existing, err)
+		return r.reuse(ctx, q, req, existing, err)
 	}
 	if err := qtx.InsertSeedEntry(ctx, db.InsertSeedEntryParams{
 		ID: id, WorkID: id, Status: status, Rating: req.Rating, Review: text(deref(req.Review)),

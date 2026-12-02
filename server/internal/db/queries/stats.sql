@@ -22,26 +22,26 @@ SELECT w.type,
     CAST(COALESCE(SUM(CASE WHEN w.type = 'book' AND COALESCE(w.page_count, 0) > 0 THEN w.page_count END), 0) AS INTEGER) AS pages,
     CAST(COUNT(*) FILTER (WHERE w.type = 'book' AND COALESCE(w.page_count, 0) <= 0) AS INTEGER) AS pages_unknown
 FROM rounds r JOIN works w ON w.id = r.work_id
-WHERE r.finished_at >= sqlc.arg(from_date) AND r.finished_at < sqlc.arg(to_date)
+WHERE w.removed_at IS NULL AND r.finished_at >= sqlc.arg(from_date) AND r.finished_at < sqlc.arg(to_date)
 GROUP BY w.type;
 
 -- name: StatsByDay :many
 SELECT CAST(substr(r.finished_at, 1, 10) AS TEXT) AS bucket, CAST(COUNT(*) AS INTEGER) AS rounds
 FROM rounds r JOIN works w ON w.id = r.work_id
-WHERE r.finished_at >= sqlc.arg(from_date) AND r.finished_at < sqlc.arg(to_date)
+WHERE w.removed_at IS NULL AND r.finished_at >= sqlc.arg(from_date) AND r.finished_at < sqlc.arg(to_date)
 GROUP BY bucket ORDER BY bucket;
 
 -- name: StatsByMonth :many
 SELECT CAST(substr(r.finished_at, 1, 7) AS TEXT) AS bucket, CAST(COUNT(*) AS INTEGER) AS rounds
 FROM rounds r JOIN works w ON w.id = r.work_id
-WHERE r.finished_at >= sqlc.arg(from_date) AND r.finished_at < sqlc.arg(to_date)
+WHERE w.removed_at IS NULL AND r.finished_at >= sqlc.arg(from_date) AND r.finished_at < sqlc.arg(to_date)
 GROUP BY bucket ORDER BY bucket;
 
 -- name: StatsByRating :many
 -- A NULL rating row counts unrated rounds.
 SELECT r.rating, CAST(COUNT(*) AS INTEGER) AS rounds
 FROM rounds r JOIN works w ON w.id = r.work_id
-WHERE r.finished_at >= sqlc.arg(from_date) AND r.finished_at < sqlc.arg(to_date)
+WHERE w.removed_at IS NULL AND r.finished_at >= sqlc.arg(from_date) AND r.finished_at < sqlc.arg(to_date)
 GROUP BY r.rating ORDER BY r.rating;
 
 -- name: StatsByPlatform :many
@@ -49,10 +49,10 @@ GROUP BY r.rating ORDER BY r.rating;
 -- NULL row counts movie/TV rounds without one; other types without one are left out.
 SELECT r.platform, CAST(COUNT(*) AS INTEGER) AS rounds
 FROM rounds r JOIN works w ON w.id = r.work_id
-WHERE r.finished_at >= sqlc.arg(from_date) AND r.finished_at < sqlc.arg(to_date)
+WHERE w.removed_at IS NULL AND r.finished_at >= sqlc.arg(from_date) AND r.finished_at < sqlc.arg(to_date)
     AND (r.platform IS NOT NULL OR w.type IN ('movie', 'tv'))
 GROUP BY r.platform ORDER BY rounds DESC, r.platform;
 
 -- name: CountUndatedRounds :one
 -- All-time: a round without finished_at cannot fall into any period.
-SELECT CAST(COUNT(*) AS INTEGER) FROM rounds r JOIN works w ON w.id = r.work_id WHERE r.finished_at IS NULL;
+SELECT CAST(COUNT(*) AS INTEGER) FROM rounds r JOIN works w ON w.id = r.work_id WHERE w.removed_at IS NULL AND r.finished_at IS NULL;

@@ -281,9 +281,12 @@ func TestNewRegistrationChoosesOnlyOneWatchPlatform(t *testing.T) {
 
 func TestMetadataBackfillLeavesRecordsAlone(t *testing.T) {
 	h := newHarness(t)
+	undo := make(map[string]string)
 	reg := func(source string, cast []string) string {
 		h.screen.cast = cast
-		return h.register(`{"type":"`+strings.SplitN(source, ":", 2)[0]+`","source":"tmdb","sourceId":"`+strings.SplitN(source, ":", 2)[1]+`"}`, 201).Work.ID
+		result := h.register(`{"type":"`+strings.SplitN(source, ":", 2)[0]+`","source":"tmdb","sourceId":"`+strings.SplitN(source, ":", 2)[1]+`"}`, 201)
+		undo[result.Work.ID] = result.UndoToken
+		return result.Work.ID
 	}
 	ids := map[string]string{
 		"ok": reg("movie:10", nil), "season": reg("tv:11-s2", nil), "missing": reg("movie:12", nil),
@@ -306,7 +309,10 @@ func TestMetadataBackfillLeavesRecordsAlone(t *testing.T) {
 	tmdb := &jobTMDB{limited: map[string]bool{}, behave: map[string]string{
 		"12": "404", "13": "limited-once", "14": "down", "15": "delete", "17": "empty",
 	}}
-	tmdb.onDelete = func(string) { h.do("DELETE", "/api/works/"+ids["deleted"], "", 204) }
+	tmdb.onDelete = func(string) {
+		id := ids["deleted"]
+		h.do("POST", "/api/works/"+id+"/undo-registration", `{"undoToken":"`+undo[id]+`"}`, 204)
+	}
 	providers := library.Providers{Screen: tmdb, Watch: tmdb}
 
 	first, err := library.EnqueueBackfill(t.Context(), h.conn, providers)
@@ -332,8 +338,8 @@ func TestMetadataBackfillLeavesRecordsAlone(t *testing.T) {
 		(SELECT COUNT(*) FROM jobs WHERE subject_id = ?1)`, ids["deleted"]).Scan(&deletedLeft); err != nil || deletedLeft != 0 {
 		t.Fatalf("deleted work came back or left rows: %d, %v", deletedLeft, err)
 	}
-	h.register(`{"type":"movie","source":"tmdb","sourceId":"15"}`, 201) // and can be added again cleanly
-	h.do("DELETE", "/api/works/"+h.idOf("movie:15"), "", 204)
+	addedAgain := reg("movie:15", nil) // and can be added again cleanly
+	h.do("POST", "/api/works/"+addedAgain+"/undo-registration", `{"undoToken":"`+undo[addedAgain]+`"}`, 204)
 	if got, want := filterJSON(t, userRecords(t, h.conn), ids["deleted"]), filterJSON(t, beforeRecords, ids["deleted"]); got != want {
 		t.Fatalf("records changed:\n%s\n%s", want, got)
 	}

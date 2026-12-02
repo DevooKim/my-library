@@ -37,6 +37,7 @@ type Work struct {
 	Source    string  `json:"source,omitempty" enum:"tmdb,youtube,aladin,kakao,naver,manual"`
 	SourceURL *string `json:"sourceUrl,omitempty" doc:"Provider page for the work, from server-side metadata."`
 	Artwork
+	Removed    bool    `json:"removed,omitempty" doc:"Not in the library. Metadata and the prior record are retained for restoration."`
 	Status     string  `json:"status" enum:"wishlist,in_progress,done,dropped"`
 	Rating     *int64  `json:"rating" minimum:"1" maximum:"10"`
 	Review     *string `json:"review"`
@@ -54,7 +55,7 @@ func FromRow(work db.Work, entry db.Entry) (Work, error) {
 		ReleaseDate: work.ReleaseDate, RuntimeMin: work.RuntimeMin, EpisodeCount: work.EpisodeCount,
 		EpisodeRuntime: work.EpisodeRuntime, DurationSec: work.DurationSec, PageCount: work.PageCount,
 		Description: work.Description, Color: "#24242d", ThumbHash: work.Thumbhash, Source: work.Source, SourceURL: work.Url,
-		Status: entry.Status, Rating: entry.Rating, Review: entry.Review, Platform: entry.Platform, StartedAt: entry.StartedAt,
+		Removed: work.RemovedAt != nil, Status: entry.Status, Rating: entry.Rating, Review: entry.Review, Platform: entry.Platform, StartedAt: entry.StartedAt,
 		FinishedAt: entry.FinishedAt, UpdatedAt: entry.UpdatedAt,
 	}
 	if work.DominantColor != nil {

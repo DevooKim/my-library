@@ -305,14 +305,16 @@ function DetailFrame({ children }: { children: ReactNode }) {
   </div>
 }
 
+function StoredDetails({ id, artwork }: { id: string; artwork?: string }) {
+  const { data: work, error, refetch } = useWork(id)
+  if (error instanceof ApiError && error.status === 404) throw notFound()
+  return work ? <WorkDetails key={id} work={work} artwork={artwork} /> : <LoadMessage error={error} retry={() => void refetch()} />
+}
+
 function DetailRoute() {
   const { id } = workRoute.useParams()
-  const { data: work, error, refetch } = useWork(id)
   const artwork = useRouterState({ select: (state) => state.location.state.artwork })
-  if (error instanceof ApiError && error.status === 404) throw notFound()
-  return <DetailFrame>
-    {work ? <WorkDetails key={id} work={work} artwork={artwork} /> : <LoadMessage error={error} retry={() => void refetch()} />}
-  </DetailFrame>
+  return <DetailFrame><StoredDetails id={id} artwork={artwork} /></DetailFrame>
 }
 
 function CatalogRoute() {
@@ -320,8 +322,9 @@ function CatalogRoute() {
   const { data: item, error, refetch } = useQuery(catalogDetailQuery({ type, source, sourceId }))
   if (error instanceof ApiError && error.status === 404) throw notFound()
   return <DetailFrame>
-    {item ? <CatalogDetails key={`${type}:${source}:${sourceId}`} item={item} />
-      : <LoadMessage error={error} retry={() => void refetch()} />}
+    {item?.workId ? <StoredDetails id={item.workId} />
+      : item ? <CatalogDetails key={`${type}:${source}:${sourceId}`} item={item} />
+        : <LoadMessage error={error} retry={() => void refetch()} />}
   </DetailFrame>
 }
 

@@ -149,6 +149,7 @@ type Work struct {
 	Extra          string
 	CreatedAt      string
 	UpdatedAt      string
+	RemovedAt      *string
 }
 
 type WorkTag struct {

@@ -86,7 +86,7 @@ SELECT w.id, w.type, w.title, w.release_date, w.poster_path, w.backdrop_path, w.
     CAST(MIN(r.rating) AS INTEGER) AS low_rating,
     CAST(MAX(r.finished_at) AS TEXT) AS last_finished
 FROM rounds r JOIN works w ON w.id = r.work_id
-WHERE r.finished_at >= ?1 AND r.finished_at < ?2 AND r.rating IS NOT NULL
+WHERE w.removed_at IS NULL AND r.finished_at >= ?1 AND r.finished_at < ?2 AND r.rating IS NOT NULL
 GROUP BY w.id
 ORDER BY low_rating ASC, last_finished DESC, w.id
 LIMIT ?3
@@ -154,7 +154,7 @@ SELECT CAST(COUNT(r.rating) AS INTEGER) AS rated,
     CAST(COALESCE(ROUND(AVG(r.rating) / 2.0, 1), 0) AS REAL) AS avg_stars,
     CAST(COUNT(*) FILTER (WHERE r.rating >= 9) AS INTEGER) AS high_rated
 FROM rounds r JOIN works w ON w.id = r.work_id
-WHERE r.finished_at >= ?1 AND r.finished_at < ?2
+WHERE w.removed_at IS NULL AND r.finished_at >= ?1 AND r.finished_at < ?2
 `
 
 type ReportRatingSummaryParams struct {
@@ -188,7 +188,7 @@ SELECT w.id, w.type, w.title,
 FROM rounds r
 JOIN works w ON w.id = r.work_id
 JOIN entries e ON e.work_id = r.work_id
-WHERE r.finished_at >= ?1 AND r.finished_at < ?2
+WHERE w.removed_at IS NULL AND r.finished_at >= ?1 AND r.finished_at < ?2
     AND e.review IS NOT NULL AND length(trim(e.review)) > 0
 GROUP BY w.id
 ORDER BY best_rating = 0, best_rating DESC, last_finished DESC, w.id
@@ -245,9 +245,10 @@ func (q *Queries) ReportReviews(ctx context.Context, arg ReportReviewsParams) ([
 const reportTopTags = `-- name: ReportTopTags :many
 SELECT t.name, CAST(COUNT(DISTINCT r.work_id) AS INTEGER) AS works
 FROM rounds r
+JOIN works w ON w.id = r.work_id
 JOIN work_tags wt ON wt.work_id = r.work_id
 JOIN tags t ON t.id = wt.tag_id
-WHERE r.finished_at >= ?1 AND r.finished_at < ?2
+WHERE w.removed_at IS NULL AND r.finished_at >= ?1 AND r.finished_at < ?2
 GROUP BY t.name
 ORDER BY works DESC, t.name
 LIMIT ?3
@@ -293,7 +294,7 @@ SELECT w.id, w.type, w.title, w.release_date, w.poster_path, w.backdrop_path, w.
     CAST(COALESCE(MAX(r.rating), 0) AS INTEGER) AS best_rating,
     CAST(MAX(r.finished_at) AS TEXT) AS last_finished
 FROM rounds r JOIN works w ON w.id = r.work_id
-WHERE r.finished_at >= ?1 AND r.finished_at < ?2
+WHERE w.removed_at IS NULL AND r.finished_at >= ?1 AND r.finished_at < ?2
 GROUP BY w.id
 ORDER BY best_rating = 0, best_rating DESC, last_finished DESC, w.id
 LIMIT ?3

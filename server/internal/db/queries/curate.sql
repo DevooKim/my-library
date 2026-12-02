@@ -8,12 +8,12 @@ SELECT works.id, works.type, works.title, works.release_date, works.creators, wo
     CAST(COALESCE((SELECT json_group_array(json_object('name', tags.name, 'source', work_tags.source))
         FROM work_tags JOIN tags ON tags.id = work_tags.tag_id WHERE work_tags.work_id = works.id), '[]') AS TEXT) AS tags
 FROM entries JOIN works ON works.id = entries.work_id
-WHERE entries.rating IS NOT NULL AND entries.rating >= 6
+WHERE works.removed_at IS NULL AND entries.rating IS NOT NULL AND entries.rating >= 6
 ORDER BY entries.rating DESC, entries.updated_at DESC, works.id
 LIMIT sqlc.arg(limit);
 
 -- name: CountWishlist :one
-SELECT COUNT(*) FROM entries WHERE status = 'wishlist';
+SELECT COUNT(*) FROM entries JOIN works ON works.id = entries.work_id WHERE works.removed_at IS NULL AND entries.status = 'wishlist';
 
 -- Wishlist candidates. Only wishlist entries (never watched, in progress or
 -- dropped works). minutes is the time one sitting takes: a movie runtime, a
@@ -33,7 +33,7 @@ FROM (
         END AS INTEGER) AS minutes,
         entries.created_at AS added_at
     FROM entries JOIN works ON works.id = entries.work_id
-    WHERE entries.status = 'wishlist'
+    WHERE works.removed_at IS NULL AND entries.status = 'wishlist'
 ) AS w
 WHERE (CAST(sqlc.narg(types) AS TEXT) IS NULL OR instr(CAST(sqlc.narg(types) AS TEXT), '"' || w.type || '"') > 0)
     AND (CAST(sqlc.narg(max_minutes) AS INTEGER) IS NULL OR (w.minutes IS NOT NULL AND w.minutes <= CAST(sqlc.narg(max_minutes) AS INTEGER)))
@@ -44,5 +44,6 @@ LIMIT sqlc.arg(limit);
 -- discovery. Titles only, never ratings or reviews.
 -- name: CurateLibraryTitles :many
 SELECT works.title FROM entries JOIN works ON works.id = entries.work_id
+WHERE works.removed_at IS NULL
 ORDER BY entries.updated_at DESC, works.id
 LIMIT sqlc.arg(limit);

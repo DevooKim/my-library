@@ -47,12 +47,16 @@ func dumpTables(t *testing.T, conn *sql.DB) map[string][]string {
 			if err := r.Scan(ptrs...); err != nil {
 				t.Fatal(err)
 			}
-			parts := make([]string, len(cols))
+			parts := make([]string, 0, len(cols))
 			for i, v := range values {
+				// Old schemas did not have this column; NULL keeps those works active.
+				if table == "works" && cols[i] == "removed_at" && v == nil {
+					continue
+				}
 				if b, ok := v.([]byte); ok {
 					v = string(b)
 				}
-				parts[i] = fmt.Sprintf("%s=%v", cols[i], v)
+				parts = append(parts, fmt.Sprintf("%s=%v", cols[i], v))
 			}
 			out[table] = append(out[table], strings.Join(parts, "|"))
 		}

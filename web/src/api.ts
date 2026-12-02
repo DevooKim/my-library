@@ -89,11 +89,6 @@ export async function registerWork(body: RegisterRequest) {
   return data
 }
 
-export async function deleteWork(id: string) {
-  const { response } = await api.DELETE('/api/works/{id}', { params: { path: { id } } })
-  if (!response.ok) throw new ApiError(response.status)
-}
-
 export type RefreshResult = components['schemas']['RefreshOutputBody']
 
 // Only on an explicit press in the detail ⋯ menu. The server asks the work's own provider again.

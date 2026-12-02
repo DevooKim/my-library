@@ -26,7 +26,8 @@ let works: Work[]
 async function persistWork(id: string, patch: EntryPatch) {
   const work = works.find((item) => item.id === id)
   if (!work) return Response.json({ status: 404 }, { status: 404 })
-  const saved = { ...work, ...patch }
+  const { status, ...fields } = patch
+  const saved = { ...work, ...fields, ...(status === null ? { removed: true } : status ? { status, removed: false } : {}) }
   if (patch.status !== work.status && patch.status === 'done' && saved.finishedAt === null && patch.finishedAt === undefined) saved.finishedAt = serverDay
   if (patch.status !== work.status && patch.status === 'in_progress' && saved.startedAt === null && patch.startedAt === undefined) saved.startedAt = serverDay
   works = works.map((item) => item.id === id ? saved : item)
@@ -89,7 +90,7 @@ async function fetchLibrary(request: Request) {
   if (path === '/api/settings') return settingsApi(request)
   if (path === '/api/ai/status' && request.method === 'GET') return Response.json(aiStatus)
   if (path === '/api/ai/test' && request.method === 'POST') { aiTestCalls.value++; return aiTest() }
-  if (request.method === 'GET' && path === '/api/works') return Response.json(works)
+  if (request.method === 'GET' && path === '/api/works') return Response.json(works.filter((work) => !work.removed))
   const [, roundWork, roundNumber] = /^\/api\/works\/([^/]+)\/rounds(?:\/(\d+))?$/.exec(path) ?? []
   if (roundWork) return roundsApi(request, roundWork, roundNumber)
   const [, id, entry] = /^\/api\/works\/([^/]+)(\/entry)?$/.exec(path) ?? []
@@ -624,81 +625,36 @@ describe('어디서 봤나요와 볼 수 있는 곳', () => {
   })
 })
 
-describe('더보기 메뉴', () => {
-  function deleteApi(fail = false) {
-    const calls: string[] = []
-    fetchMock.mockImplementation(async (request: Request) => {
-      const path = new URL(request.url).pathname
-      if (request.method === 'DELETE') {
-        calls.push(path)
-        if (fail) return unavailable()
-        works = works.filter((work) => `/api/works/${work.id}` !== path)
-        return new Response(null, { status: 204 })
-      }
-      return fetchLibrary(request)
-    })
-    return calls
-  }
-
-  it('기록 삭제는 메뉴 안에만 있고, Esc로 닫으면 메뉴 버튼으로 돌아간다', async () => {
+describe('상세에서 상태 해제', () => {
+  it('더보기에는 작품 정보 갱신만 남고, Esc로 닫으면 메뉴 버튼으로 돌아간다', async () => {
+    works = [{ ...sampleWorks[0]!, source: 'tmdb' }]
     const { user } = open('/works/dune-2')
     const trigger = await screen.findByRole('button', { name: '더보기' })
-    expect(screen.queryByRole('menuitem', { name: '기록 삭제' })).toBeNull()
-    expect(screen.queryByRole('button', { name: /기록 삭제/ })).toBeNull()
-    expect(trigger.getAttribute('aria-haspopup')).toBe('menu')
-    expect(trigger.getAttribute('aria-expanded')).toBe('false')
     await user.click(trigger)
-    const item = await screen.findByRole('menuitem', { name: '기록 삭제' })
-    expect(trigger.getAttribute('aria-expanded')).toBe('true')
+    const item = await screen.findByRole('menuitem', { name: '작품 정보 새로 받기' })
+    expect(screen.getAllByRole('menuitem')).toEqual([item])
     await waitFor(() => expect(document.activeElement).toBe(item))
     await user.keyboard('{Escape}')
     expect(screen.queryByRole('menu')).toBeNull()
     expect(document.activeElement).toBe(trigger)
-    // A tap outside closes it too.
-    await user.click(trigger)
-    await screen.findByRole('menu')
-    await user.click(screen.getByRole('heading', { name: '듄: 파트 2' }))
-    expect(screen.queryByRole('menu')).toBeNull()
   })
 
-  it('Enter를 연달아 눌러도 확인 단계의 취소에 머물고 삭제하지 않는다', async () => {
-    const calls = deleteApi()
-    const { user } = open('/works/dune-2')
-    const trigger = await screen.findByRole('button', { name: '더보기' })
-    trigger.focus()
-    await user.keyboard('{Enter}')
-    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: '기록 삭제' })))
-    await user.keyboard('{Enter}')
-    const confirm = await screen.findByRole('group', { name: '기록 삭제 확인' })
-    await waitFor(() => expect(document.activeElement).toBe(within(confirm).getByRole('button', { name: '취소' })))
-    await user.keyboard('{Enter}')
-    expect(screen.queryByRole('group', { name: '기록 삭제 확인' })).toBeNull()
-    expect(document.activeElement).toBe(trigger)
-    expect(calls).toEqual([])
-    // Esc in the confirmation also cancels.
-    await user.keyboard('{ArrowDown}')
-    await user.keyboard('{Enter}')
-    await screen.findByRole('group', { name: '기록 삭제 확인' })
-    await user.keyboard('{Escape}')
-    expect(screen.queryByRole('group', { name: '기록 삭제 확인' })).toBeNull()
-    expect(calls).toEqual([])
-  })
-
-  it('확인하면 이 작품만 지우고 홈으로 가며, 실패하면 다시 시도할 수 있다', async () => {
-    let calls = deleteApi(true)
+  it('현재 상태를 다시 누르면 같은 상세에서 빠지고, 다시 선택하면 기록이 복구된다', async () => {
+    works = [{ ...sampleWorks[0]!, review: '보존할 한줄평' }, book]
     const { user, router } = open('/works/dune-2')
-    await user.click(await screen.findByRole('button', { name: '더보기' }))
-    await user.click(await screen.findByRole('menuitem', { name: '기록 삭제' }))
-    const confirm = screen.getByRole('group', { name: '기록 삭제 확인' })
-    expect(confirm.textContent).toContain('‘듄: 파트 2’ 기록을 지울까요?')
-    await user.click(within(confirm).getByRole('button', { name: '삭제' }))
-    expect((await within(confirm).findByRole('alert')).textContent).toContain('삭제하지 못했어요')
-    expect(calls).toEqual(['/api/works/dune-2'])
-    calls = deleteApi()
-    await user.click(within(confirm).getByRole('button', { name: '삭제' }))
-    await waitFor(() => expect(router.state.location.pathname).toBe('/'))
-    expect(calls).toEqual(['/api/works/dune-2'])
-    expect(works.some((work) => work.id === 'dune-2')).toBe(false)
+    const done = await screen.findByRole('button', { name: '봤어요', pressed: true })
+    expect(screen.queryByRole('button', { name: '더보기' })).toBeNull()
+    await user.click(done)
+    await waitFor(() => expect(works[0]?.removed).toBe(true))
+    expect(screen.getByRole('button', { name: '봤어요', pressed: false })).toBeTruthy()
+    expect(screen.queryByRole('textbox', { name: '한줄평' })).toBeNull()
+    expect(router.state.location.pathname).toBe('/works/dune-2')
+    await user.click(screen.getByRole('button', { name: '봤어요' }))
+    await waitFor(() => expect(works[0]?.removed).toBe(false))
+    expect(screen.getByRole('button', { name: '봤어요', pressed: true })).toBeTruthy()
+    expect(screen.getByRole('textbox', { name: '한줄평' })).toHaveProperty('value', '보존할 한줄평')
+    expect(persist.mock.calls).toEqual([['dune-2', { status: null }], ['dune-2', { status: 'done' }]])
+    expect(router.state.location.pathname).toBe('/works/dune-2')
   })
 })
 
@@ -1125,10 +1081,11 @@ describe('메뉴 닫기', () => {
   })
 
   it('더보기 메뉴도 Tab이나 다른 메뉴로 옮기면 닫히고, 닫힌 메뉴로 포커스가 가지 않는다', async () => {
+    works = [{ ...sampleWorks[0]!, source: 'tmdb' }]
     const { user } = open('/works/dune-2')
     const trigger = await screen.findByRole('button', { name: '더보기' })
     await user.click(trigger)
-    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: '기록 삭제' })))
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: '작품 정보 새로 받기' })))
     await user.tab()
     expect(screen.queryByRole('menu')).toBeNull()
     expect(document.activeElement).not.toBe(trigger)
@@ -1270,12 +1227,11 @@ describe('작품 정보 새로 받기', () => {
     expect(screen.getByRole('heading', { name: '듄: 파트 2' })).toBeTruthy()
   })
 
-  it('직접 등록한 작품에는 메뉴 항목이 없다', async () => {
+  it('직접 등록한 작품에는 더보기 메뉴가 없다', async () => {
     works = [{ ...tmdbMovie, source: 'manual' }]
-    const { user } = open('/works/dune-2')
-    await user.click(await screen.findByRole('button', { name: '더보기' }))
-    await screen.findByRole('menuitem', { name: '기록 삭제' })
-    expect(screen.queryByRole('menuitem', { name: '작품 정보 새로 받기' })).toBeNull()
+    open('/works/dune-2')
+    await screen.findByRole('heading', { name: tmdbMovie.title })
+    expect(screen.queryByRole('button', { name: '더보기' })).toBeNull()
   })
 })
 

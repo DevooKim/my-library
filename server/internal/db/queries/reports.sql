@@ -9,15 +9,16 @@ SELECT CAST(COUNT(r.rating) AS INTEGER) AS rated,
     CAST(COALESCE(ROUND(AVG(r.rating) / 2.0, 1), 0) AS REAL) AS avg_stars,
     CAST(COUNT(*) FILTER (WHERE r.rating >= 9) AS INTEGER) AS high_rated
 FROM rounds r JOIN works w ON w.id = r.work_id
-WHERE r.finished_at >= sqlc.arg(from_date) AND r.finished_at < sqlc.arg(to_date);
+WHERE w.removed_at IS NULL AND r.finished_at >= sqlc.arg(from_date) AND r.finished_at < sqlc.arg(to_date);
 
 -- name: ReportTopTags :many
 -- Tags on the works finished in the period, by distinct works.
 SELECT t.name, CAST(COUNT(DISTINCT r.work_id) AS INTEGER) AS works
 FROM rounds r
+JOIN works w ON w.id = r.work_id
 JOIN work_tags wt ON wt.work_id = r.work_id
 JOIN tags t ON t.id = wt.tag_id
-WHERE r.finished_at >= sqlc.arg(from_date) AND r.finished_at < sqlc.arg(to_date)
+WHERE w.removed_at IS NULL AND r.finished_at >= sqlc.arg(from_date) AND r.finished_at < sqlc.arg(to_date)
 GROUP BY t.name
 ORDER BY works DESC, t.name
 LIMIT sqlc.arg(limit);
@@ -29,7 +30,7 @@ SELECT w.id, w.type, w.title, w.release_date, w.poster_path, w.backdrop_path, w.
     CAST(COALESCE(MAX(r.rating), 0) AS INTEGER) AS best_rating,
     CAST(MAX(r.finished_at) AS TEXT) AS last_finished
 FROM rounds r JOIN works w ON w.id = r.work_id
-WHERE r.finished_at >= sqlc.arg(from_date) AND r.finished_at < sqlc.arg(to_date)
+WHERE w.removed_at IS NULL AND r.finished_at >= sqlc.arg(from_date) AND r.finished_at < sqlc.arg(to_date)
 GROUP BY w.id
 ORDER BY best_rating = 0, best_rating DESC, last_finished DESC, w.id
 LIMIT sqlc.arg(limit);
@@ -40,7 +41,7 @@ SELECT w.id, w.type, w.title, w.release_date, w.poster_path, w.backdrop_path, w.
     CAST(MIN(r.rating) AS INTEGER) AS low_rating,
     CAST(MAX(r.finished_at) AS TEXT) AS last_finished
 FROM rounds r JOIN works w ON w.id = r.work_id
-WHERE r.finished_at >= sqlc.arg(from_date) AND r.finished_at < sqlc.arg(to_date) AND r.rating IS NOT NULL
+WHERE w.removed_at IS NULL AND r.finished_at >= sqlc.arg(from_date) AND r.finished_at < sqlc.arg(to_date) AND r.rating IS NOT NULL
 GROUP BY w.id
 ORDER BY low_rating ASC, last_finished DESC, w.id
 LIMIT sqlc.arg(limit);
@@ -55,7 +56,7 @@ SELECT w.id, w.type, w.title,
 FROM rounds r
 JOIN works w ON w.id = r.work_id
 JOIN entries e ON e.work_id = r.work_id
-WHERE r.finished_at >= sqlc.arg(from_date) AND r.finished_at < sqlc.arg(to_date)
+WHERE w.removed_at IS NULL AND r.finished_at >= sqlc.arg(from_date) AND r.finished_at < sqlc.arg(to_date)
     AND e.review IS NOT NULL AND length(trim(e.review)) > 0
 GROUP BY w.id
 ORDER BY best_rating = 0, best_rating DESC, last_finished DESC, w.id

@@ -42,7 +42,7 @@ func (patchField[T]) Schema(r huma.Registry) *huma.Schema {
 }
 
 type EntryPatch struct {
-	Status     patchField[string] `json:"status" required:"false" enum:"wishlist,in_progress,done,dropped"`
+	Status     patchField[string] `json:"status" required:"false" nullable:"true" enum:"wishlist,in_progress,done,dropped"`
 	Rating     patchField[int64]  `json:"rating" required:"false" nullable:"true" minimum:"1" maximum:"10"`
 	Review     patchField[string] `json:"review" required:"false" nullable:"true" maxLength:"1000" pattern:"^[^\\r\\n]*$"`
 	Platform   patchField[string] `json:"platform" required:"false" nullable:"true" minLength:"1" maxLength:"40" pattern:"^[^\\r\\n]*$"`
@@ -55,7 +55,7 @@ type entryInput struct {
 	Body EntryPatch
 }
 
-func registerLibrary(api huma.API, conn *sql.DB) {
+func registerLibrary(api huma.API, conn *sql.DB, hub *Hub) {
 	queries := db.New(conn)
 	huma.Get(api, "/api/works", func(ctx context.Context, _ *struct{}) (*workList, error) {
 		rows, err := queries.ListWorks(ctx)
@@ -82,9 +82,6 @@ func registerLibrary(api huma.API, conn *sql.DB) {
 
 	huma.Patch(api, workPath+"/entry", func(ctx context.Context, input *entryInput) (*workOutput, error) {
 		p := input.Body
-		if p.Status.present && p.Status.value == nil {
-			return nil, huma.Error422UnprocessableEntity("상태는 비울 수 없어요.")
-		}
 		if !p.Status.present && !p.Rating.present && !p.Review.present && !p.Platform.present && !p.StartedAt.present && !p.FinishedAt.present {
 			return getWork(ctx, queries, input.ID)
 		}
@@ -95,8 +92,28 @@ func registerLibrary(api huma.API, conn *sql.DB) {
 		defer tx.Rollback()
 		q := queries.WithTx(tx)
 		now := time.Now()
+		stamp := now.UTC().Format(db.TimestampLayout)
+		membershipChanged := false
+		if p.Status.present {
+			if p.Status.value == nil {
+				err := library.RemoveMembership(ctx, q, input.ID, stamp)
+				if errors.Is(err, library.ErrWorkNotFound) {
+					return nil, huma.Error404NotFound("작품을 찾을 수 없어요.")
+				}
+				if err != nil {
+					return nil, libraryError(err)
+				}
+				membershipChanged = true
+			} else {
+				n, err := q.RestoreMembership(ctx, input.ID)
+				if err != nil {
+					return nil, libraryError(fmt.Errorf("restore library membership: %w", err))
+				}
+				membershipChanged = n > 0
+			}
+		}
 		err = q.UpdateEntry(ctx, db.UpdateEntryParams{
-			WorkID: input.ID, Status: p.Status.value, Today: new(now.Format(time.DateOnly)), UpdatedAt: now.UTC().Format(db.TimestampLayout),
+			WorkID: input.ID, Status: p.Status.value, Today: new(now.Format(time.DateOnly)), UpdatedAt: stamp,
 			SetRating: p.Rating.present, Rating: p.Rating.value, SetReview: p.Review.present, Review: p.Review.value, SetPlatform: p.Platform.present, Platform: p.Platform.value,
 			SetStartedAt: p.StartedAt.present, StartedAt: p.StartedAt.value, SetFinishedAt: p.FinishedAt.present, FinishedAt: p.FinishedAt.value,
 		})
@@ -110,10 +127,13 @@ func registerLibrary(api huma.API, conn *sql.DB) {
 		if err := tx.Commit(); err != nil {
 			return nil, libraryError(fmt.Errorf("commit entry update: %w", err))
 		}
+		if membershipChanged {
+			hub.Publish(WorkEvent{WorkID: input.ID, Change: "membership"})
+		}
 		return out, nil
 	}, func(op *huma.Operation) {
 		op.OperationID = "patch-entry"
-		op.Description = "Omitted fields stay unchanged. Null clears a nullable field. On first entry into in_progress or done, an omitted and unset corresponding date defaults to today."
+		op.Description = "Omitted fields stay unchanged. A null status removes the work from the library without losing its prior entry; choosing a status restores it. Null clears other nullable fields. On first entry into in_progress or done, an omitted and unset corresponding date defaults to today."
 		op.Errors = []int{400, 404, 413, 415, 422, 500}
 		op.MaxBodyBytes = 16 << 10
 	})

@@ -644,7 +644,10 @@
               "done",
               "dropped"
             ],
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "type": "object"
@@ -3057,6 +3060,10 @@
             "format": "date",
             "type": "string"
           },
+          "removed": {
+            "description": "Not in the library. Metadata and the prior record are retained for restoration.",
+            "type": "boolean"
+          },
           "review": {
             "type": [
               "string",
@@ -3156,10 +3163,11 @@
             "type": "string"
           },
           "change": {
-            "description": "settings: account settings changed; workId is empty, refetch /api/settings. image: an artwork job finished; see imageKind and imageStatus. metadata: background TMDB data (cast, streaming providers) was stored; refetch the work. platforms: a streaming provider logo or the provider catalog was stored; workId is empty, refetch /api/platforms and open works. ai: the work's AI summary request changed state (see aiStatus); refetch /api/works/{id}/ai/summary.",
+            "description": "membership: a record was removed from or restored to the library; refetch lists and detail. settings: account settings changed; workId is empty, refetch /api/settings. image: an artwork job finished; see imageKind and imageStatus. metadata: background TMDB data (cast, streaming providers) was stored; refetch the work. platforms: a streaming provider logo or the provider catalog was stored; workId is empty, refetch /api/platforms and open works. ai: the work's AI summary request changed state (see aiStatus); refetch /api/works/{id}/ai/summary.",
             "enum": [
               "created",
               "deleted",
+              "membership",
               "image",
               "metadata",
               "platforms",
@@ -3826,7 +3834,7 @@
     },
     "/api/catalog/detail": {
       "get": {
-        "description": "Reads provider metadata without adding a work to the library.",
+        "description": "Reads a stored detail if one exists (even if removed), otherwise reads provider metadata without adding a work.",
         "operationId": "catalog-detail",
         "parameters": [
           {
@@ -4498,7 +4506,7 @@
         "summary": "List API works"
       },
       "post": {
-        "description": "Provider items are fetched again on the server; client metadata, URLs and artwork are never stored. Manual works need no keys. Status defaults to done (finished today) with a rating, else wishlist. Returns 201 for a new work, 200 with the untouched existing work for a duplicate.",
+        "description": "Provider items are fetched again on the server; client metadata, URLs and artwork are never stored. Manual works need no keys. Status defaults to done (finished today) with a rating, else wishlist. Returns 201 for a new work, 200 for an active duplicate (unchanged) or a restored work (prior record kept).",
         "operationId": "register-work",
         "requestBody": {
           "content": {
@@ -4719,7 +4727,7 @@
     },
     "/api/works/{id}": {
       "delete": {
-        "description": "Deletes a work with its entry, rounds and tags. Artwork files stay (they may be shared).",
+        "description": "Removes a work from the library without discarding its details, entry, rounds or tags.",
         "operationId": "delete-work",
         "parameters": [
           {
@@ -4970,7 +4978,7 @@
     },
     "/api/works/{id}/entry": {
       "patch": {
-        "description": "Omitted fields stay unchanged. Null clears a nullable field. On first entry into in_progress or done, an omitted and unset corresponding date defaults to today.",
+        "description": "Omitted fields stay unchanged. A null status removes the work from the library without losing its prior entry; choosing a status restores it. Null clears other nullable fields. On first entry into in_progress or done, an omitted and unset corresponding date defaults to today.",
         "operationId": "patch-entry",
         "parameters": [
           {

@@ -3,6 +3,7 @@ package api
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -14,6 +15,60 @@ import (
 	"my-library/server/internal/db"
 	"my-library/server/internal/library"
 )
+
+func TestMembershipRetainsTheSameWork(t *testing.T) {
+	h := newHarness(t)
+	req := `{"type":"movie","source":"tmdb","sourceId":"7","status":"done","date":"2025-01-02","rating":8,"review":"보존할 한줄평"}`
+	reg := h.register(req, 201)
+	const catalogPath = "/api/catalog/detail?type=movie&source=tmdb&sourceId=7"
+	path := "/api/works/" + reg.Work.ID
+	h.do("POST", path+"/rounds", `{"finishedAt":"2025-01-04","rating":9}`, 200)
+	read := func(method, url, body string) library.Work {
+		t.Helper()
+		var work library.Work
+		if err := json.Unmarshal(h.do(method, url, body, 200), &work); err != nil {
+			t.Fatal(err)
+		}
+		return work
+	}
+	removed := read("PATCH", path+"/entry", `{"status":null}`)
+	if !removed.Removed || removed.ID != reg.Work.ID || removed.Review == nil || *removed.Review != "보존할 한줄평" {
+		t.Fatalf("removed = %+v", removed)
+	}
+	if get := read("GET", path, ""); !get.Removed || get.Title != reg.Work.Title {
+		t.Fatalf("detail after removal = %+v", get)
+	}
+	if list := strings.TrimSpace(string(h.do("GET", "/api/works", "", 200))); list != "[]" {
+		t.Fatalf("removed work leaked into library: %s", list)
+	}
+	if got := h.stats("2025-01"); got.Rounds != 0 {
+		t.Fatalf("removed work counted in stats: %+v", got)
+	}
+	var detail library.CatalogDetail
+	h.screen.fail = errors.New("provider offline")
+	if err := json.Unmarshal(h.do("GET", catalogPath, "", 200), &detail); err != nil ||
+		detail.WorkID == nil || *detail.WorkID != reg.Work.ID {
+		t.Fatalf("stored catalog detail = %+v, %v", detail, err)
+	}
+	h.do("GET", path+"/rounds", "", 404)
+	restored := read("PATCH", path+"/entry", `{"status":"in_progress"}`)
+	if restored.Removed || restored.Status != "in_progress" || restored.ID != reg.Work.ID ||
+		restored.Rating == nil || *restored.Rating != 8 || restored.Review == nil || *restored.Review != "보존할 한줄평" {
+		t.Fatalf("restored = %+v", restored)
+	}
+	if got := h.rounds("GET", path+"/rounds", "", 200); len(got) != 2 || got[1].Rating == nil || *got[1].Rating != 9 {
+		t.Fatalf("restored rounds = %+v", got)
+	}
+	if got := h.stats("2025-01"); got.Rounds != 2 {
+		t.Fatalf("restored rounds missing in stats: %+v", got)
+	}
+	h.do("DELETE", path, "", 204)
+	again := h.register(`{"type":"movie","source":"tmdb","sourceId":"7","status":"wishlist","rating":1}`, 200)
+	if again.Created || again.Work.Removed || again.Work.ID != reg.Work.ID || again.Work.Status != "wishlist" ||
+		again.Work.Rating == nil || *again.Work.Rating != 8 {
+		t.Fatalf("registration did not restore the original record: %+v", again)
+	}
+}
 
 func TestLibraryAPI(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "library.db")
@@ -91,7 +146,7 @@ func TestLibraryAPI(t *testing.T) {
 	}{
 		{"", 400}, {`{`, 400}, {`null`, 422}, {`[]`, 422},
 		{`{"rating":0}`, 422}, {`{"rating":11}`, 422}, {`{"rating":7.5}`, 422}, {`{"rating":"7"}`, 422},
-		{`{"status":null}`, 422}, {`{"status":"watched"}`, 422}, {`{"title":"바꾸기"}`, 422},
+		{`{"status":"watched"}`, 422}, {`{"title":"바꾸기"}`, 422},
 		{`{"startedAt":"2026-02-29"}`, 422}, {`{"finishedAt":"2026-1-2"}`, 422},
 		{`{"review":1}`, 422}, {`{"review":"한 줄\n두 줄"}`, 422},
 		{`{"rating":1,"rating":2}`, 400}, {`{"review":"` + strings.Repeat("x", 17<<10) + `"}`, 413},

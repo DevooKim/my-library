@@ -47,7 +47,8 @@ async function fetchMock(request: Request) {
   const url = new URL(request.url)
   const path = url.pathname
   if (request.method === 'GET' && path === '/api/catalog/detail' && url.searchParams.get('sourceId') === dune.sourceId) {
-    return Response.json({ ...dune, description: '사막 행성의 이야기예요.', genres: ['SF'], cast: [] })
+    return Response.json({ ...dune, description: '사막 행성의 이야기예요.', genres: ['SF'], cast: [],
+      workId: works.find((work) => work.title === dune.title)?.id })
   }
   if (request.method === 'GET' && path === '/api/works') return Response.json(works)
   if (request.method === 'GET' && path === '/api/search') {
@@ -141,8 +142,9 @@ describe('빠른 기록', () => {
     const group = screen.getByRole('group', { name: '상태' })
     expect(within(group).getAllByRole('button', { pressed: false })).toHaveLength(4)
     await user.click(within(group).getByRole('button', { name: label }))
-    await waitFor(() => expect(router.state.location.pathname).toBe('/works/new-work'))
-    expect(await screen.findByRole('button', { name: label, pressed: true })).toBeTruthy()
+    expect(await screen.findByRole('slider', { name: '별점' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: label, pressed: true })).toBeTruthy()
+    expect(router.state.location.pathname).toBe('/catalog/movie/tmdb/693134')
     expect(registrations).toEqual([{ type: 'movie', source: 'tmdb', sourceId: '693134', status }])
     await user.click(screen.getByRole('button', { name: '뒤로' }))
     await waitFor(() => expect(router.state.location.pathname).toBe('/'))
@@ -157,7 +159,8 @@ describe('빠른 기록', () => {
     expect(router.state.location.pathname).toBe('/catalog/movie/tmdb/693134')
     registerHandler = save
     await user.click(screen.getByRole('button', { name: '보고 싶어요' }))
-    await waitFor(() => expect(router.state.location.pathname).toBe('/works/new-work'))
+    expect(await screen.findByRole('slider', { name: '별점' })).toBeTruthy()
+    expect(router.state.location.pathname).toBe('/catalog/movie/tmdb/693134')
     expect(registrations.map(({ status }) => status)).toEqual(['in_progress', 'wishlist'])
   })
   it('⌘K → 입력 → ↵ → 4 → → → ↵ 로 4.5점을 저장하고 즉시 반영한 뒤 되돌린다', async () => {

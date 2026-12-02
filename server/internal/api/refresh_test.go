@@ -299,9 +299,11 @@ func TestRefreshRefusals(t *testing.T) {
 
 func TestRefreshDeletedDuringLookup(t *testing.T) {
 	h := newRefreshHarness(t, library.Providers{})
-	reg := &library.Registrar{DB: h.conn}
 	h.screen.answer = func(ctx context.Context, kind, id string) (catalog.Metadata, error) {
-		if err := reg.Delete(ctx, "m"); err != nil {
+		// Exercise a physically missing row, not reversible removal from the library.
+		if _, err := h.conn.ExecContext(ctx, `DELETE FROM work_tags WHERE work_id = 'm';
+			DELETE FROM rounds WHERE work_id = 'm'; DELETE FROM entries WHERE work_id = 'm';
+			DELETE FROM jobs WHERE subject_id = 'm'; DELETE FROM works WHERE id = 'm'`); err != nil {
 			return catalog.Metadata{}, err
 		}
 		return catalog.Metadata{Type: kind, Source: catalog.TMDB, SourceID: id, Title: "새 제목",

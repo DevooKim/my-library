@@ -10,7 +10,7 @@ import (
 )
 
 const countUndatedRounds = `-- name: CountUndatedRounds :one
-SELECT CAST(COUNT(*) AS INTEGER) FROM rounds r JOIN works w ON w.id = r.work_id WHERE r.finished_at IS NULL
+SELECT CAST(COUNT(*) AS INTEGER) FROM rounds r JOIN works w ON w.id = r.work_id WHERE w.removed_at IS NULL AND r.finished_at IS NULL
 `
 
 // All-time: a round without finished_at cannot fall into any period.
@@ -24,7 +24,7 @@ func (q *Queries) CountUndatedRounds(ctx context.Context) (int64, error) {
 const statsByDay = `-- name: StatsByDay :many
 SELECT CAST(substr(r.finished_at, 1, 10) AS TEXT) AS bucket, CAST(COUNT(*) AS INTEGER) AS rounds
 FROM rounds r JOIN works w ON w.id = r.work_id
-WHERE r.finished_at >= ?1 AND r.finished_at < ?2
+WHERE w.removed_at IS NULL AND r.finished_at >= ?1 AND r.finished_at < ?2
 GROUP BY bucket ORDER BY bucket
 `
 
@@ -64,7 +64,7 @@ func (q *Queries) StatsByDay(ctx context.Context, arg StatsByDayParams) ([]Stats
 const statsByMonth = `-- name: StatsByMonth :many
 SELECT CAST(substr(r.finished_at, 1, 7) AS TEXT) AS bucket, CAST(COUNT(*) AS INTEGER) AS rounds
 FROM rounds r JOIN works w ON w.id = r.work_id
-WHERE r.finished_at >= ?1 AND r.finished_at < ?2
+WHERE w.removed_at IS NULL AND r.finished_at >= ?1 AND r.finished_at < ?2
 GROUP BY bucket ORDER BY bucket
 `
 
@@ -104,7 +104,7 @@ func (q *Queries) StatsByMonth(ctx context.Context, arg StatsByMonthParams) ([]S
 const statsByPlatform = `-- name: StatsByPlatform :many
 SELECT r.platform, CAST(COUNT(*) AS INTEGER) AS rounds
 FROM rounds r JOIN works w ON w.id = r.work_id
-WHERE r.finished_at >= ?1 AND r.finished_at < ?2
+WHERE w.removed_at IS NULL AND r.finished_at >= ?1 AND r.finished_at < ?2
     AND (r.platform IS NOT NULL OR w.type IN ('movie', 'tv'))
 GROUP BY r.platform ORDER BY rounds DESC, r.platform
 `
@@ -147,7 +147,7 @@ func (q *Queries) StatsByPlatform(ctx context.Context, arg StatsByPlatformParams
 const statsByRating = `-- name: StatsByRating :many
 SELECT r.rating, CAST(COUNT(*) AS INTEGER) AS rounds
 FROM rounds r JOIN works w ON w.id = r.work_id
-WHERE r.finished_at >= ?1 AND r.finished_at < ?2
+WHERE w.removed_at IS NULL AND r.finished_at >= ?1 AND r.finished_at < ?2
 GROUP BY r.rating ORDER BY r.rating
 `
 
@@ -203,7 +203,7 @@ SELECT w.type,
     CAST(COALESCE(SUM(CASE WHEN w.type = 'book' AND COALESCE(w.page_count, 0) > 0 THEN w.page_count END), 0) AS INTEGER) AS pages,
     CAST(COUNT(*) FILTER (WHERE w.type = 'book' AND COALESCE(w.page_count, 0) <= 0) AS INTEGER) AS pages_unknown
 FROM rounds r JOIN works w ON w.id = r.work_id
-WHERE r.finished_at >= ?1 AND r.finished_at < ?2
+WHERE w.removed_at IS NULL AND r.finished_at >= ?1 AND r.finished_at < ?2
 GROUP BY w.type
 `
 

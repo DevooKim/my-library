@@ -25,7 +25,7 @@ function parseWorkEvent(data: unknown): WorkEvent | undefined {
     // Logo and settings updates are about no single work.
     if (change === 'platforms' || change === 'settings') return { workId: '', change }
     if (!workId) return
-    if (change !== 'created' && change !== 'deleted' && change !== 'image' && change !== 'metadata' && change !== 'ai') return
+    if (change !== 'created' && change !== 'deleted' && change !== 'membership' && change !== 'image' && change !== 'metadata' && change !== 'ai') return
     return value as WorkEvent
   } catch {
     return
@@ -57,8 +57,18 @@ export function applyWorkEvent(client: QueryClient, event: WorkEvent) {
     client.removeQueries({ queryKey: detailKey })
     client.removeQueries({ queryKey: summaryKey })
     client.setQueryData(worksQuery.queryKey, (list) => list?.filter((work) => work.id !== event.workId))
+    void client.invalidateQueries({ queryKey: ['catalog-detail'] })
     return
   }
+  if (event.change === 'membership') {
+    void client.invalidateQueries({ queryKey: worksQuery.queryKey })
+    void client.invalidateQueries({ queryKey: detailKey })
+    void client.invalidateQueries({ queryKey: ['search'] })
+    void client.invalidateQueries({ queryKey: ['stats'] })
+    void client.invalidateQueries({ queryKey: ['catalog-detail'] })
+    return
+  }
+  if (event.change === 'created') void client.invalidateQueries({ queryKey: ['catalog-detail'] })
   if (event.change === 'image' && event.imageStatus !== 'done') return
   if (event.change === 'metadata') {
     // A backfill sends many of these; join a list fetch in flight instead of restarting it.
@@ -74,6 +84,9 @@ function refetchAll(client: QueryClient) {
   void client.invalidateQueries({ queryKey: worksQuery.queryKey })
   void client.invalidateQueries({ queryKey: ['work'] })
   void client.invalidateQueries({ queryKey: ['ai-summary'] })
+  void client.invalidateQueries({ queryKey: ['catalog-detail'] })
+  void client.invalidateQueries({ queryKey: ['search'] })
+  void client.invalidateQueries({ queryKey: ['stats'] })
   void client.invalidateQueries({ queryKey: platformsQuery.queryKey })
   void client.invalidateQueries({ queryKey: settingsQuery.queryKey })
 }

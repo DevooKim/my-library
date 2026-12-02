@@ -143,7 +143,7 @@ func registerMedia(api huma.API, conn *sql.DB, opts Options) {
 		return &catalogDetailOutput{Body: detail}, nil
 	}, func(op *huma.Operation) {
 		op.OperationID = "catalog-detail"
-		op.Description = "Reads provider metadata without adding a work to the library."
+		op.Description = "Reads a stored detail if one exists (even if removed), otherwise reads provider metadata without adding a work."
 		op.Errors = []int{400, 404, 422, 502, 503}
 	})
 
@@ -157,7 +157,7 @@ func registerMedia(api huma.API, conn *sql.DB, opts Options) {
 		return out, nil
 	}, func(op *huma.Operation) {
 		op.OperationID = "register-work"
-		op.Description = "Provider items are fetched again on the server; client metadata, URLs and artwork are never stored. Manual works need no keys. Status defaults to done (finished today) with a rating, else wishlist. Returns 201 for a new work, 200 with the untouched existing work for a duplicate."
+		op.Description = "Provider items are fetched again on the server; client metadata, URLs and artwork are never stored. Manual works need no keys. Status defaults to done (finished today) with a rating, else wishlist. Returns 201 for a new work, 200 for an active duplicate (unchanged) or a restored work (prior record kept)."
 		op.Errors = []int{400, 404, 413, 415, 422, 500, 502, 503}
 		op.MaxBodyBytes = 32 << 10
 	})
@@ -195,12 +195,12 @@ func registerMedia(api huma.API, conn *sql.DB, opts Options) {
 		case err != nil:
 			return nil, libraryError(err)
 		}
-		m.hub.Publish(WorkEvent{WorkID: in.ID, Change: "deleted"})
+		m.hub.Publish(WorkEvent{WorkID: in.ID, Change: "membership"})
 		return nil, nil
 	}, func(op *huma.Operation) {
 		op.OperationID = "delete-work"
 		op.DefaultStatus = http.StatusNoContent
-		op.Description = "Deletes a work with its entry, rounds and tags. Artwork files stay (they may be shared)."
+		op.Description = "Removes a work from the library without discarding its details, entry, rounds or tags."
 		op.Errors = []int{404, 500}
 	})
 
@@ -267,6 +267,9 @@ func registerMedia(api huma.API, conn *sql.DB, opts Options) {
 // a new work to the job worker and the event stream.
 func (m *mediaRoutes) created(reg library.Registration) (int, string) {
 	if !reg.Created {
+		if reg.Restored {
+			m.hub.Publish(WorkEvent{WorkID: reg.Work.ID, Change: "membership"})
+		}
 		return http.StatusOK, ""
 	}
 	if m.wake != nil {

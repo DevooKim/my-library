@@ -1,9 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useNavigate } from '@tanstack/react-router'
-import { Bookmark, Check, Ellipsis, Pencil, Play, Plus, RefreshCw, Star, Trash2, X } from 'lucide-react'
+import { Bookmark, Check, Ellipsis, Pencil, Play, Plus, RefreshCw, Star, X } from 'lucide-react'
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { FormEvent, KeyboardEvent, PointerEvent, ReactNode, RefObject } from 'react'
-import { ApiError, addRound, deleteWork, patchRound, refreshMetadata, registerWork, requestKey, roundsQuery, workQuery, worksQuery } from './api'
+import { ApiError, addRound, catalogDetailQuery, patchRound, refreshMetadata, registerWork, requestKey, roundsQuery, workQuery, worksQuery } from './api'
 import type { Round, SearchItem, WatchProviders } from './api'
 import { AISummaryBlock } from './ai-summary'
 import { ArtLayer, Artwork, artworkColor } from './artwork'
@@ -276,7 +275,7 @@ function Rounds({ work }: { work: Work }) {
 
 // ⋯ menu for rarely used actions. Opening it focuses its first item. Closing follows the shared
 // popover rules (useDismiss): Esc returns focus to the trigger; a tap outside or Tab just closes.
-function DetailMenu({ trigger, onDelete, onRefresh }: { trigger: RefObject<HTMLButtonElement | null>; onDelete: () => void; onRefresh?: () => void }) {
+function DetailMenu({ trigger, onRefresh }: { trigger: RefObject<HTMLButtonElement | null>; onRefresh: () => void }) {
   const [open, setOpen] = useState(false)
   const root = useRef<HTMLDivElement>(null)
   const menu = useRef<HTMLDivElement>(null)
@@ -302,11 +301,8 @@ function DetailMenu({ trigger, onDelete, onRefresh }: { trigger: RefObject<HTMLB
       <Ellipsis size={20} aria-hidden="true" />
     </button>
     {open && <div className="detail-menu-list" role="menu" id={menuId} aria-label="더보기" ref={menu} onKeyDown={onMenuKey}>
-      {onRefresh && <button type="button" role="menuitem" tabIndex={-1} onClick={() => { setOpen(false); onRefresh() }}>
+      <button type="button" role="menuitem" tabIndex={-1} onClick={() => { setOpen(false); onRefresh() }}>
         <RefreshCw size={15} aria-hidden="true" />작품 정보 새로 받기
-      </button>}
-      <button type="button" role="menuitem" tabIndex={-1} className="danger" onClick={() => { setOpen(false); onDelete() }}>
-        <Trash2 size={15} aria-hidden="true" />기록 삭제
       </button>
     </div>}
   </div>
@@ -378,36 +374,6 @@ function RefreshNote({ state, clear }: { state: RefreshState; clear: () => void 
   </p>
 }
 
-// The delete confirmation. It opens with focus on 취소, so a held or repeated
-// Enter from the menu can never confirm by itself.
-function DeleteConfirm({ work, close }: { work: Work; close: () => void }) {
-  const [step, setStep] = useState<'confirm' | 'busy' | 'failed'>('confirm')
-  const cancel = useRef<HTMLButtonElement>(null)
-  const client = useQueryClient()
-  const navigate = useNavigate()
-  useEffect(() => { cancel.current?.focus() }, [])
-  const remove = async () => {
-    setStep('busy')
-    try {
-      await deleteWork(work.id)
-    } catch {
-      setStep('failed')
-      return
-    }
-    await client.cancelQueries({ queryKey: worksQuery.queryKey })
-    client.setQueryData(worksQuery.queryKey, (list) => list?.filter((item) => item.id !== work.id))
-    client.removeQueries({ queryKey: workQuery(work.id).queryKey })
-    void client.invalidateQueries({ queryKey: ['search'] })
-    void navigate({ to: '/', replace: true })
-  }
-  return <div className="delete-work" role="group" aria-label="기록 삭제 확인"
-    onKeyDown={(event) => { if (event.key === 'Escape' && step !== 'busy') { event.stopPropagation(); close() } }}>
-    <span role={step === 'failed' ? 'alert' : undefined}>{step === 'failed' ? '삭제하지 못했어요. 다시 시도할까요?' : `‘${work.title}’ 기록을 지울까요? 되돌릴 수 없어요.`}</span>
-    <button type="button" className="danger" disabled={step === 'busy'} onClick={() => void remove()}>삭제</button>
-    <button type="button" ref={cancel} disabled={step === 'busy'} onClick={close}>취소</button>
-  </div>
-}
-
 type DetailWork = Pick<Work, 'type' | 'title' | 'originalTitle' | 'releaseDate' | 'creators' | 'cast' | 'genres'
   | 'description' | 'runtimeMin' | 'episodeCount' | 'episodeRuntime' | 'pageCount' | 'durationSec' | 'videoId'
   | 'posterUrl' | 'backdropUrl'> & { color?: string }
@@ -460,30 +426,24 @@ function DetailLayout({ work, artwork, menu, notice, children, afterPlot }: {
 
 export function CatalogDetails({ item }: { item: SearchItem & Pick<Work, 'cast' | 'genres'> }) {
   const client = useQueryClient()
-  const navigate = useNavigate()
   const { type, source, sourceId } = item
   const registration = useMutation({
     mutationFn: (status: Status) => registerWork({ type, source, sourceId, status }),
     onSuccess: ({ work }) => {
       client.setQueryData(workQuery(work.id).queryKey, work)
+      client.setQueryData(catalogDetailQuery(item).queryKey, (data) => data && { ...data, workId: work.id })
       void client.invalidateQueries({ queryKey: worksQuery.queryKey })
       void client.invalidateQueries({ queryKey: ['search'] })
+      void client.invalidateQueries({ queryKey: ['stats'] })
     },
   })
-  const change = (status: Status) => registration.mutate(status, {
-    onSuccess: ({ work }) => void navigate({
-      to: '/works/$id', params: { id: work.id }, replace: true, resetScroll: false,
-      state: ({ fromApp }) => ({ fromApp }),
-    }),
-  })
   return <DetailLayout work={{ ...item, posterUrl: catalogPosterUrl(item), videoId: type === 'youtube' ? sourceId : undefined }}>
-    <StatusControl type={type} current={registration.isPending ? registration.variables : undefined} busy={registration.isPending} change={change} />
+    <StatusControl type={type} current={registration.isPending ? registration.variables : undefined} busy={registration.isPending} change={(status) => registration.mutate(status)} />
     {registration.isError && <div className="save-error"><p role="alert">저장하지 못했어요. 다시 눌러 주세요.</p></div>}
   </DetailLayout>
 }
 
 export function WorkDetails({ work, artwork }: { work: Work; artwork?: string }) {
-  const [deleting, setDeleting] = useState<string | null>(null)
   const menuTrigger = useRef<HTMLButtonElement>(null)
   const available = new Set(work.watchProviders?.items.map((item) => item.key))
   const update = useEditWork(work.id)
@@ -491,22 +451,21 @@ export function WorkDetails({ work, artwork }: { work: Work; artwork?: string })
   const screenWork = work.type === 'movie' || work.type === 'tv'
 
   return <DetailLayout work={work} artwork={artwork}
-    menu={<DetailMenu trigger={menuTrigger} onDelete={() => setDeleting(work.id)}
-      onRefresh={refreshable(work) ? () => void refresh.run() : undefined} />}
-    notice={<>
-      {refresh.state && <RefreshNote state={refresh.state} clear={refresh.clear} />}
-      {deleting === work.id && <DeleteConfirm key={work.id} work={work} close={() => { setDeleting(null); menuTrigger.current?.focus() }} />}
-    </>}
+    menu={refreshable(work) && <DetailMenu trigger={menuTrigger} onRefresh={() => void refresh.run()} />}
+    notice={refresh.state && <RefreshNote state={refresh.state} clear={refresh.clear} />}
     afterPlot={screenWork && work.watchProviders && <WatchSection watch={work.watchProviders} />}>
-    <Stars rating={work.rating} change={(next) => update((current) => ({ rating: next(current.rating) }))} />
-    <StatusControl type={work.type} current={work.status} change={(status) => update({ status })} />
-    <ReviewInput review={work.review} change={(review) => update({ review })} />
-    {screenWork && <PlatformPicker platform={work.platform} available={available} change={(platform) => update({ platform })} />}
-    <div className="entry-dates">
-      <EntryDate label="시작일" value={work.startedAt} change={(startedAt) => update({ startedAt })} />
-      <EntryDate label="완료일" value={work.finishedAt} change={(finishedAt) => update({ finishedAt })} />
-    </div>
-    <Rounds work={work} />
-    {work.type === 'youtube' && <AISummaryBlock workId={work.id} />}
+    <StatusControl type={work.type} current={work.removed ? undefined : work.status}
+      change={(status) => update((current) => ({ status: !current.removed && current.status === status ? null : status }))} />
+    {!work.removed && <>
+      <Stars rating={work.rating} change={(next) => update((current) => ({ rating: next(current.rating) }))} />
+      <ReviewInput review={work.review} change={(review) => update({ review })} />
+      {screenWork && <PlatformPicker platform={work.platform} available={available} change={(platform) => update({ platform })} />}
+      <div className="entry-dates">
+        <EntryDate label="시작일" value={work.startedAt} change={(startedAt) => update({ startedAt })} />
+        <EntryDate label="완료일" value={work.finishedAt} change={(finishedAt) => update({ finishedAt })} />
+      </div>
+      <Rounds work={work} />
+      {work.type === 'youtube' && <AISummaryBlock workId={work.id} />}
+    </>}
   </DetailLayout>
 }

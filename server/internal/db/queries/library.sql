@@ -1,6 +1,7 @@
 -- name: ListWorks :many
 SELECT sqlc.embed(works), sqlc.embed(entries)
 FROM entries JOIN works ON works.id = entries.work_id
+WHERE works.removed_at IS NULL
 ORDER BY entries.updated_at DESC, entries.work_id;
 
 -- name: GetWork :one
@@ -50,10 +51,10 @@ SELECT id FROM works WHERE source = ? AND source_id = ?;
 -- Kakao and Naver both key books by ISBN, so either source means a duplicate.
 SELECT id FROM works
 WHERE type = 'book' AND source IN ('kakao', 'naver') AND source_id = ?
-ORDER BY created_at, id LIMIT 1;
+ORDER BY removed_at IS NOT NULL, created_at, id LIMIT 1;
 
 -- name: FindWorksBySourceIDs :many
-SELECT id, source, source_id FROM works WHERE source_id IN (sqlc.slice(source_ids));
+SELECT id, source, source_id FROM works WHERE removed_at IS NULL AND source_id IN (sqlc.slice(source_ids));
 
 -- name: InsertWork :execrows
 INSERT INTO works (
@@ -67,7 +68,13 @@ ON CONFLICT DO NOTHING;
 SELECT works.created_at AS work_created_at, entries.created_at AS entry_created_at,
     entries.updated_at AS entry_updated_at
 FROM works JOIN entries ON entries.work_id = works.id
-WHERE works.id = ?;
+WHERE works.id = ? AND works.removed_at IS NULL;
+
+-- name: RemoveMembership :execrows
+UPDATE works SET removed_at = COALESCE(removed_at, sqlc.arg(removed_at)) WHERE id = sqlc.arg(id);
+
+-- name: RestoreMembership :execrows
+UPDATE works SET removed_at = NULL WHERE id = ? AND removed_at IS NOT NULL;
 
 -- name: DeleteWorkTags :exec
 DELETE FROM work_tags WHERE work_id = ?;
@@ -86,7 +93,10 @@ DELETE FROM works WHERE id = ?;
 DELETE FROM rounds WHERE work_id = ?;
 
 -- name: EntryExists :one
-SELECT EXISTS (SELECT 1 FROM entries WHERE work_id = ?);
+SELECT EXISTS (
+    SELECT 1 FROM entries JOIN works ON works.id = entries.work_id
+    WHERE entries.work_id = ? AND works.removed_at IS NULL
+);
 
 -- name: ListRounds :many
 SELECT * FROM rounds WHERE work_id = ? ORDER BY number;

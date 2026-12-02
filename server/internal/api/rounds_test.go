@@ -149,12 +149,12 @@ func TestRoundsAPI(t *testing.T) {
 		}
 	}
 
-	// Deleting a work removes its rounds and leaves the other work's.
+	// Removing a work hides its rounds but keeps them for restoration.
 	h.do("DELETE", "/api/works/"+rated.ID, "", 204)
 	h.do("GET", base, "", 404)
-	var orphans int
-	if err := h.conn.QueryRow(`SELECT count(*) FROM rounds WHERE work_id = ?`, rated.ID).Scan(&orphans); err != nil || orphans != 0 {
-		t.Fatalf("orphan rounds = %d, %v", orphans, err)
+	var retained int
+	if err := h.conn.QueryRow(`SELECT count(*) FROM rounds WHERE work_id = ?`, rated.ID).Scan(&retained); err != nil || retained != len(all) {
+		t.Fatalf("retained rounds = %d, %v", retained, err)
 	}
 	if got := h.rounds("GET", wishRounds, "", 200); len(got) != 1 {
 		t.Fatalf("other work lost rounds: %v", got)

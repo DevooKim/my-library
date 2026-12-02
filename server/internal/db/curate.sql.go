@@ -10,7 +10,7 @@ import (
 )
 
 const countWishlist = `-- name: CountWishlist :one
-SELECT COUNT(*) FROM entries WHERE status = 'wishlist'
+SELECT COUNT(*) FROM entries JOIN works ON works.id = entries.work_id WHERE works.removed_at IS NULL AND entries.status = 'wishlist'
 `
 
 func (q *Queries) CountWishlist(ctx context.Context) (int64, error) {
@@ -22,6 +22,7 @@ func (q *Queries) CountWishlist(ctx context.Context) (int64, error) {
 
 const curateLibraryTitles = `-- name: CurateLibraryTitles :many
 SELECT works.title FROM entries JOIN works ON works.id = entries.work_id
+WHERE works.removed_at IS NULL
 ORDER BY entries.updated_at DESC, works.id
 LIMIT ?1
 `
@@ -58,7 +59,7 @@ SELECT works.id, works.type, works.title, works.release_date, works.creators, wo
     CAST(COALESCE((SELECT json_group_array(json_object('name', tags.name, 'source', work_tags.source))
         FROM work_tags JOIN tags ON tags.id = work_tags.tag_id WHERE work_tags.work_id = works.id), '[]') AS TEXT) AS tags
 FROM entries JOIN works ON works.id = entries.work_id
-WHERE entries.rating IS NOT NULL AND entries.rating >= 6
+WHERE works.removed_at IS NULL AND entries.rating IS NOT NULL AND entries.rating >= 6
 ORDER BY entries.rating DESC, entries.updated_at DESC, works.id
 LIMIT ?1
 `
@@ -124,7 +125,7 @@ FROM (
         END AS INTEGER) AS minutes,
         entries.created_at AS added_at
     FROM entries JOIN works ON works.id = entries.work_id
-    WHERE entries.status = 'wishlist'
+    WHERE works.removed_at IS NULL AND entries.status = 'wishlist'
 ) AS w
 WHERE (CAST(?2 AS TEXT) IS NULL OR instr(CAST(?2 AS TEXT), '"' || w.type || '"') > 0)
     AND (CAST(?3 AS INTEGER) IS NULL OR (w.minutes IS NOT NULL AND w.minutes <= CAST(?3 AS INTEGER)))

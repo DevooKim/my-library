@@ -250,7 +250,7 @@ export interface paths {
         };
         /**
          * Get API catalog detail
-         * @description Reads provider metadata without adding a work to the library.
+         * @description Reads a stored detail if one exists (even if removed), otherwise reads provider metadata without adding a work.
          */
         get: operations["catalog-detail"];
         put?: never;
@@ -431,7 +431,7 @@ export interface paths {
         put?: never;
         /**
          * Post API works
-         * @description Provider items are fetched again on the server; client metadata, URLs and artwork are never stored. Manual works need no keys. Status defaults to done (finished today) with a rating, else wishlist. Returns 201 for a new work, 200 with the untouched existing work for a duplicate.
+         * @description Provider items are fetched again on the server; client metadata, URLs and artwork are never stored. Manual works need no keys. Status defaults to done (finished today) with a rating, else wishlist. Returns 201 for a new work, 200 for an active duplicate (unchanged) or a restored work (prior record kept).
          */
         post: operations["register-work"];
         delete?: never;
@@ -473,7 +473,7 @@ export interface paths {
         post?: never;
         /**
          * Delete API works by ID
-         * @description Deletes a work with its entry, rounds and tags. Artwork files stay (they may be shared).
+         * @description Removes a work from the library without discarding its details, entry, rounds or tags.
          */
         delete: operations["delete-work"];
         options?: never;
@@ -520,7 +520,7 @@ export interface paths {
         head?: never;
         /**
          * Patch API works by ID entry
-         * @description Omitted fields stay unchanged. Null clears a nullable field. On first entry into in_progress or done, an omitted and unset corresponding date defaults to today.
+         * @description Omitted fields stay unchanged. A null status removes the work from the library without losing its prior entry; choosing a status restores it. Null clears other nullable fields. On first entry into in_progress or done, an omitted and unset corresponding date defaults to today.
          */
         patch: operations["patch-entry"];
         trace?: never;
@@ -869,8 +869,8 @@ export interface components {
             review?: string | null;
             /** Format: date */
             startedAt?: string | null;
-            /** @enum {string} */
-            status?: "wishlist" | "in_progress" | "done" | "dropped";
+            /** @enum {string|null} */
+            status?: "wishlist" | "in_progress" | "done" | "dropped" | null;
         };
         ErrorDetail: {
             /** @description Where the error occurred, e.g. 'body.items[3].tags' or 'path.thing-id' */
@@ -1776,6 +1776,8 @@ export interface components {
             rating: number | null;
             /** Format: date */
             releaseDate?: string;
+            /** @description Not in the library. Metadata and the prior record are retained for restoration. */
+            removed?: boolean;
             review: string | null;
             /** Format: int64 */
             runtimeMin?: number;
@@ -1804,10 +1806,10 @@ export interface components {
              */
             aiStatus?: "queued" | "running" | "done" | "failed" | "skipped";
             /**
-             * @description settings: account settings changed; workId is empty, refetch /api/settings. image: an artwork job finished; see imageKind and imageStatus. metadata: background TMDB data (cast, streaming providers) was stored; refetch the work. platforms: a streaming provider logo or the provider catalog was stored; workId is empty, refetch /api/platforms and open works. ai: the work's AI summary request changed state (see aiStatus); refetch /api/works/{id}/ai/summary.
+             * @description membership: a record was removed from or restored to the library; refetch lists and detail. settings: account settings changed; workId is empty, refetch /api/settings. image: an artwork job finished; see imageKind and imageStatus. metadata: background TMDB data (cast, streaming providers) was stored; refetch the work. platforms: a streaming provider logo or the provider catalog was stored; workId is empty, refetch /api/platforms and open works. ai: the work's AI summary request changed state (see aiStatus); refetch /api/works/{id}/ai/summary.
              * @enum {string}
              */
-            change: "created" | "deleted" | "image" | "metadata" | "platforms" | "settings" | "ai";
+            change: "created" | "deleted" | "membership" | "image" | "metadata" | "platforms" | "settings" | "ai";
             /** @enum {string} */
             imageKind?: "poster" | "backdrop";
             /**

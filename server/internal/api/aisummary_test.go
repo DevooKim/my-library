@@ -585,24 +585,30 @@ type writerFunc func([]byte) (int, error)
 
 func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
 
-// Deleting a work removes its transcript, summary, AI tags and jobs.
-func TestAISummaryDeletedWithWork(t *testing.T) {
+// Removing a work from the library is reversible; it keeps its AI data.
+func TestAISummaryRetainedWithRemovedWork(t *testing.T) {
 	h := newSummaryHarness(t, nil, llmtest.JSON(summaryJSON("a", "b", "c")))
 	h.ask("", 202)
 	h.run()
 	h.ask(`{"regenerate":true}`, 202) // a queued job too
+	tables := []string{"transcripts", "ai_summaries", "work_tags"}
+	counts := make(map[string]int, len(tables))
+	for _, table := range tables {
+		counts[table] = h.count(`SELECT COUNT(*) FROM ` + table + ` WHERE work_id = 'yt1'`)
+	}
+	jobs := h.aiJobs()
 	resp := httptest.NewRecorder()
 	h.handler.ServeHTTP(resp, httptest.NewRequest("DELETE", "/api/works/yt1", nil))
 	if resp.Code != http.StatusNoContent {
 		t.Fatalf("delete = %d %s", resp.Code, resp.Body)
 	}
-	for _, table := range []string{"transcripts", "ai_summaries", "work_tags"} {
-		if n := h.count(`SELECT COUNT(*) FROM ` + table + ` WHERE work_id = 'yt1'`); n != 0 {
-			t.Fatalf("%s rows left: %d", table, n)
+	for _, table := range tables {
+		if n := h.count(`SELECT COUNT(*) FROM ` + table + ` WHERE work_id = 'yt1'`); n != counts[table] {
+			t.Fatalf("%s rows left: %d, want %d", table, n, counts[table])
 		}
 	}
-	if h.aiJobs() != 0 {
-		t.Fatal("ai jobs left")
+	if h.aiJobs() != jobs {
+		t.Fatal("soft removal changed summary jobs")
 	}
 }
 

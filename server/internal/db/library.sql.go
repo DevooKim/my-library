@@ -60,7 +60,10 @@ func (q *Queries) DeleteWorkTags(ctx context.Context, workID string) error {
 }
 
 const entryExists = `-- name: EntryExists :one
-SELECT EXISTS (SELECT 1 FROM entries WHERE work_id = ?)
+SELECT EXISTS (
+    SELECT 1 FROM entries JOIN works ON works.id = entries.work_id
+    WHERE entries.work_id = ? AND works.removed_at IS NULL
+)
 `
 
 func (q *Queries) EntryExists(ctx context.Context, workID string) (int64, error) {
@@ -73,7 +76,7 @@ func (q *Queries) EntryExists(ctx context.Context, workID string) (int64, error)
 const findBookByISBN = `-- name: FindBookByISBN :one
 SELECT id FROM works
 WHERE type = 'book' AND source IN ('kakao', 'naver') AND source_id = ?
-ORDER BY created_at, id LIMIT 1
+ORDER BY removed_at IS NOT NULL, created_at, id LIMIT 1
 `
 
 // Kakao and Naver both key books by ISBN, so either source means a duplicate.
@@ -117,7 +120,7 @@ func (q *Queries) FindWorkBySource(ctx context.Context, arg FindWorkBySourcePara
 }
 
 const findWorksBySourceIDs = `-- name: FindWorksBySourceIDs :many
-SELECT id, source, source_id FROM works WHERE source_id IN (/*SLICE:source_ids*/?)
+SELECT id, source, source_id FROM works WHERE removed_at IS NULL AND source_id IN (/*SLICE:source_ids*/?)
 `
 
 type FindWorksBySourceIDsRow struct {
@@ -163,7 +166,7 @@ const getRegistration = `-- name: GetRegistration :one
 SELECT works.created_at AS work_created_at, entries.created_at AS entry_created_at,
     entries.updated_at AS entry_updated_at
 FROM works JOIN entries ON entries.work_id = works.id
-WHERE works.id = ?
+WHERE works.id = ? AND works.removed_at IS NULL
 `
 
 type GetRegistrationRow struct {
@@ -197,7 +200,7 @@ func (q *Queries) GetWatchProvider(ctx context.Context, id int64) (WatchProvider
 }
 
 const getWork = `-- name: GetWork :one
-SELECT works.id, works.type, works.source, works.source_id, works.title, works.original_title, works.creators, works.release_date, works.runtime_min, works.episode_count, works.episode_runtime, works.duration_sec, works.page_count, works.description, works.url, works.poster_path, works.backdrop_path, works.thumbhash, works.dominant_color, works.extra, works.created_at, works.updated_at, entries.id, entries.work_id, entries.status, entries.rating, entries.review, entries.started_at, entries.finished_at, entries.seen_in_progress, entries.seen_done, entries.created_at, entries.updated_at, entries.platform
+SELECT works.id, works.type, works.source, works.source_id, works.title, works.original_title, works.creators, works.release_date, works.runtime_min, works.episode_count, works.episode_runtime, works.duration_sec, works.page_count, works.description, works.url, works.poster_path, works.backdrop_path, works.thumbhash, works.dominant_color, works.extra, works.created_at, works.updated_at, works.removed_at, entries.id, entries.work_id, entries.status, entries.rating, entries.review, entries.started_at, entries.finished_at, entries.seen_in_progress, entries.seen_done, entries.created_at, entries.updated_at, entries.platform
 FROM entries JOIN works ON works.id = entries.work_id
 WHERE works.id = ?
 `
@@ -233,6 +236,7 @@ func (q *Queries) GetWork(ctx context.Context, id string) (GetWorkRow, error) {
 		&i.Work.Extra,
 		&i.Work.CreatedAt,
 		&i.Work.UpdatedAt,
+		&i.Work.RemovedAt,
 		&i.Entry.ID,
 		&i.Entry.WorkID,
 		&i.Entry.Status,
@@ -573,8 +577,9 @@ func (q *Queries) ListWatchProviders(ctx context.Context) ([]WatchProvider, erro
 }
 
 const listWorks = `-- name: ListWorks :many
-SELECT works.id, works.type, works.source, works.source_id, works.title, works.original_title, works.creators, works.release_date, works.runtime_min, works.episode_count, works.episode_runtime, works.duration_sec, works.page_count, works.description, works.url, works.poster_path, works.backdrop_path, works.thumbhash, works.dominant_color, works.extra, works.created_at, works.updated_at, entries.id, entries.work_id, entries.status, entries.rating, entries.review, entries.started_at, entries.finished_at, entries.seen_in_progress, entries.seen_done, entries.created_at, entries.updated_at, entries.platform
+SELECT works.id, works.type, works.source, works.source_id, works.title, works.original_title, works.creators, works.release_date, works.runtime_min, works.episode_count, works.episode_runtime, works.duration_sec, works.page_count, works.description, works.url, works.poster_path, works.backdrop_path, works.thumbhash, works.dominant_color, works.extra, works.created_at, works.updated_at, works.removed_at, entries.id, entries.work_id, entries.status, entries.rating, entries.review, entries.started_at, entries.finished_at, entries.seen_in_progress, entries.seen_done, entries.created_at, entries.updated_at, entries.platform
 FROM entries JOIN works ON works.id = entries.work_id
+WHERE works.removed_at IS NULL
 ORDER BY entries.updated_at DESC, entries.work_id
 `
 
@@ -615,6 +620,7 @@ func (q *Queries) ListWorks(ctx context.Context) ([]ListWorksRow, error) {
 			&i.Work.Extra,
 			&i.Work.CreatedAt,
 			&i.Work.UpdatedAt,
+			&i.Work.RemovedAt,
 			&i.Entry.ID,
 			&i.Entry.WorkID,
 			&i.Entry.Status,
@@ -657,6 +663,35 @@ func (q *Queries) NextRoundNumber(ctx context.Context, workID string) (NextRound
 	var i NextRoundNumberRow
 	err := row.Scan(&i.Next, &i.HasFirst)
 	return i, err
+}
+
+const removeMembership = `-- name: RemoveMembership :execrows
+UPDATE works SET removed_at = COALESCE(removed_at, ?1) WHERE id = ?2
+`
+
+type RemoveMembershipParams struct {
+	RemovedAt *string
+	ID        string
+}
+
+func (q *Queries) RemoveMembership(ctx context.Context, arg RemoveMembershipParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, removeMembership, arg.RemovedAt, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const restoreMembership = `-- name: RestoreMembership :execrows
+UPDATE works SET removed_at = NULL WHERE id = ? AND removed_at IS NOT NULL
+`
+
+func (q *Queries) RestoreMembership(ctx context.Context, id string) (int64, error) {
+	result, err := q.db.ExecContext(ctx, restoreMembership, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const selectRegistrationPlatform = `-- name: SelectRegistrationPlatform :exec
