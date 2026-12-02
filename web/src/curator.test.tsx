@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { makeRouter } from './app'
-import type { AIStatus, CurateResult, SearchItem, Work } from './api'
+import type { AIMessage, AIStatus, CurateResult, SearchItem, Work } from './api'
 
 const recipe: Work = {
   id: 'w-recipe', type: 'movie', title: '주말의 레시피', creators: ['감독'], runtimeMin: 85, color: '#3a2a1a', status: 'wishlist',
@@ -33,6 +33,7 @@ const discoverAnswer = result({ mode: 'discover', message: '새로 볼 만한 �
 ], dropped: 1 })
 
 let status: AIStatus
+let messages: AIMessage[]
 let answers: (CurateResult | 'error' | 'down')[]
 const curateBodies: unknown[] = []
 const registered: unknown[] = []
@@ -45,6 +46,7 @@ async function fakeFetch(input: Parameters<typeof fetch>[0], init?: RequestInit)
   fetches.push(`${request.method} ${url.pathname}`)
   if (url.pathname === '/api/auth/session') return Response.json({ authenticated: true })
   if (url.pathname === '/api/ai/status') return Response.json(status)
+  if (url.pathname === '/api/ai/messages') return Response.json({ messages })
   if (url.pathname === '/api/ai/curate') {
     curateBodies.push(await request.json())
     const next = answers.length > 1 ? answers.shift() : answers[0]
@@ -66,6 +68,7 @@ async function fakeFetch(input: Parameters<typeof fetch>[0], init?: RequestInit)
 
 beforeEach(() => {
   status = { enabled: true, configured: true, missing: [], modelFast: 'fast', modelBatch: 'batch' }
+  messages = []
   answers = [wishlistAnswer]
   curateBodies.length = 0
   registered.length = 0
@@ -110,9 +113,17 @@ describe('AI 큐레이터', () => {
     expect(cards[0]?.textContent).toContain('잔잔한 요리 영화예요.')
     expect(cards[1]?.textContent).toContain('유튜브 · 24:00')
     expect(screen.queryByRole('button', { name: /찜하기/ })).toBeNull()
-    expect(screen.getByText('대화는 저장하지 않아요. 새로고침하면 지워져요.')).toBeTruthy()
+    expect(screen.getByText('최근 대화가 이 서버에 남아요.')).toBeTruthy()
     await user.click(within(cards[0]!).getByRole('link'))
     expect(router.state.location.pathname).toBe('/works/w-recipe')
+  })
+
+  it('저장된 대화를 다시 보여 준다', async () => {
+    messages = [{ id: 7, createdAt: '2026-12-02T00:00:00.000Z', prompt: '어제 물은 질문', result: wishlistAnswer }]
+    open('/curator')
+    expect(await screen.findByText('어제 물은 질문')).toBeTruthy()
+    expect(screen.getByText('머리 비우기 좋은 걸로 골랐어요.')).toBeTruthy()
+    expect(screen.getByText('최근 대화가 이 서버에 남아요.')).toBeTruthy()
   })
 
   it('예시 칩은 바로 묻고, 모드를 바꾸면 새 작품 찾기로 묻는다', async () => {

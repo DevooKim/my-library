@@ -15,9 +15,29 @@ export interface paths {
         put?: never;
         /**
          * Post API ai curate
-         * @description AI curator. wishlist: the fast model reads conditions from the question, SQL filters the wishlist (relaxing runtime, then type, when fewer than 3 match), and the model picks at most 3 of those candidates; the server rejects any other ID (one retry, then invalid_output). discover: the model suggests new movies and TV, and only titles found in TMDB and not in the library are returned (at most 3). Both use a cached taste summary of records rated 3.0 stars or higher. Nothing is stored except llm_calls metadata. Disabled or not configured: state says so and nothing is sent. An empty wishlist answers state empty without a model call.
+         * @description AI curator. wishlist: the fast model reads conditions from the question, SQL filters the wishlist (relaxing runtime, then type, when fewer than 3 match), and the model picks at most 3 of those candidates; the server rejects any other ID (one retry, then invalid_output). discover: the model suggests new movies and TV, and only titles found in TMDB and not in the library are returned (at most 3). Both use a cached taste summary of records rated 3.0 stars or higher. The question and this answer are stored in ai_messages (newest 40; reviews and descriptions stripped). llm_calls stays metadata-only. Disabled or not configured: state says so and nothing is sent. An empty wishlist answers state empty without a model call.
          */
         post: operations["curate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ai/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get API ai messages
+         * @description Newest 40 curator questions and answers. Reviews, descriptions and keys are not in the stored answer.
+         */
+        get: operations["list-ai-messages"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -678,6 +698,22 @@ export interface components {
              */
             state: "ok" | "failed" | "disabled" | "not_configured";
         };
+        AiMessage: {
+            createdAt: string;
+            /** Format: int64 */
+            id: number;
+            prompt: string;
+            result: components["schemas"]["CurateResult"];
+        };
+        AiMessageList: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/AiMessageList.json
+             */
+            readonly $schema?: string;
+            messages: components["schemas"]["AiMessage"][];
+        };
         AiSummaryRequestInputBody: {
             /**
              * Format: uri
@@ -713,7 +749,7 @@ export interface components {
              * @enum {string}
              */
             mode: "wishlist" | "discover";
-            /** @description What the person asked. Never logged or stored. */
+            /** @description What the person asked. Stored in ai_messages, never logged. */
             prompt: string;
         };
         CurateResult: {
@@ -1779,6 +1815,35 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-ai-messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiMessageList"];
                 };
             };
             /** @description Internal Server Error */

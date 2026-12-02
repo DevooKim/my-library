@@ -3,7 +3,7 @@ import { Link } from '@tanstack/react-router'
 import { Heart, Send, Sparkles } from 'lucide-react'
 import { useId, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import { aiStatusQuery, ApiError, curate, registerWork, worksQuery } from './api'
+import { aiMessagesQuery, aiStatusQuery, ApiError, curate, registerWork, worksQuery } from './api'
 import type { CurateMode, CurateResult, DiscoverPick, WishlistPick } from './api'
 import { Artwork } from './artwork'
 import { duration, workLabels } from './library'
@@ -36,7 +36,6 @@ const examples: Record<CurateMode, string[]> = {
 }
 
 const maxPrompt = 300
-const maxTurns = 5
 
 interface Turn {
   id: number
@@ -167,25 +166,32 @@ function Answer({ turn, retry, discover }: { turn: Turn; retry: () => void; disc
   </div>
 }
 
-// The AI curator. Answers live only in this page's state: a reload starts over,
-// and nothing about the conversation is stored.
+// The AI curator. Questions and answers are stored on the server (newest 40).
 export function CuratorPage() {
   const status = useQuery(aiStatusQuery)
+  const history = useQuery(aiMessagesQuery)
   const [mode, setMode] = useState<CurateMode>('wishlist')
   const [text, setText] = useState('')
   const [turns, setTurns] = useState<Turn[]>([])
+  const [seeded, setSeeded] = useState(false)
   const [busy, setBusy] = useState(false)
-  const next = useRef(1)
+  const next = useRef(-1)
   const inputId = useId()
   const off = status.data && (!status.data.enabled || !status.data.configured)
     ? (status.data.enabled ? 'not_configured' : 'disabled') : null
+  if (!seeded && !history.isPending) {
+    setSeeded(true)
+    setTurns((history.data ?? []).map((message) => ({
+      id: message.id, mode: message.result.mode, prompt: message.prompt, result: message.result,
+    })))
+  }
 
   const ask = async (prompt: string, askMode: CurateMode, replace?: number) => {
     const trimmed = prompt.trim()
-    if (!trimmed || busy) return
-    const id = replace ?? next.current++
+    if (!trimmed || busy || !seeded) return
+    const id = replace ?? next.current--
     const turn: Turn = { id, mode: askMode, prompt: trimmed }
-    setTurns((previous) => replace ? previous.map((item) => item.id === id ? turn : item) : [turn, ...previous].slice(0, maxTurns))
+    setTurns((previous) => replace ? previous.map((item) => item.id === id ? turn : item) : [turn, ...previous])
     setBusy(true)
     let done: Turn
     try {
@@ -211,7 +217,8 @@ export function CuratorPage() {
       {modes.map((item) => <button key={item.value} type="button" aria-pressed={mode === item.value} onClick={() => setMode(item.value)}>{item.label}</button>)}
     </div>
     <p className="curator-lead">{mode === 'wishlist' ? '찜해 둔 작품 중에서만 골라요.' : '보관함에 없는 영화·드라마를 찾아 실제로 있는 것만 보여 줘요.'}</p>
-    {off ? <SettingsNote state={off} /> : <>
+    {history.isError && <p className="curator-hint" role="status">이전 대화를 불러오지 못했어요.</p>}
+    {off ? <SettingsNote state={off} /> : !seeded ? <p className="curator-hint" role="status">대화를 불러오는 중…</p> : <>
       <div className="curator-chips" role="group" aria-label="예시 질문">
         {examples[mode].map((example) => <button key={example} type="button" className="curator-chip" disabled={busy}
           onClick={() => void ask(example, mode)}>{example}</button>)}
@@ -232,6 +239,6 @@ export function CuratorPage() {
         <Answer turn={turn} retry={() => void ask(turn.prompt, turn.mode, turn.id)} discover={() => setMode('discover')} />
       </article>)}
     </section>
-    {turns.length > 0 && <p className="curator-foot">대화는 저장하지 않아요. 새로고침하면 지워져요.</p>}
+    {turns.length > 0 && <p className="curator-foot">최근 대화가 이 서버에 남아요.</p>}
   </div>
 }

@@ -276,14 +276,28 @@ export type CurateResult = Omit<components['schemas']['CurateResult'], '$schema'
 export type CurateMode = CurateResult['mode']
 export type WishlistPick = components['schemas']['WishlistPick']
 export type DiscoverPick = components['schemas']['DiscoverPick']
+export type AIMessage = Omit<components['schemas']['AiMessage'], '$schema'>
 
-// "뭘 볼까?": one question, one answer. Nothing is stored on the server; the page keeps
-// the answers only until it reloads.
+function curateResult(data: CurateResult): CurateResult {
+  return { ...data, picks: Array.isArray(data.picks) ? data.picks : [], finds: Array.isArray(data.finds) ? data.finds : [] }
+}
+
+// "뭘 볼까?": one question, one answer. The server keeps the newest 40.
 export async function curate(prompt: string, mode: CurateMode, signal?: AbortSignal): Promise<CurateResult> {
   const { data, response } = await api.POST('/api/ai/curate', { body: { prompt, mode }, signal })
   if (!data) throw new ApiError(response.status)
-  return { ...data, picks: Array.isArray(data.picks) ? data.picks : [], finds: Array.isArray(data.finds) ? data.finds : [] }
+  return curateResult(data)
 }
+
+export const aiMessagesQuery = queryOptions({
+  queryKey: ['ai-messages'],
+  retry: false,
+  queryFn: async ({ signal }): Promise<AIMessage[]> => {
+    const { data, response } = await api.GET('/api/ai/messages', { signal })
+    if (!data) throw new ApiError(response.status)
+    return (data.messages ?? []).map((message) => ({ ...message, result: curateResult(message.result) }))
+  },
+})
 
 export type ReportList = Omit<components['schemas']['ReportList'], '$schema'>
 export type Report = Omit<components['schemas']['Report'], '$schema'>

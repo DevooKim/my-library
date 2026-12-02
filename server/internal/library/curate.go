@@ -145,7 +145,7 @@ type DiscoverPick struct {
 	Reason string     `json:"reason"`
 }
 
-// CurateResult answers one question. Nothing of it is stored.
+// CurateResult answers one question. The API stores a copy; this type does not.
 type CurateResult struct {
 	State      string         `json:"state" enum:"ok,empty,failed,disabled,not_configured" doc:"empty: the wishlist has no works (wishlist mode); nothing was sent. disabled/not_configured: nothing was sent. failed: see errorKind."`
 	ErrorKind  string         `json:"errorKind,omitempty" required:"false" enum:"invalid_output,truncated,refused,canceled,timeout,rate_limited,quota,auth,bad_request,provider,network"`
@@ -273,7 +273,7 @@ func (c *Curator) tasteSummary(ctx context.Context, q *db.Queries) (string, erro
 }
 
 // Curate answers prompt in mode "wishlist" or "discover". prompt is never
-// logged or stored; the only rows written are llm_calls metadata.
+// logged. The only rows this method writes are llm_calls metadata.
 func (c *Curator) Curate(ctx context.Context, prompt, mode string) (CurateResult, error) {
 	out := CurateResult{State: "ok", Mode: mode, Picks: []WishlistPick{}, Finds: []DiscoverPick{}}
 	switch st := c.LLM.Status(); {

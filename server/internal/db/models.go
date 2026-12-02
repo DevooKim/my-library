@@ -4,6 +4,17 @@
 
 package db
 
+type AiMessage struct {
+	ID         int64
+	CreatedAt  string
+	Mode       string
+	Prompt     string
+	State      string
+	ErrorKind  *string
+	Message    string
+	ResultJson string
+}
+
 type AiSummary struct {
 	ID            string
 	WorkID        string

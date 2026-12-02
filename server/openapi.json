@@ -212,6 +212,55 @@
         ],
         "type": "object"
       },
+      "AiMessage": {
+        "additionalProperties": false,
+        "properties": {
+          "createdAt": {
+            "type": "string"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "prompt": {
+            "type": "string"
+          },
+          "result": {
+            "$ref": "#/components/schemas/CurateResult"
+          }
+        },
+        "required": [
+          "id",
+          "createdAt",
+          "prompt",
+          "result"
+        ],
+        "type": "object"
+      },
+      "AiMessageList": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/AiMessageList.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "messages": {
+            "items": {
+              "$ref": "#/components/schemas/AiMessage"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "messages"
+        ],
+        "type": "object"
+      },
       "AiSummaryRequestInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -296,7 +345,7 @@
             "type": "string"
           },
           "prompt": {
-            "description": "What the person asked. Never logged or stored.",
+            "description": "What the person asked. Stored in ai_messages, never logged.",
             "maxLength": 300,
             "minLength": 1,
             "pattern": "^[^\\r\\n]*\\S[^\\r\\n]*$",
@@ -3045,7 +3094,7 @@
   "paths": {
     "/api/ai/curate": {
       "post": {
-        "description": "AI curator. wishlist: the fast model reads conditions from the question, SQL filters the wishlist (relaxing runtime, then type, when fewer than 3 match), and the model picks at most 3 of those candidates; the server rejects any other ID (one retry, then invalid_output). discover: the model suggests new movies and TV, and only titles found in TMDB and not in the library are returned (at most 3). Both use a cached taste summary of records rated 3.0 stars or higher. Nothing is stored except llm_calls metadata. Disabled or not configured: state says so and nothing is sent. An empty wishlist answers state empty without a model call.",
+        "description": "AI curator. wishlist: the fast model reads conditions from the question, SQL filters the wishlist (relaxing runtime, then type, when fewer than 3 match), and the model picks at most 3 of those candidates; the server rejects any other ID (one retry, then invalid_output). discover: the model suggests new movies and TV, and only titles found in TMDB and not in the library are returned (at most 3). Both use a cached taste summary of records rated 3.0 stars or higher. The question and this answer are stored in ai_messages (newest 40; reviews and descriptions stripped). llm_calls stays metadata-only. Disabled or not configured: state says so and nothing is sent. An empty wishlist answers state empty without a model call.",
         "operationId": "curate",
         "requestBody": {
           "content": {
@@ -3110,6 +3159,35 @@
           }
         },
         "summary": "Post API ai curate"
+      }
+    },
+    "/api/ai/messages": {
+      "get": {
+        "description": "Newest 40 curator questions and answers. Reviews, descriptions and keys are not in the stored answer.",
+        "operationId": "list-ai-messages",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiMessageList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Get API ai messages"
       }
     },
     "/api/ai/quick-parse": {

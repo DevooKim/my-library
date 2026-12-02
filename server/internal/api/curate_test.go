@@ -24,7 +24,8 @@ import (
 	"my-library/server/internal/media/catalog"
 )
 
-// Markers that must never reach a log line, llm_calls or any table.
+// Markers that must never reach a log line or llm_calls. Reviews must not
+// reach ai_messages either; the question may.
 const (
 	curateQuestionMarker = "CURATE-QUESTION-MARKER-81aa"
 	lowReviewMarker      = "LOW-REVIEW-MARKER-2c4f"
@@ -665,8 +666,9 @@ func TestCurateInputAndAuth(t *testing.T) {
 	}
 }
 
-// TestCurateStoresAndLogsNothing: the question and reviews never reach a log
-// line or any table; only llm_calls metadata rows are added.
+// TestCurateStoresAndLogsNothing: reviews never reach a log line, llm_calls
+// or ai_messages. The question is stored only in ai_messages. llm_calls stays
+// metadata. No other table changes.
 func TestCurateStoresAndLogsNothing(t *testing.T) {
 	var buf bytes.Buffer
 	prev := log.Writer()
@@ -702,9 +704,9 @@ func TestCurateStoresAndLogsNothing(t *testing.T) {
 	if !strings.Contains(logs, "curate_wishlist") {
 		t.Fatalf("failure not logged by kind: %q", logs)
 	}
-	// No table changed except llm_calls, and llm_calls holds metadata only.
-	if after := tableDump(t, h.conn, "llm_calls"); after != before {
-		t.Fatal("curate changed a table other than llm_calls")
+	// No table changed except llm_calls and ai_messages.
+	if after := tableDump(t, h.conn, "llm_calls", "ai_messages"); after != before {
+		t.Fatal("curate changed a table other than llm_calls and ai_messages")
 	}
 	dump := dumpLLMCalls(t, h.conn)
 	for _, leak := range []string{curateQuestionMarker, "HIGH-REVIEW", "잔잔한", "w-yt20"} {
@@ -715,10 +717,77 @@ func TestCurateStoresAndLogsNothing(t *testing.T) {
 	if h.count(`SELECT COUNT(*) FROM llm_calls WHERE prompt_name LIKE 'curate_%'`) != 6 { // taste once (cached), filter 2, wishlist 2, discover 1
 		t.Fatalf("llm_calls = %s", dump)
 	}
+	var stored string
+	if err := h.conn.QueryRow(`SELECT COALESCE(json_group_array(prompt || result_json), '') FROM ai_messages`).Scan(&stored); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(stored, curateQuestionMarker) || !strings.Contains(stored, "w-yt20") {
+		t.Fatalf("ai_messages missing the question or pick: %s", stored)
+	}
+	for _, leak := range []string{"HIGH-REVIEW", lowReviewMarker, unratedReviewMarker} {
+		if strings.Contains(stored, leak) {
+			t.Fatalf("ai_messages holds %s", leak)
+		}
+	}
+}
+
+func TestCurateListsMessages(t *testing.T) {
+	h := newCurateHarness(t, nil, quickProviders())
+	h.seed(lightWishlist()...)
+	h.on("curate_filter", filterReply(nil, nil, false))
+	h.on("curate_wishlist", picksReply(pickJSON{"w-yt20", "이유"}))
+	q := db.New(h.conn)
+	for i := range 40 {
+		if _, err := q.InsertAIMessage(t.Context(), db.InsertAIMessageParams{
+			CreatedAt: "2026-12-01T00:00:00.000Z", Mode: "wishlist", Prompt: fmt.Sprintf("old-%02d", i),
+			State: "ok", Message: "", ResultJson: `{"state":"ok"}`,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if out := h.curate("새 질문입니다", "wishlist", 200); out.State != "ok" || len(out.Picks) != 1 {
+		t.Fatalf("result = %+v", out)
+	}
+	if n := h.count(`SELECT COUNT(*) FROM ai_messages`); n != 40 {
+		t.Fatalf("kept %d", n)
+	}
+	if h.count(`SELECT COUNT(*) FROM ai_messages WHERE prompt = 'old-00'`) != 0 {
+		t.Fatal("oldest kept")
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/api/ai/messages", nil)
+	resp := httptest.NewRecorder()
+	h.handler.ServeHTTP(resp, req)
+	if resp.Code != http.StatusOK {
+		t.Fatalf("list = %d %s", resp.Code, resp.Body)
+	}
+	var list aiMessageList
+	if err := json.Unmarshal(resp.Body.Bytes(), &list); err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Messages) != 40 || list.Messages[0].Prompt != "새 질문입니다" || list.Messages[0].Result.Picks[0].Work.ID != "w-yt20" {
+		t.Fatalf("list = %+v", list.Messages[0])
+	}
+	if list.Messages[0].Result.Picks[0].Work.Review != nil {
+		t.Fatal("stored review")
+	}
+
+	conn, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "library.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	handler := New(fstest.MapFS{}, conn, Options{Auth: testGuard(t)})
+	req = httptest.NewRequest(http.MethodGet, "/api/ai/messages", nil)
+	resp = httptest.NewRecorder()
+	handler.ServeHTTP(resp, req)
+	if resp.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated = %d", resp.Code)
+	}
 }
 
 // tableDump renders every row of every table except skip.
-func tableDump(t *testing.T, conn *sql.DB, skip string) string {
+func tableDump(t *testing.T, conn *sql.DB, skip ...string) string {
 	t.Helper()
 	rows, err := conn.Query(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name`)
 	if err != nil {
@@ -735,7 +804,7 @@ func tableDump(t *testing.T, conn *sql.DB, skip string) string {
 	_ = rows.Close()
 	var b strings.Builder
 	for _, n := range names {
-		if n == skip {
+		if slices.Contains(skip, n) {
 			continue
 		}
 		r, err := conn.Query(`SELECT * FROM "` + n + `"`)
