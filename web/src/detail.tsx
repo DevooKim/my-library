@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Bookmark, Check, Pencil, Play, Plus, Star, X } from 'lucide-react'
 import { useId, useLayoutEffect, useRef, useState } from 'react'
 import type { FormEvent, KeyboardEvent, PointerEvent, ReactNode } from 'react'
-import { addRound, catalogDetailQuery, patchRound, registerWork, requestKey, roundsQuery, workQuery, worksQuery } from './api'
+import { addRound, catalogDetailQuery, deleteRound, patchRound, registerWork, requestKey, roundsQuery, workQuery, worksQuery } from './api'
 import type { Round, SearchItem, WatchProviders } from './api'
 import { AISummaryBlock } from './ai-summary'
 import { ArtLayer, Artwork, artworkColor } from './artwork'
@@ -10,7 +10,7 @@ import { catalogPosterUrl } from './catalog-preview'
 import { useEditWork } from './entry-saves'
 import { statusLabel, statuses, workLabels, youtubeMeta } from './library'
 import type { Status, Work, WorkType } from './library'
-import { PlatformMark, platformNames, usePlatforms } from './platforms'
+import { PlatformMark, joinPlatforms, platformNames, splitPlatforms, usePlatforms } from './platforms'
 
 const statusIcons = { wishlist: Bookmark, in_progress: Play, done: Check, dropped: X }
 
@@ -126,17 +126,20 @@ function PlatformPicker({ platform, available, change }: {
 }) {
   const choices = usePlatforms()
   const noteId = useId()
+  const selected = splitPlatforms(platform)
+  const known = new Set(choices.map((choice) => choice.name))
   // A value typed in before the list was fixed stays visible and can be cleared, never edited.
-  const other = platform !== null && !choices.some((choice) => choice.name === platform)
+  const extras = selected.filter((name) => !known.has(name))
+  const toggle = (name: string) => change(joinPlatforms(selected.includes(name) ? selected.filter((item) => item !== name) : [...selected, name]))
   return <div className="platforms" role="group" aria-label="어디서 봤나요">
     {choices.map((choice) => {
       const offered = available.has(choice.key)
-      return <button key={choice.key} type="button" aria-pressed={platform === choice.name} data-available={offered || undefined}
-        aria-describedby={offered ? noteId : undefined} onClick={() => change(platform === choice.name ? null : choice.name)}>
+      return <button key={choice.key} type="button" aria-pressed={selected.includes(choice.name)} data-available={offered || undefined}
+        aria-describedby={offered ? noteId : undefined} onClick={() => toggle(choice.name)}>
         <PlatformMark logoUrl={choice.logoUrl} theater={choice.theater} />{choice.name}
       </button>
     })}
-    {other && <button type="button" aria-pressed="true" onClick={() => change(null)}>{platform}</button>}
+    {extras.map((name) => <button key={name} type="button" aria-pressed="true" onClick={() => toggle(name)}>{name}</button>)}
     {available.size > 0 && <span id={noteId} hidden>볼 수 있는 곳</span>}
   </div>
 }
@@ -179,7 +182,7 @@ function RoundForm({ title, initial, withPlatform, save, close }: {
   const kept = initial.platform !== null && !platformNames.includes(initial.platform) ? initial.platform : null
   const submit = async (event: FormEvent) => {
     event.preventDefault()
-    if (state === 'busy' || !values.finishedAt) return
+    if (state === 'busy') return
     setState('busy')
     try {
       await save(values)
@@ -191,8 +194,9 @@ function RoundForm({ title, initial, withPlatform, save, close }: {
     onKeyDown={(event) => { if (event.key === 'Escape' && state !== 'busy') { event.stopPropagation(); close() } }}>
     <p className="round-form-title">{title}</p>
     <div className="round-fields">
-      <label className="entry-date">완료일 <input type="date" required autoFocus min="0001-01-01" max="9999-12-31" value={values.finishedAt}
+      <label className="entry-date">완료일 <input type="date" autoFocus min="0001-01-01" max="9999-12-31" value={values.finishedAt}
         onChange={(event) => setValues({ ...values, finishedAt: event.currentTarget.value })} /></label>
+      {values.finishedAt && <button type="button" aria-label="완료일 지우기" onClick={() => setValues({ ...values, finishedAt: '' })}>지우기</button>}
       <Stars rating={values.rating} change={(next) => setValues((current) => ({ ...current, rating: next(current.rating) }))} />
       {withPlatform && <label className="round-platform">어디서
         <select value={values.platform ?? ''} onChange={(event) => setValues({ ...values, platform: event.currentTarget.value || null })}>
@@ -204,7 +208,7 @@ function RoundForm({ title, initial, withPlatform, save, close }: {
     </div>
     {state === 'failed' && <p className="round-error" role="alert">저장하지 못했어요. 다시 시도해 주세요.</p>}
     <div className="round-actions">
-      <button type="submit" className="round-save" disabled={state === 'busy' || !values.finishedAt}>
+      <button type="submit" className="round-save" disabled={state === 'busy'}>
         {state === 'busy' ? '저장 중…' : state === 'failed' ? '다시 시도' : '저장'}
       </button>
       <button type="button" disabled={state === 'busy'} onClick={close}>취소</button>
@@ -212,7 +216,12 @@ function RoundForm({ title, initial, withPlatform, save, close }: {
   </form>
 }
 
-function RoundRow({ round, edit }: { round: Pick<Round, 'number' | 'finishedAt' | 'rating' | 'platform'>; edit?: () => void }) {
+function RoundRow({ round, edit, remove, confirmRemove }: {
+  round: Pick<Round, 'number' | 'finishedAt' | 'rating' | 'platform'>
+  edit?: () => void
+  remove?: () => void
+  confirmRemove?: boolean
+}) {
   return <li className="round">
     <span className="round-no">{round.number}회차</span>
     {round.finishedAt && <span className="round-date">{displayDate(round.finishedAt)}</span>}
@@ -220,9 +229,14 @@ function RoundRow({ round, edit }: { round: Pick<Round, 'number' | 'finishedAt' 
       <Star size={14} fill="currentColor" aria-hidden="true" />{(round.rating / 2).toFixed(1)}
     </span>}
     {round.platform && <span className="round-where">{round.platform}</span>}
-    {edit && <button type="button" className="round-edit" aria-label={`${round.number}회차 고치기`} onClick={edit}>
-      <Pencil size={14} aria-hidden="true" />고치기
-    </button>}
+    {(edit || remove) && <span className="round-tools">
+      {edit && <button type="button" className="round-edit" aria-label={`${round.number}회차 고치기`} onClick={edit}>
+        <Pencil size={14} aria-hidden="true" />고치기
+      </button>}
+      {remove && <button type="button" className="round-delete" aria-label={confirmRemove ? `${round.number}회차 정말 지우기` : `${round.number}회차 지우기`} onClick={remove}>
+        {confirmRemove ? '정말 지우기' : '지우기'}
+      </button>}
+    </span>}
   </li>
 }
 
@@ -230,6 +244,8 @@ function Rounds({ work }: { work: Work }) {
   const client = useQueryClient()
   const query = useQuery(roundsQuery(work.id))
   const [form, setForm] = useState<{ number: number | null; requestId: string } | null>(null)
+  const [pendingDelete, setPendingDelete] = useState<number | null>(null)
+  const [deleteError, setDeleteError] = useState(false)
   const addButton = useRef<HTMLButtonElement>(null)
   const withPlatform = work.type === 'movie' || work.type === 'tv'
   const rounds = query.data ?? []
@@ -242,13 +258,31 @@ function Rounds({ work }: { work: Work }) {
   }
   const save = async (values: RoundValues) => {
     if (!form) return
+    const finishedAt = values.finishedAt || null
     const next = form.number === null
-      ? await addRound(work.id, { ...values, rating: values.rating ?? undefined, platform: values.platform ?? undefined, requestId: form.requestId })
-      : await patchRound(work.id, form.number, values)
+      ? await addRound(work.id, { finishedAt, rating: values.rating ?? undefined, platform: values.platform ?? undefined, requestId: form.requestId })
+      : await patchRound(work.id, form.number, { finishedAt, rating: values.rating, platform: values.platform })
     await client.cancelQueries({ queryKey: roundsQuery(work.id).queryKey })
     client.setQueryData(roundsQuery(work.id).queryKey, next)
     void client.invalidateQueries({ queryKey: worksQuery.queryKey })
     close()
+  }
+  const remove = async (number: number) => {
+    if (pendingDelete !== number) {
+      setDeleteError(false)
+      setPendingDelete(number)
+      return
+    }
+    setDeleteError(false)
+    try {
+      const next = await deleteRound(work.id, number)
+      await client.cancelQueries({ queryKey: roundsQuery(work.id).queryKey })
+      client.setQueryData(roundsQuery(work.id).queryKey, next)
+      void client.invalidateQueries({ queryKey: worksQuery.queryKey })
+      setPendingDelete(null)
+    } catch {
+      setDeleteError(true)
+    }
   }
   const editing = form?.number != null ? later.find((round) => round.number === form.number) : undefined
   return <section className="rounds" aria-labelledby="rounds-title">
@@ -259,7 +293,9 @@ function Rounds({ work }: { work: Work }) {
       : <ol className="round-list">
         <RoundRow round={{ number: 1, finishedAt: work.finishedAt, rating: work.rating, platform: work.platform }} />
         {later.map((round) => <RoundRow key={round.number} round={round}
-          edit={form ? undefined : () => setForm({ number: round.number, requestId: '' })} />)}
+          edit={form ? undefined : () => { setPendingDelete(null); setForm({ number: round.number, requestId: '' }) }}
+          confirmRemove={pendingDelete === round.number}
+          remove={form ? undefined : () => void remove(round.number)} />)}
       </ol>}
     {form && (form.number === null || editing)
       ? <RoundForm key={`${form.number ?? 'new'}-${form.requestId}`} withPlatform={withPlatform} save={save} close={close}
@@ -267,8 +303,8 @@ function Rounds({ work }: { work: Work }) {
         initial={editing
           ? { finishedAt: editing.finishedAt ?? '', rating: editing.rating, platform: editing.platform }
           : { finishedAt: localToday(), rating: null, platform: null }} />
-      : query.isSuccess && hasFirst && <button type="button" ref={addButton} className="round-add"
-        onClick={() => setForm({ number: null, requestId: requestKey() })}><Plus size={15} aria-hidden="true" />새 회차</button>}
+      : query.isSuccess && hasFirst && <>{deleteError && <p className="rounds-note" role="alert">회차를 지우지 못했어요.</p>}<button type="button" ref={addButton} className="round-add"
+        onClick={() => setForm({ number: null, requestId: requestKey() })}><Plus size={15} aria-hidden="true" />새 회차</button></>}
   </section>
 }
 

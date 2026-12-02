@@ -600,7 +600,7 @@ export interface paths {
         put?: never;
         /**
          * Post API works by ID rounds
-         * @description Adds the next round without changing the entry's status, rating, dates or review. Refused with 409 until round 1 exists (record a rating, finish date or done status first).
+         * @description Adds the next round without changing the entry's status, rating, dates or review. Omit finishedAt to use today; null stores no date. Refused with 409 until round 1 exists (record a rating, finish date or done status first).
          */
         post: operations["add-round"];
         delete?: never;
@@ -619,7 +619,11 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * Delete API works by ID rounds by number
+         * @description Deletes round 2 or later and renumbers the ones after it. Round 1 is not deleted (422).
+         */
+        delete: operations["delete-round"];
         options?: never;
         head?: never;
         /**
@@ -1171,11 +1175,8 @@ export interface components {
              * @example https://example.com/schemas/NewRoundBody.json
              */
             readonly $schema?: string;
-            /**
-             * Format: date
-             * @description Defaults to today (server local date).
-             */
-            finishedAt?: string;
+            /** Format: date */
+            finishedAt?: string | null;
             platform?: string;
             /** Format: int64 */
             rating?: number;
@@ -1830,7 +1831,7 @@ export interface components {
             originalTitle?: string;
             /** Format: int64 */
             pageCount?: number;
-            /** @description Where it was watched, e.g. 넷플릭스 or 극장. */
+            /** @description Where it was watched. Several choices are joined with commas, in the fixed list order. */
             platform: string | null;
             posterUrl?: string;
             /** Format: int64 */
@@ -3671,6 +3672,56 @@ export interface operations {
             };
             /** @description Unsupported Media Type */
             415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "delete-round": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoundListBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

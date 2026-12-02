@@ -74,6 +74,23 @@ func matchPlatform(providerName string, flatrate bool) (platformDef, int, bool) 
 	return platformDef{}, 0, false
 }
 
+// SplitStoredPlatforms splits a multi-select value joined in display order.
+// A name without a comma stays one value, including older free text.
+func SplitStoredPlatforms(stored string) []string {
+	if stored == "" {
+		return nil
+	}
+	parts := strings.Split(stored, ",")
+	out := make([]string, 0, len(parts))
+	for _, part := range parts {
+		part = strings.TrimSpace(part)
+		if part != "" {
+			out = append(out, part)
+		}
+	}
+	return out
+}
+
 // PlatformKey maps a stored entries.platform value to its fixed platform key,
 // or "" for a value typed in before the list was fixed.
 func PlatformKey(name string) string {

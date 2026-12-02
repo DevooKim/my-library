@@ -6,6 +6,7 @@ import (
 	"database/sql/driver"
 	"errors"
 	"fmt"
+	"sort"
 	"time"
 
 	"my-library/server/internal/db"
@@ -256,17 +257,47 @@ func readStats(ctx context.Context, q *db.Queries, p Period) (Stats, error) {
 	if err != nil {
 		return Stats{}, fmt.Errorf("stats by platform: %w", err)
 	}
-	out.Platforms = []PlatformBucket{}
-	for _, row := range platforms {
-		if row.Platform == nil {
-			out.PlatformUnknown = row.Rounds
-			continue
-		}
-		out.Platforms = append(out.Platforms, PlatformBucket{Platform: *row.Platform, Rounds: row.Rounds})
-	}
+	out.Platforms, out.PlatformUnknown = platformBuckets(platforms)
 
 	if out.UndatedAllTime, err = q.CountUndatedRounds(ctx); err != nil {
 		return Stats{}, fmt.Errorf("count undated rounds: %w", err)
 	}
 	return out, nil
+}
+
+// platformBuckets splits comma-joined multi-select values. A single stored name keeps SQL order.
+func platformBuckets(rows []db.StatsByPlatformRow) ([]PlatformBucket, int64) {
+	var unknown int64
+	split := false
+	acc := map[string]int64{}
+	order := make([]string, 0)
+	for _, row := range rows {
+		if row.Platform == nil {
+			unknown += row.Rounds
+			continue
+		}
+		names := SplitStoredPlatforms(*row.Platform)
+		if len(names) != 1 {
+			split = true
+		}
+		for _, name := range names {
+			if _, ok := acc[name]; !ok {
+				order = append(order, name)
+			}
+			acc[name] += row.Rounds
+		}
+	}
+	if split {
+		sort.Slice(order, func(i, j int) bool {
+			if acc[order[i]] != acc[order[j]] {
+				return acc[order[i]] > acc[order[j]]
+			}
+			return order[i] < order[j]
+		})
+	}
+	out := make([]PlatformBucket, 0, len(order))
+	for _, name := range order {
+		out = append(out, PlatformBucket{Platform: name, Rounds: acc[name]})
+	}
+	return out, unknown
 }

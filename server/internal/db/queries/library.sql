@@ -121,6 +121,13 @@ UPDATE rounds SET
     updated_at = sqlc.arg(updated_at)
 WHERE work_id = sqlc.arg(work_id) AND number = sqlc.arg(number) AND number > 1;
 
+-- name: DeleteRound :execrows
+DELETE FROM rounds WHERE work_id = sqlc.arg(work_id) AND number = sqlc.arg(number) AND number > 1;
+
+-- name: ShiftRoundNumber :exec
+UPDATE rounds SET number = sqlc.arg(next), updated_at = sqlc.arg(updated_at)
+WHERE work_id = sqlc.arg(work_id) AND number = sqlc.arg(number);
+
 -- name: TouchEntry :exec
 UPDATE entries SET updated_at = ? WHERE work_id = ?;
 

@@ -156,6 +156,12 @@ export async function patchRound(id: string, number: number, body: RoundPatch) {
   return data.rounds
 }
 
+export async function deleteRound(id: string, number: number) {
+  const { data, response } = await api.DELETE('/api/works/{id}/rounds/{number}', { params: { path: { id, number } } })
+  if (!data) throw new ApiError(response.status)
+  return data.rounds
+}
+
 export type Platform = components['schemas']['Platform']
 export type WatchProviders = components['schemas']['WatchProviders']
 

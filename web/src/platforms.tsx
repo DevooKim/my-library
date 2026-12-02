@@ -12,6 +12,18 @@ export const fixedPlatforms: Platform[] = [
 ]
 export const platformNames = fixedPlatforms.map((platform) => platform.name)
 
+export function splitPlatforms(platform: string | null | undefined): string[] {
+  if (!platform) return []
+  return platform.split(',').map((part) => part.trim()).filter(Boolean)
+}
+
+// Fixed names stay in list order so toggling does not reshuffle the stored value.
+export function joinPlatforms(names: readonly string[]): string | null {
+  const extras = names.filter((name) => !platformNames.includes(name))
+  const ordered = [...platformNames.filter((name) => names.includes(name)), ...extras]
+  return ordered.length ? ordered.join(',') : null
+}
+
 export function usePlatforms() {
   const query = useQuery(platformsQuery)
   return query.data?.length ? query.data : fixedPlatforms
@@ -26,6 +38,11 @@ export function PlatformMark({ logoUrl, theater, size = 20 }: { logoUrl?: string
 // The card's type slot for a recorded platform: logo (or the theater icon) and the stored name.
 // A value typed in before the list was fixed, or a service without a stored logo, shows its name only.
 export function PlatformName({ platform }: { platform: string }) {
-  const match = usePlatforms().find((choice) => choice.name === platform)
-  return <><PlatformMark logoUrl={match?.logoUrl} theater={match?.theater} size={16} /><span className="platform-name">{platform}</span></>
+  const choices = usePlatforms()
+  const parts = splitPlatforms(platform)
+  const shown = parts.length ? parts : [platform]
+  return <>{shown.map((name) => {
+    const match = choices.find((choice) => choice.name === name)
+    return <span key={name} className="platform-name"><PlatformMark logoUrl={match?.logoUrl} theater={match?.theater} size={16} />{name}</span>
+  })}</>
 }

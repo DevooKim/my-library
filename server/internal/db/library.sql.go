@@ -19,6 +19,23 @@ func (q *Queries) DeleteEntry(ctx context.Context, workID string) error {
 	return err
 }
 
+const deleteRound = `-- name: DeleteRound :execrows
+DELETE FROM rounds WHERE work_id = ?1 AND number = ?2 AND number > 1
+`
+
+type DeleteRoundParams struct {
+	WorkID string
+	Number int64
+}
+
+func (q *Queries) DeleteRound(ctx context.Context, arg DeleteRoundParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteRound, arg.WorkID, arg.Number)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const deleteWork = `-- name: DeleteWork :execrows
 DELETE FROM works WHERE id = ?
 `
@@ -797,6 +814,28 @@ func (q *Queries) SetWorkWatch(ctx context.Context, arg SetWorkWatchParams) (int
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const shiftRoundNumber = `-- name: ShiftRoundNumber :exec
+UPDATE rounds SET number = ?1, updated_at = ?2
+WHERE work_id = ?3 AND number = ?4
+`
+
+type ShiftRoundNumberParams struct {
+	Next      int64
+	UpdatedAt string
+	WorkID    string
+	Number    int64
+}
+
+func (q *Queries) ShiftRoundNumber(ctx context.Context, arg ShiftRoundNumberParams) error {
+	_, err := q.db.ExecContext(ctx, shiftRoundNumber,
+		arg.Next,
+		arg.UpdatedAt,
+		arg.WorkID,
+		arg.Number,
+	)
+	return err
 }
 
 const touchEntry = `-- name: TouchEntry :exec

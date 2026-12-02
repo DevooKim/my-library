@@ -1393,9 +1393,11 @@
             "type": "string"
           },
           "finishedAt": {
-            "description": "Defaults to today (server local date).",
             "format": "date",
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "platform": {
             "maxLength": 40,
@@ -3090,7 +3092,7 @@
             "type": "integer"
           },
           "platform": {
-            "description": "Where it was watched, e.g. 넷플릭스 or 극장.",
+            "description": "Where it was watched. Several choices are joined with commas, in the fixed list order.",
             "type": [
               "string",
               "null"
@@ -5362,7 +5364,7 @@
         "summary": "Get API works by ID rounds"
       },
       "post": {
-        "description": "Adds the next round without changing the entry's status, rating, dates or review. Refused with 409 until round 1 exists (record a rating, finish date or done status first).",
+        "description": "Adds the next round without changing the entry's status, rating, dates or review. Omit finishedAt to use today; null stores no date. Refused with 409 until round 1 exists (record a rating, finish date or done status first).",
         "operationId": "add-round",
         "parameters": [
           {
@@ -5472,6 +5474,76 @@
       }
     },
     "/api/works/{id}/rounds/{number}": {
+      "delete": {
+        "description": "Deletes round 2 or later and renumbers the ones after it. Round 1 is not deleted (422).",
+        "operationId": "delete-round",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "number",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "maximum": 100000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoundListBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Delete API works by ID rounds by number"
+      },
       "patch": {
         "description": "Edits round 2 or later. Round 1 is edited through patch-entry (422 here).",
         "operationId": "patch-round",

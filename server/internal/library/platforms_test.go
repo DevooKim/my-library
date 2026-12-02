@@ -1,6 +1,9 @@
 package library
 
-import "testing"
+import (
+	"reflect"
+	"testing"
+)
 
 func TestMatchPlatform(t *testing.T) {
 	for _, tc := range []struct {
@@ -29,5 +32,17 @@ func TestMatchPlatform(t *testing.T) {
 	}
 	if PlatformKey("넷플릭스") != "netflix" || PlatformKey("동네 비디오") != "" || PlatformKey("극장") != TheaterKey {
 		t.Fatal("PlatformKey")
+	}
+}
+
+func TestSplitStoredPlatforms(t *testing.T) {
+	if got := SplitStoredPlatforms("Apple TV+,극장"); !reflect.DeepEqual(got, []string{"Apple TV+", "극장"}) {
+		t.Fatal(got)
+	}
+	if got := SplitStoredPlatforms("동네 비디오"); !reflect.DeepEqual(got, []string{"동네 비디오"}) {
+		t.Fatal(got)
+	}
+	if SplitStoredPlatforms("") != nil {
+		t.Fatal("empty")
 	}
 }

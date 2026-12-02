@@ -28,9 +28,11 @@ type Round struct {
 	UpdatedAt  string  `json:"updatedAt" format:"date-time"`
 }
 
-// NewRound adds a round after round 1.
+// NewRound adds a round after round 1. DateSet distinguishes an omitted
+// date (defaults to today) from an explicit null (stored empty).
 type NewRound struct {
 	FinishedAt *string
+	DateSet    bool
 	Rating     *int64
 	Platform   *string
 	RequestID  *string
@@ -83,13 +85,13 @@ func listRounds(ctx context.Context, q *db.Queries, workID string) ([]Round, err
 
 // Add appends the next round. The number is allocated inside the write
 // transaction; a repeated RequestID returns the rounds without adding one.
-// A missing FinishedAt defaults to today. The entry itself is left as is,
-// except updated_at so the work moves up in recent order.
+// An omitted FinishedAt defaults to today; DateSet with a nil date stores none.
+// The entry itself is left as is, except updated_at so the work moves up in recent order.
 func (r *Rounds) Add(ctx context.Context, workID string, in NewRound) ([]Round, error) {
 	t := r.now()
 	stamp := t.UTC().Format(db.TimestampLayout)
 	finished := in.FinishedAt
-	if finished == nil {
+	if !in.DateSet && finished == nil {
 		today := t.Format(time.DateOnly)
 		finished = &today
 	}
@@ -184,6 +186,55 @@ func (r *Rounds) Edit(ctx context.Context, workID string, number int64, in Round
 	}
 	if err := tx.Commit(); err != nil {
 		return nil, fmt.Errorf("commit round edit: %w", err)
+	}
+	return out, nil
+}
+
+// Delete removes an added round and closes the number gap. Round 1 stays with the entry.
+func (r *Rounds) Delete(ctx context.Context, workID string, number int64) ([]Round, error) {
+	if number <= 1 {
+		return nil, ErrFirstRound
+	}
+	stamp := r.now().UTC().Format(db.TimestampLayout)
+	tx, err := r.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, fmt.Errorf("begin round delete: %w", err)
+	}
+	defer tx.Rollback() //nolint:errcheck // no-op after commit
+	q := db.New(tx)
+	if exists, err := q.EntryExists(ctx, workID); err != nil {
+		return nil, fmt.Errorf("find entry: %w", err)
+	} else if exists == 0 {
+		return nil, ErrWorkNotFound
+	}
+	n, err := q.DeleteRound(ctx, db.DeleteRoundParams{WorkID: workID, Number: number})
+	if err != nil {
+		return nil, fmt.Errorf("delete round: %w", err)
+	}
+	if n == 0 {
+		return nil, ErrRoundNotFound
+	}
+	rows, err := q.ListRounds(ctx, workID)
+	if err != nil {
+		return nil, fmt.Errorf("list rounds: %w", err)
+	}
+	for _, row := range rows {
+		if row.Number <= number {
+			continue
+		}
+		if err := q.ShiftRoundNumber(ctx, db.ShiftRoundNumberParams{Next: row.Number - 1, UpdatedAt: stamp, WorkID: workID, Number: row.Number}); err != nil {
+			return nil, fmt.Errorf("renumber round: %w", err)
+		}
+	}
+	if err := q.TouchEntry(ctx, db.TouchEntryParams{UpdatedAt: stamp, WorkID: workID}); err != nil {
+		return nil, fmt.Errorf("touch entry: %w", err)
+	}
+	out, err := listRounds(ctx, q, workID)
+	if err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("commit round delete: %w", err)
 	}
 	return out, nil
 }

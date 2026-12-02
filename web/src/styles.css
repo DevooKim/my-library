@@ -261,9 +261,10 @@ svg.platform-mark { width: 16px; height: 16px; background: none; }
 .round-no { font-weight: 800; color: var(--ink); min-width: 3.4em; }
 .round-date { color: var(--soft); }
 .round-rating { display: inline-flex; align-items: center; gap: 3px; color: var(--amber); font-weight: 700; }
-.round-edit, .round-add { display: inline-flex; align-items: center; gap: 5px; color: var(--dim); border-radius: var(--r-control); }
-.round-edit { min-height: 36px; padding-inline: 6px; margin-left: auto; }
-.round-edit:hover, .round-add:hover { color: var(--ink); }
+.round-tools { display: inline-flex; gap: 4px; margin-left: auto; }
+.round-edit, .round-delete, .round-add { display: inline-flex; align-items: center; gap: 5px; color: var(--dim); border-radius: var(--r-control); }
+.round-edit, .round-delete { min-height: 36px; padding-inline: 6px; }
+.round-edit:hover, .round-delete:hover, .round-add:hover { color: var(--ink); }
 .round-add { min-height: 36px; margin-top: 8px; padding: 0 10px; border: 1px dashed var(--line2); font-size: 14px; }
 .round-form { margin-top: 10px; padding: 12px 14px; background: color-mix(in srgb, var(--s1) 88%, transparent); border: 1px solid var(--line2); border-radius: var(--r-panel); }
 .round-form-title { font-weight: 800; font-size: 14px; color: var(--soft); }

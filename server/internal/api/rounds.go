@@ -17,11 +17,12 @@ type roundList struct {
 }
 
 // NewRoundBody adds the next round. Round numbers are assigned by the server.
+// Omit finishedAt to use today; null stores no date.
 type NewRoundBody struct {
-	FinishedAt *string `json:"finishedAt,omitempty" format:"date" doc:"Defaults to today (server local date)."`
-	Rating     *int64  `json:"rating,omitempty" minimum:"1" maximum:"10"`
-	Platform   *string `json:"platform,omitempty" minLength:"1" maxLength:"40" pattern:"^[^\\r\\n]*$"`
-	RequestID  *string `json:"requestId,omitempty" minLength:"1" maxLength:"64" pattern:"^[A-Za-z0-9_-]+$" doc:"Client retry key: repeating it never adds a second round."`
+	FinishedAt patchField[string] `json:"finishedAt" required:"false" nullable:"true" format:"date"`
+	Rating     *int64             `json:"rating,omitempty" minimum:"1" maximum:"10"`
+	Platform   *string            `json:"platform,omitempty" minLength:"1" maxLength:"40" pattern:"^[^\\r\\n]*$"`
+	RequestID  *string            `json:"requestId,omitempty" minLength:"1" maxLength:"64" pattern:"^[A-Za-z0-9_-]+$" doc:"Client retry key: repeating it never adds a second round."`
 }
 
 type newRoundInput struct {
@@ -42,6 +43,11 @@ type roundPatchInput struct {
 	Body   RoundPatch
 }
 
+type roundNumberInput struct {
+	ID     string `path:"id" minLength:"1" maxLength:"128"`
+	Number int64  `path:"number" minimum:"1" maximum:"100000"`
+}
+
 func registerRounds(api huma.API, conn *sql.DB) {
 	rounds := &library.Rounds{DB: conn}
 	const path = workPath + "/rounds"
@@ -56,11 +62,11 @@ func registerRounds(api huma.API, conn *sql.DB) {
 
 	huma.Post(api, path, func(ctx context.Context, in *newRoundInput) (*roundList, error) {
 		b := in.Body
-		list, err := rounds.Add(ctx, in.ID, library.NewRound{FinishedAt: b.FinishedAt, Rating: b.Rating, Platform: b.Platform, RequestID: b.RequestID})
+		list, err := rounds.Add(ctx, in.ID, library.NewRound{FinishedAt: b.FinishedAt.value, DateSet: b.FinishedAt.present, Rating: b.Rating, Platform: b.Platform, RequestID: b.RequestID})
 		return roundsOutput(list, err)
 	}, func(op *huma.Operation) {
 		op.OperationID = "add-round"
-		op.Description = "Adds the next round without changing the entry's status, rating, dates or review. Refused with 409 until round 1 exists (record a rating, finish date or done status first)."
+		op.Description = "Adds the next round without changing the entry's status, rating, dates or review. Omit finishedAt to use today; null stores no date. Refused with 409 until round 1 exists (record a rating, finish date or done status first)."
 		op.Errors = []int{400, 404, 409, 413, 415, 422, 500}
 		op.MaxBodyBytes = 4 << 10
 	})
@@ -78,6 +84,15 @@ func registerRounds(api huma.API, conn *sql.DB) {
 		op.Description = "Edits round 2 or later. Round 1 is edited through patch-entry (422 here)."
 		op.Errors = []int{400, 404, 413, 415, 422, 500}
 		op.MaxBodyBytes = 4 << 10
+	})
+
+	huma.Delete(api, path+"/{number}", func(ctx context.Context, in *roundNumberInput) (*roundList, error) {
+		list, err := rounds.Delete(ctx, in.ID, in.Number)
+		return roundsOutput(list, err)
+	}, func(op *huma.Operation) {
+		op.OperationID = "delete-round"
+		op.Description = "Deletes round 2 or later and renumbers the ones after it. Round 1 is not deleted (422)."
+		op.Errors = []int{404, 422, 500}
 	})
 }
 

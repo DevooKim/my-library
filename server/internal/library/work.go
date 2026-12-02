@@ -41,7 +41,7 @@ type Work struct {
 	Status     string  `json:"status" enum:"wishlist,in_progress,done,dropped"`
 	Rating     *int64  `json:"rating" minimum:"1" maximum:"10"`
 	Review     *string `json:"review"`
-	Platform   *string `json:"platform" doc:"Where it was watched, e.g. 넷플릭스 or 극장."`
+	Platform   *string `json:"platform" doc:"Where it was watched. Several choices are joined with commas, in the fixed list order."`
 	StartedAt  *string `json:"startedAt" format:"date"`
 	FinishedAt *string `json:"finishedAt" format:"date"`
 	UpdatedAt  string  `json:"updatedAt" format:"date-time"`

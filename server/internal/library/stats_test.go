@@ -91,6 +91,20 @@ func TestPeriodValidation(t *testing.T) {
 	}
 }
 
+func TestStatsSplitsCombinedPlatforms(t *testing.T) {
+	f := newStatsFixture(t)
+	movie := f.work("movie", 100, nil, nil, nil, nil)
+	f.round(movie, 1, "2026-12-02", 8, "Apple TV+,극장")
+	got, err := (&StatsReader{DB: f.conn}).Period(t.Context(), mustMonth(t, 2026, 12))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []PlatformBucket{{"Apple TV+", 1}, {"극장", 1}}
+	if !reflect.DeepEqual(got.Platforms, want) {
+		t.Fatalf("platforms = %+v", got.Platforms)
+	}
+}
+
 func TestStatsPeriod(t *testing.T) {
 	f := newStatsFixture(t)
 	s := &StatsReader{DB: f.conn}

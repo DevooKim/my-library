@@ -43,6 +43,27 @@ func roundsText(rs []library.Round) []string {
 	return out
 }
 
+func TestRoundWithoutDateAndDelete(t *testing.T) {
+	h := newHarness(t)
+	rated := h.register(`{"type":"movie","source":"tmdb","sourceId":"55","rating":8}`, 201).Work
+	base := "/api/works/" + rated.ID + "/rounds"
+	got := roundsText(h.rounds("POST", base, `{"finishedAt":null,"rating":9,"platform":"극장"}`, 200))
+	if len(got) != 2 || got[1] != "2 - 9 극장" {
+		t.Fatalf("undated = %v", got)
+	}
+	got = roundsText(h.rounds("POST", base, `{"finishedAt":"2025-01-02","rating":10}`, 200))
+	if len(got) != 3 || got[2] != "3 2025-01-02 10 -" {
+		t.Fatalf("third = %v", got)
+	}
+	got = roundsText(h.rounds("DELETE", base+"/2", "", 200))
+	if len(got) != 2 || got[1] != "2 2025-01-02 10 -" {
+		t.Fatalf("after delete = %v", got)
+	}
+	h.do("DELETE", base+"/1", "", 422)
+	h.do("DELETE", base+"/9", "", 404)
+	h.do("DELETE", "/api/works/missing/rounds/2", "", 404)
+}
+
 func TestRoundsAPI(t *testing.T) {
 	h := newHarness(t)
 	today := time.Now().Format(time.DateOnly)

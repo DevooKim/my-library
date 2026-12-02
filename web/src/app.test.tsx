@@ -41,6 +41,13 @@ const failNextRound = { value: false }
 async function roundsApi(request: Request, id: string, number?: string) {
   const list = rounds[id] ?? []
   if (request.method === 'GET') return Response.json({ rounds: list })
+  if (request.method === 'DELETE') {
+    const n = Number(number)
+    const rest = list.filter((round) => round.number !== n)
+      .map((round) => round.number > n ? { ...round, number: round.number - 1 } : round)
+    rounds[id] = rest
+    return Response.json({ rounds: rest })
+  }
   const body: NewRound | RoundPatch = await request.json()
   roundCalls.push({ method: request.method, body })
   if (failNextRound.value) {
@@ -52,7 +59,7 @@ async function roundsApi(request: Request, id: string, number?: string) {
     const add = body as NewRound
     if (!list.some((round) => round.number === 1)) return Response.json({ status: 409 }, { status: 409 })
     if (!add.requestId || !list.some((round) => round.createdAt === add.requestId)) {
-      rounds[id] = [...list, { number: list.length + 1, finishedAt: add.finishedAt ?? serverDay, rating: add.rating ?? null,
+      rounds[id] = [...list, { number: list.length + 1, finishedAt: add.finishedAt === undefined ? serverDay : add.finishedAt, rating: add.rating ?? null,
         platform: add.platform ?? null, createdAt: add.requestId ?? stamp, updatedAt: stamp }]
     }
   } else {
@@ -528,6 +535,10 @@ describe('어디서 봤나요와 볼 수 있는 곳', () => {
     expect(screen.queryByRole('textbox', { name: /직접 입력/ })).toBeNull()
     await user.click(within(group).getByRole('button', { name: '웨이브' }))
     await waitFor(() => expect(persist).toHaveBeenLastCalledWith('dune-2', { platform: '웨이브' }))
+    await user.click(within(group).getByRole('button', { name: '극장' }))
+    await waitFor(() => expect(persist).toHaveBeenLastCalledWith('dune-2', { platform: '웨이브,극장' }))
+    expect(within(group).getByRole('button', { name: '웨이브' }).getAttribute('aria-pressed')).toBe('true')
+    expect(within(group).getByRole('button', { name: '극장' }).getAttribute('aria-pressed')).toBe('true')
   })
 
   it('목록을 받지 못해도 이름만으로 고를 수 있다', async () => {
@@ -727,6 +738,22 @@ describe('회차 기록', () => {
     await waitFor(() => expect(screen.queryByRole('form')).toBeNull())
     expect(roundCalls).toEqual([{ method: 'PATCH', body: { finishedAt: '2026-02-03', rating: 6, platform: '극장' } }])
     expect(screen.getByText('2026.02.03')).toBeTruthy()
+  })
+
+  it('날짜 없이 회차를 남기고, 확인 뒤에 지운다', async () => {
+    rounds['dune-2']?.push({ number: 2, finishedAt: '2026-01-02', rating: 6, platform: '극장', createdAt: 'a', updatedAt: 'a' })
+    const { user } = open('/works/dune-2')
+    await user.click(await screen.findByRole('button', { name: '새 회차' }))
+    const form = screen.getByRole('form', { name: '3회차 남기기' })
+    await user.click(within(form).getByRole('button', { name: '완료일 지우기' }))
+    await user.click(within(form).getByRole('button', { name: '저장' }))
+    await waitFor(() => expect(screen.queryByRole('form')).toBeNull())
+    expect(roundCalls.at(-1)?.body).toMatchObject({ finishedAt: null })
+    await user.click(screen.getByRole('button', { name: '2회차 지우기' }))
+    expect(screen.queryByText('2회차')).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: '2회차 정말 지우기' }))
+    await waitFor(() => expect(screen.queryByText('2026.01.02')).toBeNull())
+    expect(within(screen.getByRole('list')).getByText('2회차')).toBeTruthy()
   })
 })
 
