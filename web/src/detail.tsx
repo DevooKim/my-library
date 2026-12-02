@@ -1,27 +1,30 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { Bookmark, Check, Ellipsis, Pencil, Play, Plus, RefreshCw, Star, Trash2, X } from 'lucide-react'
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { FormEvent, KeyboardEvent, PointerEvent, ReactNode, RefObject } from 'react'
-import { ApiError, addRound, deleteWork, patchRound, refreshMetadata, requestKey, roundsQuery, workQuery, worksQuery } from './api'
-import type { Round, WatchProviders } from './api'
+import { ApiError, addRound, deleteWork, patchRound, refreshMetadata, registerWork, requestKey, roundsQuery, workQuery, worksQuery } from './api'
+import type { Round, SearchItem, WatchProviders } from './api'
 import { AISummaryBlock } from './ai-summary'
 import { ArtLayer, Artwork, artworkColor } from './artwork'
+import { catalogPosterUrl } from './catalog-preview'
 import { useEditWork } from './entry-saves'
 import { statusLabel, statuses, workLabels, youtubeMeta } from './library'
-import type { Status, Work } from './library'
+import type { Status, Work, WorkType } from './library'
 import { PlatformMark, platformNames, usePlatforms } from './platforms'
 import { useDismiss } from './popover'
 
 const statusIcons = { wishlist: Bookmark, in_progress: Play, done: Check, dropped: X }
 
 // Icon row (V2, chosen after review): bookmark, play, check, close with a small label; the current one is amber.
-function StatusControl({ work, change }: { work: Work; change: (status: Status) => void }) {
-  return <div className="status-control" role="group" aria-label="상태">
+function StatusControl({ type, current, busy, change }: {
+  type: WorkType; current?: Status; busy?: boolean; change: (status: Status) => void
+}) {
+  return <div className="status-control" role="group" aria-label="상태" aria-busy={busy || undefined}>
     {statuses.map((status) => {
       const Icon = statusIcons[status]
-      return <button key={status} type="button" aria-pressed={work.status === status} onClick={() => change(status)}>
-        <Icon size={17} aria-hidden="true" />{statusLabel(work.type, status)}
+      return <button key={status} type="button" aria-pressed={current === status} disabled={busy} onClick={() => change(status)}>
+        <Icon size={17} aria-hidden="true" />{statusLabel(type, status)}
       </button>
     })}
   </div>
@@ -409,7 +412,7 @@ type DetailWork = Pick<Work, 'type' | 'title' | 'originalTitle' | 'releaseDate' 
   | 'description' | 'runtimeMin' | 'episodeCount' | 'episodeRuntime' | 'pageCount' | 'durationSec' | 'videoId'
   | 'posterUrl' | 'backdropUrl'> & { color?: string }
 
-export function DetailLayout({ work, artwork, menu, notice, children, afterPlot }: {
+function DetailLayout({ work, artwork, menu, notice, children, afterPlot }: {
   work: DetailWork; artwork?: string; menu?: ReactNode; notice?: ReactNode; children?: ReactNode; afterPlot?: ReactNode
 }) {
   const [playing, setPlaying] = useState(false)
@@ -455,6 +458,30 @@ export function DetailLayout({ work, artwork, menu, notice, children, afterPlot 
   </article>
 }
 
+export function CatalogDetails({ item }: { item: SearchItem & Pick<Work, 'cast' | 'genres'> }) {
+  const client = useQueryClient()
+  const navigate = useNavigate()
+  const { type, source, sourceId } = item
+  const registration = useMutation({
+    mutationFn: (status: Status) => registerWork({ type, source, sourceId, status }),
+    onSuccess: ({ work }) => {
+      client.setQueryData(workQuery(work.id).queryKey, work)
+      void client.invalidateQueries({ queryKey: worksQuery.queryKey })
+      void client.invalidateQueries({ queryKey: ['search'] })
+    },
+  })
+  const change = (status: Status) => registration.mutate(status, {
+    onSuccess: ({ work }) => void navigate({
+      to: '/works/$id', params: { id: work.id }, replace: true, resetScroll: false,
+      state: ({ fromApp }) => ({ fromApp }),
+    }),
+  })
+  return <DetailLayout work={{ ...item, posterUrl: catalogPosterUrl(item), videoId: type === 'youtube' ? sourceId : undefined }}>
+    <StatusControl type={type} current={registration.isPending ? registration.variables : undefined} busy={registration.isPending} change={change} />
+    {registration.isError && <div className="save-error"><p role="alert">저장하지 못했어요. 다시 눌러 주세요.</p></div>}
+  </DetailLayout>
+}
+
 export function WorkDetails({ work, artwork }: { work: Work; artwork?: string }) {
   const [deleting, setDeleting] = useState<string | null>(null)
   const menuTrigger = useRef<HTMLButtonElement>(null)
@@ -472,7 +499,7 @@ export function WorkDetails({ work, artwork }: { work: Work; artwork?: string })
     </>}
     afterPlot={screenWork && work.watchProviders && <WatchSection watch={work.watchProviders} />}>
     <Stars rating={work.rating} change={(next) => update((current) => ({ rating: next(current.rating) }))} />
-    <StatusControl work={work} change={(status) => update({ status })} />
+    <StatusControl type={work.type} current={work.status} change={(status) => update({ status })} />
     <ReviewInput review={work.review} change={(review) => update({ review })} />
     {screenWork && <PlatformPicker platform={work.platform} available={available} change={(platform) => update({ platform })} />}
     <div className="entry-dates">

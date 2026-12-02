@@ -35,9 +35,11 @@ const searchResponse = (items: SearchItem[], extra: Partial<SearchResult> = {}) 
 
 function created(body: RegisterRequest, id = 'new-work'): Work {
   const title = body.manual?.title ?? (body.sourceId === dune.sourceId ? dune.title : '등록 작품')
+  const status = body.status ?? (body.rating ? 'done' : 'wishlist')
   return {
-    id, type: body.type, title, creators: [], color: '', status: body.rating ? 'done' : 'wishlist', rating: body.rating ?? null,
-    review: body.review ?? null, platform: null, startedAt: null, finishedAt: body.rating ? '2026-12-01' : null, updatedAt: '2026-12-01T00:00:00Z',
+    id, type: body.type, title, creators: [], color: '', status, rating: body.rating ?? null,
+    review: body.review ?? null, platform: null, startedAt: status === 'in_progress' ? '2026-12-01' : null,
+    finishedAt: status === 'done' ? '2026-12-01' : null, updatedAt: '2026-12-01T00:00:00Z',
   }
 }
 
@@ -121,7 +123,10 @@ async function openPalette(user: ReturnType<typeof userEvent.setup>) {
 const option = (name: RegExp | string) => screen.findByRole('option', { name }, { timeout: 3000 })
 
 describe('빠른 기록', () => {
-  it.each(['click', 'keyboard'])('검색 결과(%s)에서 저장 없이 상세 페이지로 이동한다', async (method) => {
+  it.each([
+    ['click', '보고 싶어요', 'wishlist'],
+    ['keyboard', '보는 중', 'in_progress'],
+  ])('검색 결과(%s)의 상세에서 상태를 선택했을 때만 등록한다', async (method, label, status) => {
     const { user, router } = open()
     const input = await openPalette(user)
     await user.type(input, '듄')
@@ -132,11 +137,28 @@ describe('빠른 기록', () => {
     expect(screen.getByText('사막 행성의 이야기예요.')).toBeTruthy()
     expect(router.state.location.pathname).toBe('/catalog/movie/tmdb/693134')
     expect(registrations).toEqual([])
-    await user.click(screen.getByRole('button', { name: '기록하기' }))
-    expect(registrations).toEqual([])
-    await user.click(await screen.findByRole('button', { name: '저장' }))
-    await screen.findByText(/기록했어요/)
-    expect(registrations).toEqual([{ type: 'movie', source: 'tmdb', sourceId: '693134' }])
+    expect(screen.queryByRole('button', { name: '기록하기' })).toBeNull()
+    const group = screen.getByRole('group', { name: '상태' })
+    expect(within(group).getAllByRole('button', { pressed: false })).toHaveLength(4)
+    await user.click(within(group).getByRole('button', { name: label }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/works/new-work'))
+    expect(await screen.findByRole('button', { name: label, pressed: true })).toBeTruthy()
+    expect(registrations).toEqual([{ type: 'movie', source: 'tmdb', sourceId: '693134', status }])
+    await user.click(screen.getByRole('button', { name: '뒤로' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/'))
+  })
+
+  it('상태 저장에 실패하면 상세에 남아 다른 상태로 다시 시도할 수 있다', async () => {
+    const save = registerHandler
+    registerHandler = () => Response.json({ status: 503 }, { status: 503 })
+    const { user, router } = open('/catalog/movie/tmdb/693134')
+    await user.click(await screen.findByRole('button', { name: '보는 중' }))
+    expect((await screen.findByRole('alert')).textContent).toBe('저장하지 못했어요. 다시 눌러 주세요.')
+    expect(router.state.location.pathname).toBe('/catalog/movie/tmdb/693134')
+    registerHandler = save
+    await user.click(screen.getByRole('button', { name: '보고 싶어요' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/works/new-work'))
+    expect(registrations.map(({ status }) => status)).toEqual(['in_progress', 'wishlist'])
   })
   it('⌘K → 입력 → ↵ → 4 → → → ↵ 로 4.5점을 저장하고 즉시 반영한 뒤 되돌린다', async () => {
     const { user, client } = open()

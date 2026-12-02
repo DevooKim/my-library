@@ -8,13 +8,12 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { ReactNode } from 'react'
 import { AccountMenu, BackupPage, LoginPage, OfflineBanner, ServerNeeded } from './account'
 import { ApiError, catalogDetailQuery } from './api'
-import { catalogPosterUrl } from './catalog-preview'
 import { ArtLayer, artworkColor, GalleryWall, RatingMark, WorkCard } from './artwork'
 import { CuratorPage } from './curator'
-import { DetailLayout, WorkDetails } from './detail'
+import { CatalogDetails, WorkDetails } from './detail'
 import { useWorkEvents } from './events'
 import { useExpiryWatch, useResetWhenSignedOut, useSession } from './session'
-import { isMac, openCatalogRecord, openQuickAdd, QuickAdd } from './quick-add'
+import { isMac, openQuickAdd, QuickAdd } from './quick-add'
 import { SettingsPage, useSettings } from './settings'
 import { currentMonth, StatsPage, validStatsPeriod } from './stats'
 import type { StatsSearch } from './stats'
@@ -321,10 +320,8 @@ function CatalogRoute() {
   const { data: item, error, refetch } = useQuery(catalogDetailQuery({ type, source, sourceId }))
   if (error instanceof ApiError && error.status === 404) throw notFound()
   return <DetailFrame>
-    {item ? <DetailLayout key={`${type}:${source}:${sourceId}`}
-      work={{ ...item, posterUrl: catalogPosterUrl(item), videoId: type === 'youtube' ? sourceId : undefined }}>
-      <button type="button" className="button catalog-record" onClick={() => openCatalogRecord(item)}>기록하기</button>
-    </DetailLayout> : <LoadMessage error={error} retry={() => void refetch()} />}
+    {item ? <CatalogDetails key={`${type}:${source}:${sourceId}`} item={item} />
+      : <LoadMessage error={error} retry={() => void refetch()} />}
   </DetailFrame>
 }
 
