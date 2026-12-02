@@ -2,17 +2,19 @@ import {
   createRootRoute, createRoute, createRouter, Link, Navigate, notFound, Outlet, useElementScrollRestoration, useRouter, useRouterState,
 } from '@tanstack/react-router'
 import type { RouterHistory } from '@tanstack/react-router'
-import { useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, ArrowRight, LibraryBig, Plus, Sparkles } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
 import { AccountMenu, BackupPage, LoginPage, OfflineBanner, ServerNeeded } from './account'
-import { ApiError } from './api'
+import { ApiError, catalogDetailQuery } from './api'
+import { catalogPosterUrl } from './catalog-preview'
 import { ArtLayer, artworkColor, GalleryWall, RatingMark, WorkCard } from './artwork'
 import { CuratorPage } from './curator'
-import { WorkDetails } from './detail'
+import { DetailLayout, WorkDetails } from './detail'
 import { useWorkEvents } from './events'
 import { useExpiryWatch, useResetWhenSignedOut, useSession } from './session'
-import { isMac, openQuickAdd, QuickAdd } from './quick-add'
+import { isMac, openCatalogRecord, openQuickAdd, QuickAdd } from './quick-add'
 import { SettingsPage, useSettings } from './settings'
 import { currentMonth, StatsPage, validStatsPeriod } from './stats'
 import type { StatsSearch } from './stats'
@@ -292,19 +294,38 @@ function Library() {
   </div>
 }
 
-function DetailRoute() {
-  const { id } = workRoute.useParams()
-  const { data: work, error, refetch } = useWork(id)
+function DetailFrame({ children }: { children: ReactNode }) {
   const router = useRouter()
-  const { artwork, fromApp } = useRouterState({ select: (state) => state.location.state })
-  if (error instanceof ApiError && error.status === 404) throw notFound()
+  const fromApp = useRouterState({ select: (state) => state.location.state.fromApp })
   return <div className="detail-wrap">
     <div className="shell detail-nav">
       {fromApp ? <button type="button" className="back-link" onClick={() => router.history.back()}><ArrowLeft size={18} aria-hidden="true" />뒤로</button>
         : <Link className="back-link" to="/library"><ArrowLeft size={18} aria-hidden="true" />보관함</Link>}
     </div>
-    {work ? <WorkDetails key={id} work={work} artwork={artwork} /> : <LoadMessage error={error} retry={() => void refetch()} />}
+    {children}
   </div>
+}
+
+function DetailRoute() {
+  const { id } = workRoute.useParams()
+  const { data: work, error, refetch } = useWork(id)
+  const artwork = useRouterState({ select: (state) => state.location.state.artwork })
+  if (error instanceof ApiError && error.status === 404) throw notFound()
+  return <DetailFrame>
+    {work ? <WorkDetails key={id} work={work} artwork={artwork} /> : <LoadMessage error={error} retry={() => void refetch()} />}
+  </DetailFrame>
+}
+
+function CatalogRoute() {
+  const { type, source, sourceId } = catalogRoute.useParams()
+  const { data: item, error, refetch } = useQuery(catalogDetailQuery({ type, source, sourceId }))
+  if (error instanceof ApiError && error.status === 404) throw notFound()
+  return <DetailFrame>
+    {item ? <DetailLayout key={`${type}:${source}:${sourceId}`}
+      work={{ ...item, posterUrl: catalogPosterUrl(item), videoId: type === 'youtube' ? sourceId : undefined }}>
+      <button type="button" className="button catalog-record" onClick={() => openCatalogRecord(item)}>기록하기</button>
+    </DetailLayout> : <LoadMessage error={error} retry={() => void refetch()} />}
+  </DetailFrame>
 }
 
 function StatsRoute() {
@@ -331,6 +352,19 @@ const libraryRoute = createRoute({
   }),
 })
 const workRoute = createRoute({ getParentRoute: () => rootRoute, path: '/works/$id', component: DetailRoute })
+const catalogRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/catalog/$type/$source/$sourceId',
+  params: {
+    parse: ({ type, source, sourceId }) => {
+      const kind = (['tv', 'movie', 'youtube', 'book'] as const).find((value) => value === type)
+      const provider = (['tmdb', 'youtube', 'kakao', 'naver'] as const).find((value) => value === source)
+      if (!kind || !provider) throw notFound()
+      return { type: kind, source: provider, sourceId }
+    },
+  },
+  component: CatalogRoute,
+})
 const statsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/stats',
@@ -349,7 +383,7 @@ const loginRoute = createRoute({
     reason: search.reason === 'expired' || search.reason === 'logout' ? search.reason : undefined,
   }),
 })
-const routeTree = rootRoute.addChildren([homeRoute, libraryRoute, workRoute, statsRoute, curatorRoute, backupRoute, settingsRoute, loginRoute])
+const routeTree = rootRoute.addChildren([homeRoute, libraryRoute, workRoute, catalogRoute, statsRoute, curatorRoute, backupRoute, settingsRoute, loginRoute])
 
 export function makeRouter(history?: RouterHistory) {
   return createRouter({ routeTree, history, scrollRestoration: true, defaultViewTransition: true })

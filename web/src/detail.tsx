@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { Bookmark, Check, Ellipsis, Pencil, Play, Plus, RefreshCw, Star, Trash2, X } from 'lucide-react'
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
-import type { FormEvent, KeyboardEvent, PointerEvent, RefObject } from 'react'
+import type { FormEvent, KeyboardEvent, PointerEvent, ReactNode, RefObject } from 'react'
 import { ApiError, addRound, deleteWork, patchRound, refreshMetadata, requestKey, roundsQuery, workQuery, worksQuery } from './api'
 import type { Round, WatchProviders } from './api'
 import { AISummaryBlock } from './ai-summary'
@@ -405,13 +405,14 @@ function DeleteConfirm({ work, close }: { work: Work; close: () => void }) {
   </div>
 }
 
-export function WorkDetails({ work, artwork }: { work: Work; artwork?: string }) {
+type DetailWork = Pick<Work, 'type' | 'title' | 'originalTitle' | 'releaseDate' | 'creators' | 'cast' | 'genres'
+  | 'description' | 'runtimeMin' | 'episodeCount' | 'episodeRuntime' | 'pageCount' | 'durationSec' | 'videoId'
+  | 'posterUrl' | 'backdropUrl'> & { color?: string }
+
+export function DetailLayout({ work, artwork, menu, notice, children, afterPlot }: {
+  work: DetailWork; artwork?: string; menu?: ReactNode; notice?: ReactNode; children?: ReactNode; afterPlot?: ReactNode
+}) {
   const [playing, setPlaying] = useState(false)
-  const [deleting, setDeleting] = useState<string | null>(null)
-  const menuTrigger = useRef<HTMLButtonElement>(null)
-  const available = new Set(work.watchProviders?.items.map((item) => item.key))
-  const update = useEditWork(work.id)
-  const refresh = useMetadataRefresh(work.id)
   const video = work.type === 'youtube'
   const screenWork = work.type === 'movie' || work.type === 'tv'
   const videoId = work.videoId && /^[\w-]{11}$/.test(work.videoId) ? work.videoId : null
@@ -436,31 +437,49 @@ export function WorkDetails({ work, artwork }: { work: Work; artwork?: string })
       <div className="detail-heading">
         <div className="detail-top">
           <p className="eyebrow">{workLabels[work.type]}</p>
-          <DetailMenu trigger={menuTrigger} onDelete={() => setDeleting(work.id)}
-            onRefresh={refreshable(work) ? () => void refresh.run() : undefined} />
+          {menu}
         </div>
         <h1>{work.title}</h1>
         {metadata.some(Boolean) && <p className="detail-meta">{metadata.filter(Boolean).join(' · ')}</p>}
         {!video && creator && <p className="detail-meta">{creator}</p>}
         {screenWork && !!work.cast?.length && <p className="detail-meta detail-cast">출연 {work.cast.join(', ')}</p>}
-        {refresh.state && <RefreshNote state={refresh.state} clear={refresh.clear} />}
-        {deleting === work.id && <DeleteConfirm key={work.id} work={work} close={() => { setDeleting(null); menuTrigger.current?.focus() }} />}
+        {notice}
       </div>
       <div className="detail-body">
-        <Stars rating={work.rating} change={(next) => update((current) => ({ rating: next(current.rating) }))} />
-        <StatusControl work={work} change={(status) => update({ status })} />
-        <ReviewInput review={work.review} change={(review) => update({ review })} />
-        {screenWork && <PlatformPicker platform={work.platform} available={available} change={(platform) => update({ platform })} />}
-        <div className="entry-dates">
-          <EntryDate label="시작일" value={work.startedAt} change={(startedAt) => update({ startedAt })} />
-          <EntryDate label="완료일" value={work.finishedAt} change={(finishedAt) => update({ finishedAt })} />
-        </div>
-        <Rounds work={work} />
-        {video && <AISummaryBlock workId={work.id} />}
+        {children}
         {work.description && <Plot description={work.description} />}
         {!!work.genres?.length && <ul className="genres" aria-label="장르">{work.genres.map((genre) => <li key={genre}>{genre}</li>)}</ul>}
-        {screenWork && work.watchProviders && <WatchSection watch={work.watchProviders} />}
+        {afterPlot}
       </div>
     </div>
   </article>
+}
+
+export function WorkDetails({ work, artwork }: { work: Work; artwork?: string }) {
+  const [deleting, setDeleting] = useState<string | null>(null)
+  const menuTrigger = useRef<HTMLButtonElement>(null)
+  const available = new Set(work.watchProviders?.items.map((item) => item.key))
+  const update = useEditWork(work.id)
+  const refresh = useMetadataRefresh(work.id)
+  const screenWork = work.type === 'movie' || work.type === 'tv'
+
+  return <DetailLayout work={work} artwork={artwork}
+    menu={<DetailMenu trigger={menuTrigger} onDelete={() => setDeleting(work.id)}
+      onRefresh={refreshable(work) ? () => void refresh.run() : undefined} />}
+    notice={<>
+      {refresh.state && <RefreshNote state={refresh.state} clear={refresh.clear} />}
+      {deleting === work.id && <DeleteConfirm key={work.id} work={work} close={() => { setDeleting(null); menuTrigger.current?.focus() }} />}
+    </>}
+    afterPlot={screenWork && work.watchProviders && <WatchSection watch={work.watchProviders} />}>
+    <Stars rating={work.rating} change={(next) => update((current) => ({ rating: next(current.rating) }))} />
+    <StatusControl work={work} change={(status) => update({ status })} />
+    <ReviewInput review={work.review} change={(review) => update({ review })} />
+    {screenWork && <PlatformPicker platform={work.platform} available={available} change={(platform) => update({ platform })} />}
+    <div className="entry-dates">
+      <EntryDate label="시작일" value={work.startedAt} change={(startedAt) => update({ startedAt })} />
+      <EntryDate label="완료일" value={work.finishedAt} change={(finishedAt) => update({ finishedAt })} />
+    </div>
+    <Rounds work={work} />
+    {work.type === 'youtube' && <AISummaryBlock workId={work.id} />}
+  </DetailLayout>
 }

@@ -79,6 +79,7 @@ beforeEach(() => {
   fetches = []
   vi.stubGlobal('fetch', vi.fn(fakeFetch))
   vi.stubGlobal('scrollTo', vi.fn())
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
 })
 afterEach(() => {
   cleanup()
@@ -141,7 +142,7 @@ describe('AI 큐레이터', () => {
 
   it('예시 칩은 바로 묻고, 모드를 바꾸면 새 작품 찾기로 묻는다', async () => {
     answers = [discoverAnswer]
-    const { user } = open('/curator')
+    const { user, router } = open('/curator')
     await user.click(await screen.findByRole('button', { name: '새 작품 찾기' }))
     expect(screen.getByRole('button', { name: '새 작품 찾기', pressed: true })).toBeTruthy()
     expect(screen.getByRole('button', { name: '내 찜 목록에서', pressed: false })).toBeTruthy()
@@ -159,9 +160,12 @@ describe('AI 큐레이터', () => {
     expect(cards[0]?.querySelector('img')).toBeNull()
 
     expect(fetches).not.toContain('GET /api/catalog/detail')
-    await user.click(within(cards[0]!).getByText('상세 보기'))
-    expect(await screen.findByText('우주를 탐사하는 이야기예요.')).toBeTruthy()
-    expect(screen.getByText('출연: 매튜 매커너히')).toBeTruthy()
+    expect(within(cards[0]!).queryByText('상세 보기')).toBeNull()
+    await user.click(within(cards[0]!).getByRole('link', { name: '인터스텔라' }))
+    expect(await screen.findByRole('heading', { name: '인터스텔라', level: 1 })).toBeTruthy()
+    expect(router.state.location.pathname).toBe('/catalog/movie/tmdb/157336')
+    expect(screen.getByText('우주를 탐사하는 이야기예요.')).toBeTruthy()
+    expect(screen.getByText('출연 매튜 매커너히')).toBeTruthy()
     expect(registered).toEqual([])
   })
 
@@ -180,7 +184,7 @@ describe('AI 큐레이터', () => {
       { type: 'movie', source: 'tmdb', sourceId: '157336', status: 'wishlist' },
       { type: 'movie', source: 'tmdb', sourceId: '157336', status: 'wishlist' },
     ])
-    expect(screen.getByRole('link', { name: '기록 보기' }).getAttribute('href')).toBe('/works/w-new')
+    expect(screen.getByRole('link', { name: '인터스텔라' }).getAttribute('href')).toBe('/works/w-new')
     expect(screen.getByRole('button', { name: '나의 아저씨 찜하기' })).toBeTruthy()
   })
 

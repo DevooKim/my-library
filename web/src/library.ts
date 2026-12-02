@@ -70,6 +70,6 @@ export function duration(seconds: number) {
   return minutes < 60 ? `${minutes}:${tail}` : `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}:${tail}`
 }
 
-export function youtubeMeta(work: Work) {
+export function youtubeMeta(work: Pick<Work, 'durationSec' | 'creators'>) {
   return [...work.creators, work.durationSec ? duration(work.durationSec) : null].filter(Boolean).join(' · ')
 }

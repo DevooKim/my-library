@@ -8,8 +8,8 @@ import { PlatformName } from './platforms'
 
 type Shape = 'poster' | 'video' | 'landscape'
 
-export function artworkColor(work: Work): CSSProperties {
-  return /^#[0-9a-f]{6}$/i.test(work.color) ? { '--art-color': work.color } as CSSProperties : {}
+export function artworkColor(work: { color?: string }): CSSProperties {
+  return work.color && /^#[0-9a-f]{6}$/i.test(work.color) ? { '--art-color': work.color } as CSSProperties : {}
 }
 
 export function artworkName(scope: string, id: string) {
@@ -26,7 +26,7 @@ export function ArtLayer({ url, className = '', eager = false, onError }: { url?
 }
 
 export function Artwork({ work, shape, name, eager, children }: {
-  work: Work; shape: Shape; name?: string; eager?: boolean; children?: React.ReactNode;
+  work: Pick<Work, 'type' | 'backdropUrl' | 'posterUrl'> & { color?: string }; shape: Shape; name?: string; eager?: boolean; children?: React.ReactNode;
 }) {
   const isBook = work.type === 'book'
   const isVideo = work.type === 'youtube'

@@ -71,7 +71,7 @@ export const searchQuery = (q: string) => queryOptions({
   },
 })
 
-export const catalogDetailQuery = (item: SearchItem) => queryOptions({
+export const catalogDetailQuery = (item: Pick<SearchItem, 'type' | 'source' | 'sourceId'>) => queryOptions({
   queryKey: ['catalog-detail', item.type, item.source, item.sourceId],
   staleTime: 5 * 60_000,
   retry: false,

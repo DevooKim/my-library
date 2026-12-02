@@ -6,7 +6,7 @@ import type { FormEvent } from 'react'
 import { aiMessagesQuery, aiStatusQuery, ApiError, curate, registerWork, worksQuery } from './api'
 import type { CurateMode, CurateResult, DiscoverPick, WishlistPick } from './api'
 import { Artwork } from './artwork'
-import { CatalogDetails, DiscoverPoster } from './catalog-preview'
+import { DiscoverPoster } from './catalog-preview'
 import { duration, workLabels } from './library'
 import { itemMeta } from './quick-ai'
 
@@ -100,23 +100,24 @@ function DiscoverCard({ find }: { find: DiscoverPick }) {
       setSave({ kind: 'failed' })
     }
   }
-  return <li className="curator-card">
+  return <li className="curator-card curator-discover">
     <div className="curator-art"><DiscoverPoster item={item} /></div>
     <div className="curator-body">
-      <b>{item.title}</b>
+      <b>{save.kind === 'saved'
+        ? <Link className="curator-title" to="/works/$id" params={{ id: save.id }} state={{ fromApp: true }}>{item.title}</Link>
+        : <Link className="curator-title" to="/catalog/$type/$source/$sourceId"
+          params={{ type: item.type, source: item.source, sourceId: item.sourceId }} state={{ fromApp: true }}>{item.title}</Link>}</b>
       <span className="curator-meta">{[workLabels[item.type], itemMeta(item)].filter(Boolean).join(' · ')}</span>
       <p>{find.reason}</p>
       <div className="curator-actions">
-        {save.kind === 'saved' ? <>
-          <span className="curator-saved" role="status"><Heart size={15} fill="currentColor" aria-hidden="true" />{save.existed ? '이미 보관함에 있어요' : '찜했어요'}</span>
-          <Link to="/works/$id" params={{ id: save.id }} state={{ fromApp: true }}>기록 보기</Link>
-        </> : <button type="button" className="button curator-wish" onClick={() => void wish()} disabled={save.kind === 'busy'}
+        {save.kind === 'saved'
+          ? <span className="curator-saved" role="status"><Heart size={15} fill="currentColor" aria-hidden="true" />{save.existed ? '이미 보관함에 있어요' : '찜했어요'}</span>
+          : <button type="button" className="button curator-wish" onClick={() => void wish()} disabled={save.kind === 'busy'}
           aria-busy={save.kind === 'busy' || undefined} aria-describedby={save.kind === 'failed' ? noteId : undefined}
           aria-label={`${item.title} 찜하기`}>
           <Heart size={15} aria-hidden="true" />{save.kind === 'busy' ? '저장하는 중…' : '찜하기'}
         </button>}
       </div>
-      {save.kind !== 'saved' && <CatalogDetails item={item} />}
       {save.kind === 'failed' && <p id={noteId} className="curator-error" role="alert">찜하지 못했어요. 다시 눌러 주세요.</p>}
     </div>
   </li>

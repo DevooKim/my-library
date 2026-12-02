@@ -639,13 +639,13 @@ a.curator-card:hover { background: var(--s3); }
 .curator-art .artwork { width: 100%; }
 .curator-art .qa-thumb.large { width: 100%; }
 .catalog-poster { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.catalog-preview { margin-block: 6px; color: var(--soft); font-size: 14px; overflow-wrap: anywhere; }
-.catalog-preview summary, .curator-history-turn summary { cursor: pointer; min-height: 32px; padding-block: 6px; }
-.catalog-preview summary { color: var(--amber); }
-.catalog-preview .catalog-copy { white-space: pre-line; }
-.catalog-preview h3 { margin: 4px 0; font-size: 15px; }
-.catalog-preview p { margin: 4px 0; }
-.qa-stage .catalog-preview { max-height: 30vh; overflow: auto; }
+.catalog-record { color: var(--amber); }
+.curator-discover { position: relative; }
+.curator-discover:hover { background: var(--s3); }
+.curator-title { color: inherit; }
+.curator-title::after { position: absolute; inset: 0; content: ''; }
+.curator-discover .curator-wish { position: relative; }
+.curator-history-turn summary { cursor: pointer; min-height: 32px; padding-block: 6px; }
 .curator-history { margin-top: 22px; }
 .curator-history h2 { font-size: 16px; }
 .curator-history-turn { border-top: 1px solid var(--line2); padding: 6px 0; overflow-wrap: anywhere; }
@@ -655,7 +655,6 @@ a.curator-card:hover { background: var(--s3); }
 .curator-meta { color: var(--dim); font-size: 13px; overflow-wrap: anywhere; }
 .curator-body p { margin: 4px 0 0; color: var(--soft); font-size: 15px; line-height: 1.5; overflow-wrap: anywhere; }
 .curator-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 8px; }
-.curator-actions a { color: var(--amber); font-size: 14px; text-decoration: underline; text-underline-offset: 3px; }
 .curator-wish { gap: 6px; padding-inline: 14px; color: var(--amber); font-weight: 750; }
 .curator-wish:disabled { color: var(--faint); border-color: var(--line); cursor: not-allowed; }
 .curator-saved { display: inline-flex; align-items: center; gap: 6px; color: var(--ok); font-size: 14px; font-weight: 750; }

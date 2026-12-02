@@ -7,7 +7,6 @@ import type { KeyboardEvent, RefObject, SyntheticEvent } from 'react'
 import { aiStatusQuery, ApiError, quickParse, registerWork, requestKey, searchQuery, undoRegistration, workQuery, worksQuery } from './api'
 import type { RegisterRequest, SearchFailure, SearchItem, Work } from './api'
 import { ArtLayer } from './artwork'
-import { CatalogDetails } from './catalog-preview'
 import { Stars } from './detail'
 import { statusLabel, workLabels } from './library'
 import type { WorkType } from './library'
@@ -15,6 +14,7 @@ import { AIPreview, dated, draftTitle, itemMeta, looksLikeSentence, Thumb, toDra
 import type { Draft } from './quick-ai'
 
 const openEvent = 'quick-add:open'
+const catalogEvent = 'quick-add:catalog'
 const debounceMs = 150
 const toastMs = 8000
 const youtubePattern = /^(?:https?:\/\/)?(?:[\w-]+\.)?(?:youtube\.com|youtube-nocookie\.com|youtu\.be)\//i
@@ -30,6 +30,14 @@ export const aiTimeout = { ms: 18_000 }
 
 export function openQuickAdd() {
   window.dispatchEvent(new Event(openEvent))
+}
+
+declare global {
+  interface WindowEventMap { [catalogEvent]: CustomEvent<SearchItem> }
+}
+
+export function openCatalogRecord(item: SearchItem) {
+  window.dispatchEvent(new CustomEvent<SearchItem>(catalogEvent, { detail: item }))
 }
 
 export const isMac = () => typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)
@@ -246,7 +254,7 @@ export function QuickAdd() {
     setSaveError(false)
   }, [cancelAI])
 
-  const show = useCallback(() => {
+  const show = useCallback((item?: SearchItem) => {
     const element = dialog.current
     if (!element) return
     if (!element.open) {
@@ -255,7 +263,8 @@ export function QuickAdd() {
       else element.setAttribute('open', '')
     }
     setOpen(true)
-    window.requestAnimationFrame(() => input.current?.focus())
+    if (item) setPick({ kind: 'item', item })
+    else window.requestAnimationFrame(() => input.current?.focus())
   }, [])
 
   const hide = useCallback(() => {
@@ -279,11 +288,15 @@ export function QuickAdd() {
       event.preventDefault()
       show()
     }
+    const onOpen = () => show()
+    const onCatalog = (event: WindowEventMap[typeof catalogEvent]) => show(event.detail)
     window.addEventListener('keydown', onKey)
-    window.addEventListener(openEvent, show)
+    window.addEventListener(openEvent, onOpen)
+    window.addEventListener(catalogEvent, onCatalog)
     return () => {
       window.removeEventListener('keydown', onKey)
-      window.removeEventListener(openEvent, show)
+      window.removeEventListener(openEvent, onOpen)
+      window.removeEventListener(catalogEvent, onCatalog)
     }
   }, [show])
 
@@ -297,12 +310,18 @@ export function QuickAdd() {
     if (previewOpen) aiStage.current?.querySelector<HTMLElement>('[role="slider"]')?.focus()
   }, [previewOpen])
 
-  const choose = (item: SearchItem) => {
+  const openDetail = (item: SearchItem) => {
+    hide()
     if (item.workId) {
-      hide()
       void navigate({ to: '/works/$id', params: { id: item.workId }, state: { fromApp: true } })
-      return
+    } else {
+      const { type, source, sourceId } = item
+      void navigate({ to: '/catalog/$type/$source/$sourceId', params: { type, source, sourceId }, state: { fromApp: true } })
     }
+  }
+
+  const choose = (item: SearchItem) => {
+    if (item.workId) return openDetail(item)
     setPick({ kind: 'item', item })
     setSaveError(false)
   }
@@ -555,7 +574,15 @@ export function QuickAdd() {
       onClick={(event) => { if (event.target === event.currentTarget) hide() }}>
       {open && <div className="qa-panel">
         <Command shouldFilter={false} loop label="작품 검색" className={preview ? 'qa-command qa-command-bare' : 'qa-command'} value={selected}
-          onValueChange={(value) => { if (!pick) setHighlight(value) }}>
+          onValueChange={(value) => { if (!pick) setHighlight(value) }}
+          onKeyDownCapture={(event) => {
+            if (pick || stale || event.key !== 'Enter' || !event.shiftKey || composing(event)) return
+            const item = visible.find((candidate) => itemValue(candidate) === selected)
+            if (!item) return
+            event.preventDefault()
+            event.stopPropagation()
+            openDetail(item)
+          }}>
           <div className="qa-input">
             <Search size={18} aria-hidden="true" />
             <Command.Input ref={input} value={term} placeholder="제목이나 유튜브 링크" aria-describedby="qa-hint"
@@ -594,7 +621,7 @@ export function QuickAdd() {
               <kbd className="qa-enter" aria-hidden="true">{aiLoading ? '…' : 'Tab'}</kbd>
             </Command.Item>}
             {aiFailed && <p className="qa-note qa-ai-note" role="status">{aiFailed.message}</p>}
-            {!trimmed && <p className="qa-note">OTT, 영화, 책을 한 번에 찾아요.</p>}
+            {!trimmed && !pick && <p className="qa-note">OTT, 영화, 책을 한 번에 찾아요.</p>}
             {trimmed && stale && !searchFailed && <p className="qa-note" role="status">찾는 중…</p>}
             {searchFailed && <div className="qa-note qa-error"><p role="alert">검색하지 못했어요.</p>
               <button type="button" className="button" onClick={() => void search.refetch()}>다시 검색</button></div>}
@@ -604,6 +631,11 @@ export function QuickAdd() {
               <p className="qa-note">{tabLabels[activeTab]} 결과가 없어요.</p>}
             {grouped.map(([type, list]) => <Command.Group key={type} heading={workLabels[type]} className={stale ? 'qa-stale' : undefined}>
               {list.map((item) => <Command.Item key={itemValue(item)} value={itemValue(item)} disabled={stale} onSelect={() => choose(item)}
+                onClickCapture={(event) => {
+                  if (stale) return
+                  event.stopPropagation()
+                  openDetail(item)
+                }}
                 className={item.type === 'youtube' ? 'qa-item qa-video' : 'qa-item'}>
                 <ResultRow item={item} />
                 <kbd className="qa-enter" aria-hidden="true">↵</kbd>
@@ -629,7 +661,7 @@ export function QuickAdd() {
         {preview ? <AIPreview drafts={preview.drafts} today={preview.today} saving={saving} error={aiSaveError} stage={aiStage}
           change={changeDraft} remove={removeDraft} save={() => void saveDrafts()} />
         : pick ? <div className="qa-stage" ref={stage} role="group" aria-label={`${pickedTitle} 기록`} onKeyDown={onStageKey}>
-          {pick.kind === 'item' && <CatalogDetails key={pickedValue} item={pick.item} />}
+          {!trimmed && <p className="qa-note"><b>{pickedTitle}</b></p>}
           <div className="qa-foot">
             <Stars rating={rating} change={(next) => setRating((value) => next(value))} />
             <span>상태 <b>{status}</b></span>
@@ -648,7 +680,7 @@ export function QuickAdd() {
           </div>
           {saveError && <p className="qa-save-error" role="alert">저장하지 못했어요. 다시 시도해 주세요.</p>}
           <p className="qa-keys" id="qa-hint"><kbd>1</kbd>~<kbd>5</kbd> 별점 · <kbd>←</kbd><kbd>→</kbd> 0.5 · <kbd>Tab</kbd> 한줄평 · <kbd>↵</kbd> 저장 · <kbd>esc</kbd> 뒤로</p>
-        </div> : <p className="qa-keys" id="qa-hint"><kbd>↑</kbd><kbd>↓</kbd> 이동 · <kbd>↵</kbd> 선택 · <kbd>esc</kbd> 닫기</p>}
+        </div> : <p className="qa-keys" id="qa-hint"><kbd>↑</kbd><kbd>↓</kbd> 이동 · <kbd>↵</kbd> 선택 · <kbd>⇧↵</kbd> 상세 · <kbd>esc</kbd> 닫기</p>}
       </div>}
     </dialog>
     {toast && <QuickToast toast={toast} close={closeToast} undo={undo} />}
