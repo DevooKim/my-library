@@ -25,7 +25,8 @@ import (
 // NewSchema so the server check never silently skips a rule.
 type Schema struct {
 	name string
-	root map[string]any
+	root map[string]any // json.Number values, for the server-side check
+	wire map[string]any // float64 values, sent to the provider
 }
 
 var schemaName = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
@@ -47,7 +48,13 @@ func NewSchema(name string, raw []byte) (Schema, error) {
 	if err := checkNode(root, "$"); err != nil {
 		return Schema{}, fmt.Errorf("schema %s: %w", name, err)
 	}
-	return Schema{name: name, root: root}, nil
+	// The provider copy uses plain numbers: the OpenAI SDK encodes json.Number
+	// as a JSON string ("maxLength":"60"), which the API rejects.
+	var wire map[string]any
+	if err := json.Unmarshal(raw, &wire); err != nil {
+		return Schema{}, fmt.Errorf("schema %s: %w", name, err)
+	}
+	return Schema{name: name, root: root, wire: wire}, nil
 }
 
 // MustSchema is NewSchema for package-level schemas; it panics on a bad schema.
@@ -63,7 +70,7 @@ func MustSchema(name string, raw string) Schema {
 func (s Schema) Name() string { return s.name }
 
 // JSON returns the schema object sent to the provider.
-func (s Schema) JSON() map[string]any { return s.root }
+func (s Schema) JSON() map[string]any { return s.wire }
 
 var allowedKeywords = map[string]bool{
 	"type": true, "properties": true, "required": true, "additionalProperties": true, "items": true,
