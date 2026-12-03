@@ -94,12 +94,13 @@ func register(r chi.Router, conn *sql.DB, opts Options) huma.API {
 	return api
 }
 
-// New serves health, API routes, stored artwork, and the embedded production SPA.
+// New serves health, API routes, the MCP endpoint, stored artwork, and the embedded production SPA.
 // Every route that reads user data lives under /api so one auth policy can cover it.
 func New(dist fs.FS, conn *sql.DB, opts Options) http.Handler {
 	r := chi.NewRouter()
 	r.Use(func(next http.Handler) http.Handler { return guardHandler(opts.Auth, next) })
 	register(r, conn, opts)
+	r.Handle(mcpPath, newMCP(r))
 	r.Get(library.ImagePrefix+"{name}", serveImage(opts.DataDir))
 	r.Head(library.ImagePrefix+"{name}", serveImage(opts.DataDir))
 	r.Get("/api/catalog/posters/{name}", catalogPoster(images.New("", nil).Thumbnail))

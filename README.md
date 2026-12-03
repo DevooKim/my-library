@@ -111,6 +111,32 @@ docker load -i my-library-linux-amd64.tar
 - 새로 등록하면 `201`, 이미 있는 작품이면 기록을 건드리지 않고 `200`을 준다. 응답의 `matchedBy`로 찾은 방법을 알 수 있다.
 - 잘못된 토큰은 로그인 실패처럼 접속 주소별로 제한된다(15분에 5회). 토큰 값은 로그나 응답에 남지 않는다.
 
+## MCP (에이전트 연결)
+
+Claude Code 같은 에이전트가 기록을 읽고 남길 수 있다. 주소는 `https://<내 서버 주소>/mcp`(Streamable HTTP)이고, 위의 `API_TOKEN`을 Bearer로 보낸다. `API_TOKEN`이 비어 있으면 연결할 수 없다.
+
+```sh
+# Claude Code. 토큰은 셸 기록에 남지 않게 환경 변수로 넘긴다.
+claude mcp add --transport http my-library https://<내 서버 주소>/mcp \
+  --header "Authorization: Bearer $MY_LIBRARY_TOKEN"
+```
+
+| 도구 | 하는 일 |
+| --- | --- |
+| `list_works` | 보관함 목록. 유형·상태·검색어·별점·완료일로 거른다 |
+| `get_work` | 작품 상세, 회차, 유튜브 요약 |
+| `search_catalog` | 등록할 작품 찾기(TMDB, 책) |
+| `add_work`, `add_work_from_link` | 작품 등록(검색 결과, 직접 입력, 공유 링크) |
+| `update_record` | 상태·별점·한줄평·플랫폼·날짜 수정 |
+| `add_round`, `update_round` | 회차 추가·수정 |
+| `get_stats` | 월·연 통계 |
+| `list_reports`, `get_report` | 저장된 AI 리포트 읽기 |
+| `list_platforms` | 플랫폼 값 목록 |
+
+- 삭제, 설정, 백업, AI 생성(추천·요약·리포트 만들기)은 도구에 없다.
+- 도구로 바꾼 기록은 열려 있는 화면에 바로 반영된다.
+- 서버가 내부망·tailnet에만 있으므로 에이전트가 같은 망의 기기에서 돌아야 한다. claude.ai 웹 커넥터처럼 밖에서 접속하는 클라이언트는 닿지 않는다.
+
 ## 백업과 복원
 
 `/data` 하나가 전부다. 백업 ZIP에는 `manifest.json`, SQLite 스냅샷(`library.db`), 그 스냅샷이 참조하는 `images/`만 들어간다(`.env`, 키, 임시 파일 제외).

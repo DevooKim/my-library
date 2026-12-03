@@ -118,13 +118,15 @@ func registerAuth(api huma.API, guard *auth.Guard) {
 }
 
 // public reports paths reachable without a session: health, login routes and
-// the SPA shell with its static files. Everything else under /api and the
-// OpenAPI documents need a session.
+// the SPA shell with its static files. Everything else under /api, the MCP
+// endpoint and the OpenAPI documents need a session.
 func public(p string) bool {
 	switch {
 	case p == "/healthz", strings.HasPrefix(p, authPrefix):
 		return true
 	case p == "/api", strings.HasPrefix(p, "/api/"):
+		return false
+	case p == mcpPath:
 		return false
 	case strings.HasPrefix(p, "/openapi"), p == "/docs", strings.HasPrefix(p, "/docs/"), strings.HasPrefix(p, "/schemas/"):
 		return false
@@ -148,7 +150,8 @@ func guardHandler(guard *auth.Guard, next http.Handler) http.Handler {
 		if p == "/api" || strings.HasPrefix(p, "/api/") || !public(p) {
 			h.Set("Cache-Control", "no-store")
 		}
-		if !public(p) {
+		// A tool's in-process request was authenticated as the MCP request.
+		if !public(p) && !trusted(r) {
 			_, err := guard.Authenticate(r)
 			var limited *auth.LimitedError
 			switch {

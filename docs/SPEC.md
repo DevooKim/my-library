@@ -92,7 +92,7 @@ my-library/
 │   ├── go.mod
 │   ├── cmd/my-library/    main
 │   ├── internal/
-│   │   ├── api/           Huma 핸들러
+│   │   ├── api/           Huma 핸들러, MCP 엔드포인트(/mcp)
 │   │   ├── db/            migrations/, queries/, sqlc 생성 코드
 │   │   ├── media/         tmdb/, youtube/, books/, images/
 │   │   ├── jobs/          DB 기반 백그라운드 작업 대기열 (Step 3)
