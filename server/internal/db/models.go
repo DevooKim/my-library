@@ -49,6 +49,13 @@ type Entry struct {
 	Platform       *string
 }
 
+type HomeBanner struct {
+	ID        int64
+	LocalDate string
+	CreatedAt string
+	ItemsJson string
+}
+
 type Job struct {
 	ID        string
 	Kind      string

@@ -1,9 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Bookmark, Check, Pencil, Play, Plus, Star, X } from 'lucide-react'
+import { Link } from '@tanstack/react-router'
+import { Bookmark, Check, Layers, Pencil, Play, Plus, Star, X } from 'lucide-react'
 import { useId, useLayoutEffect, useRef, useState } from 'react'
 import type { FormEvent, KeyboardEvent, PointerEvent, ReactNode } from 'react'
-import { addRound, catalogDetailQuery, deleteRound, patchRound, registerWork, requestKey, roundsQuery, workQuery, worksQuery } from './api'
-import type { Round, SearchItem, WatchProviders } from './api'
+import { addRound, batchRegisterWorks, catalogDetailQuery, catalogSeriesQuery, deleteRound, patchRound, registerWork, requestKey, roundsQuery, workQuery, workSeriesQuery, worksQuery } from './api'
+import type { Round, SearchItem, SeriesItem, SeriesResult, WatchProviders } from './api'
 import { AISummaryBlock } from './ai-summary'
 import { ArtLayer, Artwork, artworkColor } from './artwork'
 import { catalogPosterUrl } from './catalog-preview'
@@ -265,6 +266,7 @@ function Rounds({ work }: { work: Work }) {
     await client.cancelQueries({ queryKey: roundsQuery(work.id).queryKey })
     client.setQueryData(roundsQuery(work.id).queryKey, next)
     void client.invalidateQueries({ queryKey: worksQuery.queryKey })
+    void client.invalidateQueries({ queryKey: ['stats'] })
     close()
   }
   const remove = async (number: number) => {
@@ -279,6 +281,7 @@ function Rounds({ work }: { work: Work }) {
       await client.cancelQueries({ queryKey: roundsQuery(work.id).queryKey })
       client.setQueryData(roundsQuery(work.id).queryKey, next)
       void client.invalidateQueries({ queryKey: worksQuery.queryKey })
+      void client.invalidateQueries({ queryKey: ['stats'] })
       setPendingDelete(null)
     } catch {
       setDeleteError(true)
@@ -354,20 +357,119 @@ function DetailLayout({ work, artwork, children, afterPlot }: {
   </article>
 }
 
+function shortSeriesLabel(item: SeriesItem, seriesTitle: string) {
+  if (item.type === 'tv' && seriesTitle && item.title.startsWith(`${seriesTitle} `)) {
+    const suffix = item.title.slice(seriesTitle.length + 1).trim()
+    if (suffix) return suffix
+  }
+  return item.title
+}
+
+function SeriesSection({ series, type, onBatchSaved }: {
+  series?: SeriesResult
+  type: WorkType
+  onBatchSaved?: (works: Work[]) => void
+}) {
+  const client = useQueryClient()
+  const [batchStatus, setBatchStatus] = useState<Status>('wishlist')
+  const [notice, setNotice] = useState<string | null>(null)
+  const batch = useMutation({
+    mutationFn: (items: SeriesItem[]) => batchRegisterWorks({
+      items: items.map(({ type: t, source, sourceId }) => ({ type: t, source, sourceId })),
+      status: batchStatus,
+    }),
+    onSuccess: (res) => {
+      for (const w of res.works) client.setQueryData(workQuery(w.id).queryKey, w)
+      void client.invalidateQueries({ queryKey: worksQuery.queryKey })
+      void client.invalidateQueries({ queryKey: ['work-series'] })
+      void client.invalidateQueries({ queryKey: ['catalog-series'] })
+      void client.invalidateQueries({ queryKey: ['search'] })
+      void client.invalidateQueries({ queryKey: ['stats'] })
+      onBatchSaved?.(res.works)
+      if (res.createdCount > 0) {
+        setNotice(res.failedCount > 0
+          ? `${res.createdCount}편을 등록했어요. (${res.failedCount}편 실패)`
+          : `${res.createdCount}편을 등록했어요.`)
+      } else if (res.failedCount > 0) {
+        setNotice('일부 작품을 등록하지 못했어요.')
+      }
+    },
+  })
+  if (!series || series.items.length < 2) return null
+  const missing = series.items.filter((item) => !item.workId)
+  const heading = series.title
+    ? (series.title.endsWith('시리즈') ? series.title : `${series.title} 시리즈`)
+    : '시리즈'
+  const allMissing = missing.length === series.items.length
+  return <section className="series-section" aria-labelledby="series-title">
+    <div className="series-head">
+      <h2 id="series-title"><Layers size={16} aria-hidden="true" />{heading}</h2>
+      {missing.length > 0 && <div className="series-batch">
+        <select aria-label="시리즈 일괄 등록 상태" value={batchStatus} disabled={batch.isPending}
+          onChange={(event) => {
+            const next = statuses.find((s) => s === event.currentTarget.value)
+            if (next) setBatchStatus(next)
+          }}>
+          <option value="wishlist">{statusLabel(type, 'wishlist')}</option>
+          <option value="done">{statusLabel(type, 'done')}</option>
+          <option value="in_progress">{statusLabel(type, 'in_progress')}</option>
+        </select>
+        <button type="button" className="button series-batch-btn" disabled={batch.isPending}
+          onClick={() => { setNotice(null); batch.mutate(missing) }}>
+          {batch.isPending ? '등록 중…' : allMissing ? `전체 ${missing.length}편 한번에 등록` : `나머지 ${missing.length}편 한번에 등록`}
+        </button>
+      </div>}
+    </div>
+    {batch.isError && <p className="series-note error" role="alert">시리즈를 등록하지 못했어요. 다시 시도해 주세요.</p>}
+    {notice && <p className="series-note" role="status">{notice}</p>}
+    <ul className="series-list">
+      {series.items.map((item) => {
+        const label = shortSeriesLabel(item, series.title)
+        const year = item.releaseDate?.slice(0, 4)
+        const meta = item.workId
+          ? (item.rating ? `★ ${(item.rating / 2).toFixed(1)}` : item.status ? statusLabel(item.type, item.status) : '기록됨')
+          : '미등록'
+        const content = <>
+          <span className="series-item-title">{label}</span>
+          <span className="series-item-meta">
+            {year && <span>{year}</span>}
+            <span className={item.workId ? 'series-badge saved' : 'series-badge'}>{meta}</span>
+          </span>
+        </>
+        const className = `series-item${item.current ? ' is-current' : ''}${item.workId ? ' is-saved' : ''}`
+        return <li key={`${item.type}:${item.source}:${item.sourceId}`}>
+          {item.workId
+            ? <Link to="/works/$id" params={{ id: item.workId }} state={{ fromApp: true }} className={className}
+              aria-current={item.current ? 'page' : undefined} aria-label={item.title}>{content}</Link>
+            : <Link to="/catalog/$type/$source/$sourceId" params={{ type: item.type, source: item.source, sourceId: item.sourceId }}
+              state={{ fromApp: true }} className={className} aria-current={item.current ? 'page' : undefined} aria-label={item.title}>{content}</Link>}
+        </li>
+      })}
+    </ul>
+  </section>
+}
+
 export function CatalogDetails({ item }: { item: SearchItem & Pick<Work, 'cast' | 'genres'> }) {
   const client = useQueryClient()
   const { type, source, sourceId } = item
+  const supportsSeries = (type === 'movie' || type === 'tv') && source === 'tmdb'
+  const series = useQuery({ ...catalogSeriesQuery(item), enabled: supportsSeries })
   const registration = useMutation({
     mutationFn: (status: Status) => registerWork({ type, source, sourceId, status }),
     onSuccess: ({ work }) => {
       client.setQueryData(workQuery(work.id).queryKey, work)
       client.setQueryData(catalogDetailQuery(item).queryKey, (data) => data && { ...data, workId: work.id })
       void client.invalidateQueries({ queryKey: worksQuery.queryKey })
+      void client.invalidateQueries({ queryKey: ['work-series'] })
+      void client.invalidateQueries({ queryKey: ['catalog-series'] })
       void client.invalidateQueries({ queryKey: ['search'] })
       void client.invalidateQueries({ queryKey: ['stats'] })
     },
   })
-  return <DetailLayout work={{ ...item, posterUrl: catalogPosterUrl(item), videoId: type === 'youtube' ? sourceId : undefined }}>
+  return <DetailLayout work={{ ...item, posterUrl: catalogPosterUrl(item), videoId: type === 'youtube' ? sourceId : undefined }}
+    afterPlot={supportsSeries && <SeriesSection series={series.data} type={type} onBatchSaved={() => {
+      void client.invalidateQueries({ queryKey: catalogDetailQuery(item).queryKey })
+    }} />}>
     <StatusControl type={type} current={registration.isPending ? registration.variables : undefined} busy={registration.isPending} change={(status) => registration.mutate(status)} />
     {registration.isError && <div className="save-error"><p role="alert">저장하지 못했어요. 다시 눌러 주세요.</p></div>}
   </DetailLayout>
@@ -377,9 +479,13 @@ export function WorkDetails({ work, artwork }: { work: Work; artwork?: string })
   const available = new Set(work.watchProviders?.items.map((item) => item.key))
   const update = useEditWork(work.id)
   const screenWork = work.type === 'movie' || work.type === 'tv'
+  const series = useQuery({ ...workSeriesQuery(work.id), enabled: screenWork && work.source === 'tmdb' })
 
   return <DetailLayout work={work} artwork={artwork}
-    afterPlot={screenWork && work.watchProviders && <WatchSection watch={work.watchProviders} />}>
+    afterPlot={<>
+      {screenWork && work.source === 'tmdb' && <SeriesSection series={series.data} type={work.type} />}
+      {screenWork && work.watchProviders && <WatchSection watch={work.watchProviders} />}
+    </>}>
     <StatusControl type={work.type} current={work.removed ? undefined : work.status}
       change={(status) => update((current) => ({ status: !current.removed && current.status === status ? null : status }))} />
     {!work.removed && <>

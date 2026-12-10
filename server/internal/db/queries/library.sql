@@ -56,6 +56,18 @@ ORDER BY removed_at IS NOT NULL, created_at, id LIMIT 1;
 -- name: FindWorksBySourceIDs :many
 SELECT id, source, source_id FROM works WHERE removed_at IS NULL AND source_id IN (sqlc.slice(source_ids));
 
+-- name: FindWorksWithEntriesBySourceIDs :many
+SELECT w.id, w.type, w.source, w.source_id, w.title, w.release_date, w.poster_path, e.status, e.rating
+FROM works w JOIN entries e ON e.work_id = w.id
+WHERE w.removed_at IS NULL AND w.source = sqlc.arg(source) AND w.source_id IN (sqlc.slice(source_ids));
+
+-- name: FindTVSeriesWorks :many
+SELECT w.id, w.type, w.source, w.source_id, w.title, w.release_date, w.poster_path, e.status, e.rating
+FROM works w JOIN entries e ON e.work_id = w.id
+WHERE w.removed_at IS NULL AND w.type = 'tv' AND w.source = 'tmdb'
+    AND (w.source_id = sqlc.arg(series_id) OR substr(w.source_id, 1, length(sqlc.arg(season_prefix))) = sqlc.arg(season_prefix))
+ORDER BY w.release_date IS NULL, w.release_date, w.source_id;
+
 -- name: InsertWork :execrows
 INSERT INTO works (
     id, type, source, source_id, title, original_title, creators, release_date, runtime_min,

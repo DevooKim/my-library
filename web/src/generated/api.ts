@@ -301,6 +301,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/catalog/series": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get API catalog series
+         * @description Lists the ordered parts (TV seasons or TMDB movie collection) of a catalog item, marked with library membership when already saved.
+         */
+        get: operations["catalog-series"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/events": {
         parameters: {
             query?: never;
@@ -350,6 +370,26 @@ export interface paths {
          * @description Human-readable JSON of every work with its record and tags. Not a restore format; use /api/backup for that.
          */
         get: operations["export-json"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/home/banners": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get API home banners
+         * @description Slides for the home banner. Rule-based slides and pre-generated AI captions rotate on six-hour slots.
+         */
+        get: operations["list-home-banners"];
         put?: never;
         post?: never;
         delete?: never;
@@ -474,6 +514,26 @@ export interface paths {
          * @description Provider items are fetched again on the server; client metadata, URLs and artwork are never stored. Manual works need no keys. Status defaults to done (finished today) with a rating, else wishlist. Returns 201 for a new work, 200 for an active duplicate (unchanged) or a restored work (prior record kept).
          */
         post: operations["register-work"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/works/batch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Post API works batch
+         * @description Registers up to 30 provider items at once (e.g. every season or movie in a series). Already-active items are kept unchanged.
+         */
+        post: operations["batch-register-works"];
         delete?: never;
         options?: never;
         head?: never;
@@ -633,6 +693,26 @@ export interface paths {
         patch: operations["patch-round"];
         trace?: never;
     };
+    "/api/works/{id}/series": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get API works by ID series
+         * @description Lists the ordered parts (TV seasons or TMDB movie collection) of a saved work, with library membership for each part.
+         */
+        get: operations["work-series"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/works/{id}/undo-registration": {
         parameters: {
             query?: never;
@@ -787,6 +867,39 @@ export interface components {
             readonly $schema?: string;
             /** @description Make a new summary even when the input is unchanged (다시 요약). */
             regenerate?: boolean;
+        };
+        BatchRegisterItem: {
+            /** @enum {string} */
+            source: "tmdb" | "youtube" | "kakao" | "naver";
+            sourceId: string;
+            /** @enum {string} */
+            type: "movie" | "tv" | "youtube" | "book";
+        };
+        BatchRegisterRequest: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/BatchRegisterRequest.json
+             */
+            readonly $schema?: string;
+            items: components["schemas"]["BatchRegisterItem"][] | null;
+            /** @enum {string} */
+            status?: "wishlist" | "in_progress" | "done" | "dropped";
+        };
+        BatchRegisterResult: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/BatchRegisterResult.json
+             */
+            readonly $schema?: string;
+            /** Format: int64 */
+            createdCount: number;
+            /** Format: int64 */
+            failedCount: number;
+            /** Format: int64 */
+            skippedCount: number;
+            works: components["schemas"]["Work"][];
         };
         CatalogDetail: {
             /**
@@ -1095,6 +1208,42 @@ export interface components {
              */
             readonly $schema?: string;
             status: string;
+        };
+        HomeBanner: {
+            backdropUrl?: string;
+            color: string;
+            eyebrow: string;
+            id: string;
+            /** @enum {string} */
+            kind: "recent" | "in_progress" | "wishlist" | "favorite" | "anniversary" | "ai_pick" | "ai_revisit" | "ai_note";
+            meta?: string;
+            note?: string;
+            posterUrl?: string;
+            /** Format: int64 */
+            rating?: number;
+            /** @enum {string} */
+            source: "rule" | "ai";
+            target: components["schemas"]["HomeBannerTarget"];
+            title: string;
+        };
+        HomeBannerSet: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/HomeBannerSet.json
+             */
+            readonly $schema?: string;
+            aiSourced: boolean;
+            items: components["schemas"]["HomeBanner"][];
+            /** @description Local date and six-hour slot, for example 2026-12-07T12. */
+            slot: string;
+        };
+        HomeBannerTarget: {
+            /** @enum {string} */
+            kind: "work" | "stats" | "curator";
+            /** @description YYYY-MM for kind stats. */
+            period?: string;
+            workId?: string;
         };
         ImportReport: {
             /**
@@ -1569,6 +1718,33 @@ export interface components {
             items: components["schemas"]["SearchItem"][];
             /** @enum {string} */
             mode: "text" | "youtube";
+        };
+        SeriesItem: {
+            current: boolean;
+            previewUrl?: string;
+            /** Format: int64 */
+            rating?: number;
+            /** Format: date */
+            releaseDate?: string;
+            /** @enum {string} */
+            source: "tmdb" | "youtube" | "kakao" | "naver";
+            sourceId: string;
+            /** @enum {string} */
+            status?: "wishlist" | "in_progress" | "done" | "dropped";
+            title: string;
+            /** @enum {string} */
+            type: "movie" | "tv" | "youtube" | "book";
+            workId?: string;
+        };
+        SeriesResult: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/SeriesResult.json
+             */
+            readonly $schema?: string;
+            items: components["schemas"]["SeriesItem"][];
+            title: string;
         };
         SessionStatus: {
             /**
@@ -2593,6 +2769,57 @@ export interface operations {
             };
         };
     };
+    "catalog-series": {
+        parameters: {
+            query: {
+                type: "movie" | "tv" | "youtube" | "book";
+                source: "tmdb" | "youtube" | "kakao" | "naver";
+                sourceId: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SeriesResult"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     events: {
         parameters: {
             query?: never;
@@ -2694,6 +2921,45 @@ export interface operations {
             };
             /** @description Error */
             default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-home-banners": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeBannerSet"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3102,6 +3368,75 @@ export interface operations {
             };
             /** @description Service Unavailable */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "batch-register-works": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BatchRegisterRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchRegisterResult"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3803,6 +4138,55 @@ export interface operations {
             };
             /** @description Unsupported Media Type */
             415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "work-series": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SeriesResult"];
+                };
+            };
+            /** @description Not Found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -59,8 +59,12 @@ type work struct {
 	EpisodeRuntime []int64  `json:"episode_run_time"`
 	CreatedBy      []person `json:"created_by"`
 	Genres         []struct{ Name string }
-	Credits        credits
-	Seasons        []season `json:"seasons"`
+	Credits             credits
+	Seasons             []season `json:"seasons"`
+	BelongsToCollection *struct {
+		ID   int64  `json:"id"`
+		Name string `json:"name"`
+	} `json:"belongs_to_collection"`
 }
 
 // season is one entry of a TV series' seasons list (season 0 is specials).
@@ -101,6 +105,78 @@ func (c *Client) Seasons(ctx context.Context, seriesID string) ([]catalog.Search
 		return nil, err
 	}
 	return w.seasonList(), nil
+}
+
+// Series returns the ordered parts of a TV show (regular seasons) or a movie
+// collection. Returns an empty Series when the work is standalone (<= 1 part).
+func (c *Client) Series(ctx context.Context, kind, sourceID string) (catalog.Series, error) {
+	switch kind {
+	case catalog.TV:
+		seriesID := sourceID
+		if s, _, ok := parseSeasonID(sourceID); ok {
+			seriesID = s
+		}
+		if !numericID(seriesID) {
+			return catalog.Series{}, catalog.ErrInvalidInput
+		}
+		var w work
+		if err := c.get(ctx, "/tv/"+seriesID, url.Values{}, &w); err != nil {
+			return catalog.Series{}, err
+		}
+		seasons := w.seasonList()
+		if len(seasons) <= 1 {
+			return catalog.Series{}, nil
+		}
+		return catalog.Series{ID: "tv:" + seriesID, Title: w.Name, Items: seasons}, nil
+	case catalog.Movie:
+		if !numericID(sourceID) {
+			return catalog.Series{}, catalog.ErrInvalidInput
+		}
+		var w work
+		if err := c.get(ctx, "/movie/"+sourceID, url.Values{}, &w); err != nil {
+			return catalog.Series{}, err
+		}
+		if w.BelongsToCollection == nil || w.BelongsToCollection.ID <= 0 {
+			return catalog.Series{}, nil
+		}
+		var col struct {
+			ID    int64  `json:"id"`
+			Name  string `json:"name"`
+			Parts []work `json:"parts"`
+		}
+		if err := c.get(ctx, fmt.Sprintf("/collection/%d", w.BelongsToCollection.ID), url.Values{}, &col); err != nil {
+			return catalog.Series{}, err
+		}
+		parts := make([]work, 0, len(col.Parts))
+		for _, p := range col.Parts {
+			if p.ID > 0 && strings.TrimSpace(p.Title) != "" {
+				parts = append(parts, p)
+			}
+		}
+		if len(parts) <= 1 {
+			return catalog.Series{}, nil
+		}
+		slices.SortStableFunc(parts, func(a, b work) int {
+			da, db := catalog.Date(a.ReleaseDate), catalog.Date(b.ReleaseDate)
+			if da == "" && db != "" {
+				return 1
+			}
+			if da != "" && db == "" {
+				return -1
+			}
+			if c := cmp.Compare(da, db); c != 0 {
+				return c
+			}
+			return cmp.Compare(a.ID, b.ID)
+		})
+		items := make([]catalog.Metadata, 0, len(parts))
+		for _, p := range parts {
+			items = append(items, p.metadata(catalog.Movie))
+		}
+		return catalog.Series{ID: fmt.Sprintf("collection:%d", col.ID), Title: col.Name, Items: items}, nil
+	default:
+		return catalog.Series{}, catalog.ErrInvalidInput
+	}
 }
 
 // SeasonCreditsTimeout bounds the extra season credits call during Detail. A

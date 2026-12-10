@@ -1,10 +1,10 @@
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { Command } from 'cmdk'
-import { ChevronDown, PenLine, Search, Sparkles, X } from 'lucide-react'
+import { ChevronDown, Layers, PenLine, Search, Sparkles, X } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { KeyboardEvent, RefObject, SyntheticEvent } from 'react'
-import { aiStatusQuery, ApiError, quickParse, registerWork, requestKey, searchQuery, undoRegistration, workQuery, worksQuery } from './api'
+import { aiStatusQuery, ApiError, batchRegisterWorks, quickParse, registerWork, requestKey, searchQuery, undoRegistration, workQuery, worksQuery } from './api'
 import type { RegisterRequest, SearchFailure, SearchItem, Work } from './api'
 import { ArtLayer } from './artwork'
 import { Stars } from './detail'
@@ -425,6 +425,7 @@ export function QuickAdd() {
       if (!client.getQueryData(worksQuery.queryKey)) void client.invalidateQueries({ queryKey: worksQuery.queryKey })
       for (const { work } of fresh) client.setQueryData(workQuery(work.id).queryKey, work)
       void client.invalidateQueries({ queryKey: ['search'] })
+      void client.invalidateQueries({ queryKey: ['stats'] })
     }
     setSaving(false)
     if (drafts.some((draft) => !draft.saved)) {
@@ -482,6 +483,7 @@ export function QuickAdd() {
       setToast({ kind: 'existing', work })
     }
     void client.invalidateQueries({ queryKey: ['search'] })
+    if (created || retried) void client.invalidateQueries({ queryKey: ['stats'] })
     hide()
   }
 
@@ -501,6 +503,7 @@ export function QuickAdd() {
     client.setQueryData(worksQuery.queryKey, (list) => list?.filter((item) => item.id !== work.id))
     client.removeQueries({ queryKey: workQuery(work.id).queryKey })
     void client.invalidateQueries({ queryKey: ['search'] })
+    void client.invalidateQueries({ queryKey: ['stats'] })
     setToast({ kind: 'message', text: `‘${work.title}’ 기록을 지웠어요.` })
   }
 
@@ -544,6 +547,57 @@ export function QuickAdd() {
   }
 
   const grouped = groupOrder.map((type) => [type, visible.filter((item) => item.type === type)] as const).filter(([, list]) => list.length)
+  // When search expanded a multi-season TV series, offer one-click batch registration for unregistered seasons.
+  const seriesSeasons = (() => {
+    if (!current || stale) return null
+    const bySeries = new Map<string, SearchItem[]>()
+    for (const item of allItems) {
+      if (item.type !== 'tv' || item.source !== 'tmdb') continue
+      const match = /^(\d+)-s\d+$/.exec(item.sourceId)
+      if (!match?.[1]) continue
+      const list = bySeries.get(match[1]) ?? []
+      list.push(item)
+      bySeries.set(match[1], list)
+    }
+    for (const [, list] of bySeries) {
+      if (list.length < 2) continue
+      const missing = list.filter((item) => !item.workId)
+      if (missing.length < 2) continue
+      const firstTitle = list[0]?.title ?? ''
+      const baseTitle = firstTitle.replace(/\s+시즌\s+\d+$/, '')
+      return { title: baseTitle, items: missing }
+    }
+    return null
+  })()
+  const [batchSaving, setBatchSaving] = useState(false)
+  const saveSeriesBatch = async () => {
+    if (!seriesSeasons || batchSaving) return
+    setBatchSaving(true)
+    try {
+      const res = await batchRegisterWorks({
+        items: seriesSeasons.items.map(({ type, source, sourceId }) => ({ type, source, sourceId })),
+        status: 'wishlist',
+      })
+      for (const work of res.works) client.setQueryData(workQuery(work.id).queryKey, work)
+      void client.invalidateQueries({ queryKey: worksQuery.queryKey })
+      void client.invalidateQueries({ queryKey: ['search'] })
+      void client.invalidateQueries({ queryKey: ['stats'] })
+      void client.invalidateQueries({ queryKey: ['work-series'] })
+      void client.invalidateQueries({ queryKey: ['catalog-series'] })
+      hide()
+      setToast({
+        kind: 'message',
+        text: res.createdCount > 0
+          ? `‘${seriesSeasons.title}’ ${res.createdCount}편을 등록했어요.`
+          : `‘${seriesSeasons.title}’ 시리즈를 등록하지 못했어요.`,
+        error: res.createdCount === 0,
+      })
+    } catch {
+      setToast({ kind: 'message', text: '시리즈를 등록하지 못했어요. 다시 시도해 주세요.', error: true })
+    } finally {
+      setBatchSaving(false)
+    }
+  }
   const failures = current ? result.failures : []
   const showManual = trimmed !== '' && result?.mode !== 'youtube' && !youtube && (current || searchFailed)
   const pickedType = pick ? pick.kind === 'manual' ? pick.type : pick.item.type : 'movie'
@@ -626,6 +680,12 @@ export function QuickAdd() {
                 <ResultRow item={item} />
                 <kbd className="qa-enter" aria-hidden="true">↵</kbd>
               </Command.Item>)}
+              {type === 'tv' && seriesSeasons && <div className="qa-series-bar">
+                <button type="button" className="qa-series-btn" disabled={batchSaving} onClick={() => void saveSeriesBatch()}>
+                  <Layers size={15} aria-hidden="true" />
+                  {batchSaving ? '시리즈 등록 중…' : `‘${seriesSeasons.title}’ ${seriesSeasons.items.length}편 한번에 등록`}
+                </button>
+              </div>}
             </Command.Group>)}
             {!!hiddenCount && <Command.Item value={moreValue} onSelect={() => setMoreFor(trimmed)} className="qa-item qa-more">
               <span className="qa-thumb poster manual" aria-hidden="true"><ChevronDown size={16} /></span>

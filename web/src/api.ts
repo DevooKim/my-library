@@ -83,10 +83,44 @@ export const catalogDetailQuery = (item: Pick<SearchItem, 'type' | 'source' | 's
   },
 })
 
+export type SeriesItem = components['schemas']['SeriesItem']
+export type SeriesResult = Omit<components['schemas']['SeriesResult'], '$schema'>
+export type BatchRegisterRequest = Omit<components['schemas']['BatchRegisterRequest'], '$schema'>
+export type BatchRegisterResult = Omit<components['schemas']['BatchRegisterResult'], '$schema'>
+
+export const workSeriesQuery = (id: string) => queryOptions({
+  queryKey: ['work-series', id],
+  staleTime: 5 * 60_000,
+  retry: false,
+  queryFn: async ({ signal }): Promise<SeriesResult> => {
+    const { data, response } = await api.GET('/api/works/{id}/series', { params: { path: { id } }, signal })
+    if (!data) throw new ApiError(response.status)
+    return { title: data.title, items: Array.isArray(data.items) ? data.items : [] }
+  },
+})
+
+export const catalogSeriesQuery = (item: Pick<SearchItem, 'type' | 'source' | 'sourceId'>) => queryOptions({
+  queryKey: ['catalog-series', item.type, item.source, item.sourceId],
+  staleTime: 5 * 60_000,
+  retry: false,
+  queryFn: async ({ signal }): Promise<SeriesResult> => {
+    const { type, source, sourceId } = item
+    const { data, response } = await api.GET('/api/catalog/series', { params: { query: { type, source, sourceId } }, signal })
+    if (!data) throw new ApiError(response.status)
+    return { title: data.title, items: Array.isArray(data.items) ? data.items : [] }
+  },
+})
+
 export async function registerWork(body: RegisterRequest) {
   const { data, response } = await api.POST('/api/works', { body })
   if (!data) throw new ApiError(response.status)
   return data
+}
+
+export async function batchRegisterWorks(body: BatchRegisterRequest): Promise<BatchRegisterResult> {
+  const { data, response } = await api.POST('/api/works/batch', { body })
+  if (!data) throw new ApiError(response.status)
+  return { ...data, works: Array.isArray(data.works) ? data.works : [] }
 }
 
 export type ImportReport = Omit<components['schemas']['ImportReport'], '$schema'>
@@ -314,6 +348,26 @@ export const aiSuggestionsQuery = queryOptions({
       if (signal.aborted) throw error
       // Cache failures too, so returning immediately doesn't repeatedly retry.
       return defaultSuggestions
+    }
+  },
+})
+
+export type HomeBanner = components['schemas']['HomeBanner']
+export type HomeBannerSet = Omit<components['schemas']['HomeBannerSet'], '$schema'>
+export type HomeBannerTarget = components['schemas']['HomeBannerTarget']
+
+// Slides for the home banner. A failed read is cached as null: the page then builds its own slides from the library.
+export const homeBannersQuery = queryOptions({
+  queryKey: ['home-banners'],
+  retry: false,
+  queryFn: async ({ signal }): Promise<HomeBannerSet | null> => {
+    try {
+      const { data, response } = await api.GET('/api/home/banners', { signal })
+      if (!response.ok || !data || !Array.isArray(data.items)) return null
+      return { items: data.items, slot: data.slot, aiSourced: data.aiSourced === true }
+    } catch (error) {
+      if (signal.aborted) throw error
+      return null
     }
   },
 })

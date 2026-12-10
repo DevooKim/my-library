@@ -36,6 +36,19 @@ type catalogDetailInput struct {
 
 type catalogDetailOutput struct{ Body library.CatalogDetail }
 
+type seriesOutput struct{ Body library.SeriesResult }
+
+type batchRegisterInput struct{ Body library.BatchRegisterRequest }
+
+type BatchRegisterResult struct {
+	Works        []library.Work `json:"works" nullable:"false"`
+	CreatedCount int            `json:"createdCount"`
+	SkippedCount int            `json:"skippedCount"`
+	FailedCount  int            `json:"failedCount"`
+}
+
+type batchRegisterOutput struct{ Body BatchRegisterResult }
+
 type registerInput struct{ Body library.RegisterRequest }
 
 // RegisterResult is the registration response. undoToken is only present for
@@ -145,6 +158,56 @@ func registerMedia(api huma.API, conn *sql.DB, opts Options) {
 		op.OperationID = "catalog-detail"
 		op.Description = "Reads a stored detail if one exists (even if removed), otherwise reads provider metadata without adding a work."
 		op.Errors = []int{400, 404, 422, 502, 503}
+	})
+
+	huma.Get(api, "/api/catalog/series", func(ctx context.Context, in *catalogDetailInput) (*seriesOutput, error) {
+		res, err := library.SeriesForCatalog(ctx, queries, m.providers, in.Type, in.Source, in.SourceID)
+		if err != nil {
+			return nil, libraryError(err)
+		}
+		return &seriesOutput{Body: res}, nil
+	}, func(op *huma.Operation) {
+		op.OperationID = "catalog-series"
+		op.Description = "Lists the ordered parts (TV seasons or TMDB movie collection) of a catalog item, marked with library membership when already saved."
+		op.Errors = []int{400, 422, 500}
+	})
+
+	huma.Get(api, workPath+"/series", func(ctx context.Context, in *WorkPathInput) (*seriesOutput, error) {
+		res, err := library.SeriesForWork(ctx, queries, m.providers, in.ID)
+		switch {
+		case errors.Is(err, library.ErrWorkNotFound):
+			return nil, huma.Error404NotFound("작품을 찾을 수 없어요.")
+		case err != nil:
+			return nil, libraryError(err)
+		}
+		return &seriesOutput{Body: res}, nil
+	}, func(op *huma.Operation) {
+		op.OperationID = "work-series"
+		op.Description = "Lists the ordered parts (TV seasons or TMDB movie collection) of a saved work, with library membership for each part."
+		op.Errors = []int{404, 500}
+	})
+
+	huma.Post(api, "/api/works/batch", func(ctx context.Context, in *batchRegisterInput) (*batchRegisterOutput, error) {
+		res, err := m.registrar.BatchRegister(ctx, in.Body)
+		if err != nil {
+			return nil, registerError(err)
+		}
+		works := make([]library.Work, 0, len(res.Registrations))
+		for _, reg := range res.Registrations {
+			m.created(reg)
+			works = append(works, reg.Work)
+		}
+		return &batchRegisterOutput{Body: BatchRegisterResult{
+			Works:        works,
+			CreatedCount: res.CreatedCount,
+			SkippedCount: res.SkippedCount,
+			FailedCount:  res.FailedCount,
+		}}, nil
+	}, func(op *huma.Operation) {
+		op.OperationID = "batch-register-works"
+		op.Description = "Registers up to 30 provider items at once (e.g. every season or movie in a series). Already-active items are kept unchanged."
+		op.Errors = []int{400, 413, 415, 422, 500}
+		op.MaxBodyBytes = 64 << 10
 	})
 
 	huma.Post(api, "/api/works", func(ctx context.Context, in *registerInput) (*registerOutput, error) {
@@ -302,7 +365,9 @@ func registerError(err error) error {
 }
 
 // serveImage serves one stored artwork file read-only. Names are content
-// hashes, but artwork is behind login, so browsers must not keep it after logout.
+// serveImage serves content-addressed artwork stored under DATA_DIR/images.
+// Filenames are SHA-256 hashes, so authenticated responses can be cached privately
+// as immutable while unauthenticated requests are still rejected with no-store.
 func serveImage(dataDir string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		name, ok := library.ImageName("images/" + chi.URLParam(r, "name"))
@@ -323,7 +388,8 @@ func serveImage(dataDir string) http.HandlerFunc {
 		}
 		w.Header().Set("Content-Type", "image/jpeg")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
+		w.Header().Set("ETag", `"`+name+`"`)
 		http.ServeContent(w, r, "", info.ModTime(), f)
 	}
 }

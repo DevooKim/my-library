@@ -47,8 +47,12 @@ type aiMessagePathInput struct {
 
 func registerCurate(api huma.API, conn *sql.DB, opts Options) {
 	// One curator per server so the taste summary cache lives across requests.
-	c := &library.Curator{DB: conn, LLM: opts.LLM, Providers: opts.Providers}
+	c := opts.Curator
+	if c == nil {
+		c = &library.Curator{DB: conn, LLM: opts.LLM, Providers: opts.Providers}
+	}
 	registerSuggestions(api, c, opts)
+	registerHomeBanners(api, c, opts)
 	huma.Post(api, "/api/ai/curate", func(ctx context.Context, in *curateInput) (*curateOutput, error) {
 		ctx, cancel := context.WithTimeout(ctx, CurateTimeout)
 		defer cancel()

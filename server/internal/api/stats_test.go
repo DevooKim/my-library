@@ -55,6 +55,14 @@ func TestStatsAPI(t *testing.T) {
 	if dec := h.stats("2026-12"); dec.Rounds != 1 || dec.UndatedAllTime != 1 {
 		t.Fatalf("after clearing date = %+v", dec)
 	}
+	if y := h.stats("2026"); y.Rounds != 1 || y.UndatedAllTime != 1 {
+		t.Fatalf("2026 after clearing date = %+v", y)
+	}
+	// Adding a round without a watched date keeps it out of monthly/yearly stats.
+	h.do("POST", "/api/works/"+rated.ID+"/rounds", `{"finishedAt":null,"rating":9}`, 200)
+	if dec := h.stats("2026-12"); dec.Rounds != 1 || dec.UndatedAllTime != 2 {
+		t.Fatalf("after dateless round = %+v", dec)
+	}
 
 	// Empty period: arrays are present, never null.
 	body := string(h.do("GET", "/api/stats?period=2030-02", "", 200))

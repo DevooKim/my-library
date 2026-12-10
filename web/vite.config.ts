@@ -24,9 +24,29 @@ export default defineConfig(({ mode }) => ({
     workbox: {
       globPatterns: ['**/*.{html,js,css,woff2,svg,png,webmanifest}'],
       globIgnores: ['dev-seed/**'],
-      // Personal replies (API, artwork, exports) never go into a shared cache; only the app shell is precached.
+      // Only app shell is precached; authenticated content-addressed images use runtime CacheFirst and are cleared on sign-out.
       navigateFallbackDenylist: [/^\/(?:api|healthz|openapi|docs|schemas)(?:[/.]|$)/],
       cleanupOutdatedCaches: true,
+      runtimeCaching: [
+        {
+          urlPattern: ({ url, request }) => request.method === 'GET' && url.pathname.startsWith('/api/images/'),
+          handler: 'CacheFirst',
+          options: {
+            cacheName: 'library-images',
+            cacheableResponse: { statuses: [200] },
+            expiration: { maxEntries: 600, maxAgeSeconds: 60 * 60 * 24 * 90, purgeOnQuotaError: true },
+          },
+        },
+        {
+          urlPattern: ({ url, request }) => request.method === 'GET' && url.pathname.startsWith('/api/catalog/posters/'),
+          handler: 'CacheFirst',
+          options: {
+            cacheName: 'library-catalog-posters',
+            cacheableResponse: { statuses: [200] },
+            expiration: { maxEntries: 300, maxAgeSeconds: 60 * 60 * 24 * 14, purgeOnQuotaError: true },
+          },
+        },
+      ],
     },
   })],
   server: {

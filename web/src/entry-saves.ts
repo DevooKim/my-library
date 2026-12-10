@@ -68,6 +68,8 @@ async function sendHead(client: QueryClient, id: string) {
   if (!client.getQueryData(listKey)) void client.invalidateQueries({ queryKey: listKey })
   if (changedMembership) {
     void client.invalidateQueries({ queryKey: ['search'] })
+  }
+  if (changedMembership || patch.status !== undefined || patch.rating !== undefined || patch.platform !== undefined || patch.finishedAt !== undefined) {
     void client.invalidateQueries({ queryKey: ['stats'] })
   }
   // Round 1 follows the entry on the server.

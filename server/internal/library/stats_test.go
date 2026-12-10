@@ -232,3 +232,58 @@ func TestStatsPeriod(t *testing.T) {
 		t.Fatalf("empty = %+v", empty)
 	}
 }
+
+func TestStatsUsesWatchedDateOnlyAndExcludesUndated(t *testing.T) {
+	f := newStatsFixture(t)
+	s := &StatsReader{DB: f.conn}
+	ctx := t.Context()
+
+	// Created and updated in 2026-12, released in 2024-01, started in 2026-11, watched in 2025-07.
+	watchedPast := f.work("movie", 110, nil, nil, nil, nil)
+	if _, err := f.conn.Exec(`UPDATE works SET release_date = '2024-01-10', created_at = '2026-12-08T00:00:00.000Z', updated_at = '2026-12-08T00:00:00.000Z' WHERE id = ?`, watchedPast); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.conn.Exec(`UPDATE entries SET status = 'done', rating = 9, started_at = '2026-11-01', finished_at = '2025-07-15', created_at = '2026-12-08T00:00:00.000Z', updated_at = '2026-12-08T00:00:00.000Z' WHERE work_id = ?`, watchedPast); err != nil {
+		t.Fatal(err)
+	}
+
+	// Done work created in 2026-12 with no watched date (NULL) and another with blank finished_at.
+	noDate := f.work("movie", 100, nil, nil, nil, nil)
+	if _, err := f.conn.Exec(`UPDATE entries SET status = 'done', rating = 8, started_at = '2026-12-01', finished_at = NULL, created_at = '2026-12-08T00:00:00.000Z', updated_at = '2026-12-08T00:00:00.000Z' WHERE work_id = ?`, noDate); err != nil {
+		t.Fatal(err)
+	}
+	blankDate := f.work("movie", 95, nil, nil, nil, nil)
+	f.round(blankDate, 1, "", 7, nil)
+
+	// Creation month/year must not count any of them.
+	dec2026, err := s.Period(ctx, mustMonth(t, 2026, 12))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dec2026.Rounds != 0 || dec2026.Works != 0 || dec2026.UndatedAllTime != 2 {
+		t.Fatalf("2026-12 = %+v; want 0 rounds, 2 undated", dec2026)
+	}
+	y2026, err := s.Period(ctx, Period{Unit: PeriodYear, Year: 2026})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if y2026.Rounds != 0 || y2026.UndatedAllTime != 2 {
+		t.Fatalf("2026 = %+v; want 0 rounds, 2 undated", y2026)
+	}
+
+	// Watched month and year count only the round with finished_at = 2025-07-15.
+	jul2025, err := s.Period(ctx, mustMonth(t, 2025, 7))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if jul2025.Rounds != 1 || jul2025.Works != 1 || jul2025.Trend[14] != (TrendBucket{"2025-07-15", 1}) || jul2025.UndatedAllTime != 2 {
+		t.Fatalf("2025-07 = %+v", jul2025)
+	}
+	y2025, err := s.Period(ctx, Period{Unit: PeriodYear, Year: 2025})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if y2025.Rounds != 1 || y2025.Trend[6] != (TrendBucket{"2025-07", 1}) || y2025.UndatedAllTime != 2 {
+		t.Fatalf("2025 = %+v", y2025)
+	}
+}

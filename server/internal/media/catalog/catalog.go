@@ -98,3 +98,10 @@ type Watch struct {
 	Scope     string // WatchScopeTitle or WatchScopeSeries
 	Providers []WatchProvider
 }
+
+// Series groups related parts of a TV show (seasons) or a movie collection.
+type Series struct {
+	ID    string
+	Title string
+	Items []Metadata
+}

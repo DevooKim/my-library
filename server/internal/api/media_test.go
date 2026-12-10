@@ -478,7 +478,8 @@ func TestImageJobEventsAndServing(t *testing.T) {
 	img := httptest.NewRecorder()
 	h.handler.ServeHTTP(img, httptest.NewRequest("GET", "/api/images/"+name, nil))
 	if img.Code != 200 || img.Body.String() != string(jpeg) || img.Header().Get("Content-Type") != "image/jpeg" ||
-		img.Header().Get("Cache-Control") != "no-store" || img.Header().Get("X-Content-Type-Options") != "nosniff" {
+		img.Header().Get("Cache-Control") != "private, max-age=31536000, immutable" || img.Header().Get("ETag") != `"`+name+`"` ||
+		img.Header().Get("X-Content-Type-Options") != "nosniff" {
 		t.Fatalf("image response %d %v", img.Code, img.Header())
 	}
 	for _, bad := range []string{"/api/images/" + strings.Repeat("cd", 32) + ".jpg", "/api/images/..%2Fsecret.txt",

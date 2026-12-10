@@ -3,15 +3,16 @@ import {
 } from '@tanstack/react-router'
 import type { RouterHistory } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, ArrowRight, LibraryBig, Plus, Sparkles } from 'lucide-react'
+import { ArrowLeft, ArrowRight, LibraryBig, Plus } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { AccountMenu, BackupPage, LoginPage, OfflineBanner, ServerNeeded } from './account'
 import { ApiError, catalogDetailQuery } from './api'
-import { ArtLayer, artworkColor, GalleryWall, RatingMark, WorkCard } from './artwork'
+import { GalleryWall, WorkCard } from './artwork'
 import { CuratorPage } from './curator'
 import { CatalogDetails, WorkDetails } from './detail'
 import { useWorkEvents } from './events'
+import { HomeBanner } from './home-banner'
 import { useExpiryWatch, useResetWhenSignedOut, useSession } from './session'
 import { isMac, openQuickAdd, QuickAdd } from './quick-add'
 import { SettingsPage, useSettings } from './settings'
@@ -136,18 +137,7 @@ function Home() {
   const works = filterWorks(data, 'all')
   const featured = works[0]
   return <>
-    {featured ? <section className="hero" style={artworkColor(featured)} aria-labelledby="hero-title">
-      <div className="hero-backdrop"><ArtLayer url={featured.backdropUrl || featured.posterUrl} className="hero-fill" eager /></div>
-      <div className="shell hero-content">
-        <p className="eyebrow">최근 기록</p>
-        <h1 id="hero-title"><Link to="/works/$id" params={{ id: featured.id }} state={{ fromApp: true }}>{featured.title}</Link></h1>
-        <div className="hero-meta">
-          <span>{[featured.releaseDate?.slice(0, 4), ...featured.creators].filter(Boolean).join(' · ')}</span>
-          <RatingMark rating={featured.rating} />
-        </div>
-        <Link to="/curator" className="hero-curator"><Sparkles size={15} aria-hidden="true" />뭘 볼까? AI에게 묻기</Link>
-      </div>
-    </section> : <div className="shell page-message"><h1>홈</h1><Empty message="아직 작품이 없어요." /></div>}
+    {featured ? <HomeBanner works={works} /> : <div className="shell page-message"><h1>홈</h1><Empty message="아직 작품이 없어요." /></div>}
     {featured && <div className="shell home-shelves">
       <Shelf title="보는 중" items={works.filter((work) => work.status === 'in_progress')} shape="landscape" scope="watching" />
       <Shelf title="찜 목록" items={works.filter((work) => work.status === 'wishlist')} shape="landscape" scope="wishlist" />

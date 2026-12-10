@@ -120,6 +120,64 @@ func (q *Queries) FindRoundByRequest(ctx context.Context, arg FindRoundByRequest
 	return number, err
 }
 
+const findTVSeriesWorks = `-- name: FindTVSeriesWorks :many
+SELECT w.id, w.type, w.source, w.source_id, w.title, w.release_date, w.poster_path, e.status, e.rating
+FROM works w JOIN entries e ON e.work_id = w.id
+WHERE w.removed_at IS NULL AND w.type = 'tv' AND w.source = 'tmdb'
+    AND (w.source_id = ?1 OR substr(w.source_id, 1, length(?2)) = ?2)
+ORDER BY w.release_date IS NULL, w.release_date, w.source_id
+`
+
+type FindTVSeriesWorksParams struct {
+	SeriesID     string
+	SeasonPrefix interface{}
+}
+
+type FindTVSeriesWorksRow struct {
+	ID          string
+	Type        string
+	Source      string
+	SourceID    string
+	Title       string
+	ReleaseDate *string
+	PosterPath  *string
+	Status      string
+	Rating      *int64
+}
+
+func (q *Queries) FindTVSeriesWorks(ctx context.Context, arg FindTVSeriesWorksParams) ([]FindTVSeriesWorksRow, error) {
+	rows, err := q.db.QueryContext(ctx, findTVSeriesWorks, arg.SeriesID, arg.SeasonPrefix)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FindTVSeriesWorksRow
+	for rows.Next() {
+		var i FindTVSeriesWorksRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Type,
+			&i.Source,
+			&i.SourceID,
+			&i.Title,
+			&i.ReleaseDate,
+			&i.PosterPath,
+			&i.Status,
+			&i.Rating,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const findWorkBySource = `-- name: FindWorkBySource :one
 SELECT id FROM works WHERE source = ? AND source_id = ?
 `
@@ -166,6 +224,73 @@ func (q *Queries) FindWorksBySourceIDs(ctx context.Context, sourceIds []string) 
 	for rows.Next() {
 		var i FindWorksBySourceIDsRow
 		if err := rows.Scan(&i.ID, &i.Source, &i.SourceID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const findWorksWithEntriesBySourceIDs = `-- name: FindWorksWithEntriesBySourceIDs :many
+SELECT w.id, w.type, w.source, w.source_id, w.title, w.release_date, w.poster_path, e.status, e.rating
+FROM works w JOIN entries e ON e.work_id = w.id
+WHERE w.removed_at IS NULL AND w.source = ?1 AND w.source_id IN (/*SLICE:source_ids*/?)
+`
+
+type FindWorksWithEntriesBySourceIDsParams struct {
+	Source    string
+	SourceIds []string
+}
+
+type FindWorksWithEntriesBySourceIDsRow struct {
+	ID          string
+	Type        string
+	Source      string
+	SourceID    string
+	Title       string
+	ReleaseDate *string
+	PosterPath  *string
+	Status      string
+	Rating      *int64
+}
+
+func (q *Queries) FindWorksWithEntriesBySourceIDs(ctx context.Context, arg FindWorksWithEntriesBySourceIDsParams) ([]FindWorksWithEntriesBySourceIDsRow, error) {
+	query := findWorksWithEntriesBySourceIDs
+	var queryParams []interface{}
+	queryParams = append(queryParams, arg.Source)
+	if len(arg.SourceIds) > 0 {
+		for _, v := range arg.SourceIds {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:source_ids*/?", strings.Repeat(",?", len(arg.SourceIds))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:source_ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FindWorksWithEntriesBySourceIDsRow
+	for rows.Next() {
+		var i FindWorksWithEntriesBySourceIDsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Type,
+			&i.Source,
+			&i.SourceID,
+			&i.Title,
+			&i.ReleaseDate,
+			&i.PosterPath,
+			&i.Status,
+			&i.Rating,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

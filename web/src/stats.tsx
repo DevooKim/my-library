@@ -95,7 +95,7 @@ function StatsBody({ stats }: { stats: Stats }) {
       <div><dt>책</dt><dd>{count(stats.pages)}<small>쪽</small></dd>
         <dd className="stats-sub">{stats.pagesUnknown > 0 ? `쪽수 모르는 ${count(stats.pagesUnknown)}회차 빼고` : '회차마다 쪽수 합산'}</dd></div>
     </dl>
-    <p className="stats-note">회차 기준이에요. 같은 작품을 두 번 보면 두 번 세요.</p>
+    <p className="stats-note">본 날짜(완료일)와 회차 기준이에요. 같은 작품을 두 번 보면 두 번 세요.</p>
     {undated}
 
     <Section title="종류별">

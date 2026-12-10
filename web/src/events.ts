@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import type { QueryClient } from '@tanstack/react-query'
 import { useEffect } from 'react'
-import { aiSummaryQuery, platformsQuery, settingsQuery, workQuery, worksQuery } from './api'
+import { aiSummaryQuery, homeBannersQuery, platformsQuery, settingsQuery, workQuery, worksQuery } from './api'
 import { fetchSession, notifyUnauthorized } from './auth'
 import type { WorkEvent } from './api'
 
@@ -57,31 +57,40 @@ export function applyWorkEvent(client: QueryClient, event: WorkEvent) {
     client.removeQueries({ queryKey: detailKey })
     client.removeQueries({ queryKey: summaryKey })
     client.setQueryData(worksQuery.queryKey, (list) => list?.filter((work) => work.id !== event.workId))
+    void client.invalidateQueries({ queryKey: homeBannersQuery.queryKey })
     void client.invalidateQueries({ queryKey: ['catalog-detail'] })
+    void client.invalidateQueries({ queryKey: ['stats'] })
     return
   }
   if (event.change === 'membership') {
     void client.invalidateQueries({ queryKey: worksQuery.queryKey })
+    void client.invalidateQueries({ queryKey: homeBannersQuery.queryKey })
     void client.invalidateQueries({ queryKey: detailKey })
     void client.invalidateQueries({ queryKey: ['search'] })
     void client.invalidateQueries({ queryKey: ['stats'] })
     void client.invalidateQueries({ queryKey: ['catalog-detail'] })
     return
   }
-  if (event.change === 'created') void client.invalidateQueries({ queryKey: ['catalog-detail'] })
+  if (event.change === 'created') {
+    void client.invalidateQueries({ queryKey: ['catalog-detail'] })
+    void client.invalidateQueries({ queryKey: ['stats'] })
+  }
   if (event.change === 'image' && event.imageStatus !== 'done') return
   if (event.change === 'metadata') {
     // A backfill sends many of these; join a list fetch in flight instead of restarting it.
     void client.invalidateQueries({ queryKey: worksQuery.queryKey }, { cancelRefetch: false })
+    void client.invalidateQueries({ queryKey: homeBannersQuery.queryKey }, { cancelRefetch: false })
     void client.invalidateQueries({ queryKey: detailKey })
     return
   }
   void client.invalidateQueries({ queryKey: worksQuery.queryKey })
+  void client.invalidateQueries({ queryKey: homeBannersQuery.queryKey })
   if (event.change === 'image') void client.invalidateQueries({ queryKey: detailKey })
 }
 
 function refetchAll(client: QueryClient) {
   void client.invalidateQueries({ queryKey: worksQuery.queryKey })
+  void client.invalidateQueries({ queryKey: homeBannersQuery.queryKey })
   void client.invalidateQueries({ queryKey: ['work'] })
   void client.invalidateQueries({ queryKey: ['ai-summary'] })
   void client.invalidateQueries({ queryKey: ['catalog-detail'] })

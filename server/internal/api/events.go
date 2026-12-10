@@ -33,10 +33,26 @@ const (
 // Hub fans out events to SSE subscribers without ever blocking the publisher.
 // A subscriber that falls behind loses events rather than stalling the worker.
 type Hub struct {
-	mu              sync.Mutex
-	subs            map[chan WorkEvent]struct{}
-	closed          bool
-	stopSuggestions func()
+	mu        sync.Mutex
+	subs      map[chan WorkEvent]struct{}
+	closed    bool
+	stopHooks []func()
+}
+
+// onClose runs fn when the hub closes (at once if it already has).
+func (h *Hub) onClose(fn func()) {
+	if h == nil || fn == nil {
+		return
+	}
+	h.mu.Lock()
+	closed := h.closed
+	if !closed {
+		h.stopHooks = append(h.stopHooks, fn)
+	}
+	h.mu.Unlock()
+	if closed {
+		fn()
+	}
 }
 
 func NewHub() *Hub { return &Hub{subs: map[chan WorkEvent]struct{}{}} }
@@ -100,9 +116,10 @@ func (h *Hub) Close() {
 		delete(h.subs, ch)
 		close(ch)
 	}
-	stop := h.stopSuggestions
+	hooks := h.stopHooks
+	h.stopHooks = nil
 	h.mu.Unlock()
-	if stop != nil {
+	for _, stop := range hooks {
 		stop()
 	}
 }

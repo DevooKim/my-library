@@ -43,6 +43,12 @@ type Options struct {
 	// Reports makes and lists AI reports. Share the scheduler's instance so
 	// both use one lock; nil builds one from the connection and LLM.
 	Reports *library.Reporter
+	// Curator is shared with HomeBanners when the server runs the banner scheduler;
+	// nil builds one from the connection, LLM and providers.
+	Curator *library.Curator
+	// HomeBanners serves and pre-generates home banner slides. Share the
+	// scheduler's instance so both use one lock; nil builds one from Curator.
+	HomeBanners *library.HomeBanners
 	// LinkFetcher reads shared pages for POST /api/works/from-link. nil skips
 	// page reads (tests inject a mock; main wires the SSRF-safe linkmeta fetcher).
 	LinkFetcher library.LinkFetcher
@@ -50,6 +56,8 @@ type Options struct {
 	Now func() time.Time
 	// SuggestionsLoc sets the daily rollover timezone; nil is time.Local.
 	SuggestionsLoc *time.Location
+	// BannerLoc sets the home banner's day and time slots; nil uses SuggestionsLoc, then time.Local.
+	BannerLoc *time.Location
 }
 
 // OpenAPI builds the same contract as the HTTP server without opening a database.
@@ -124,6 +132,11 @@ func New(dist fs.FS, conn *sql.DB, opts Options) http.Handler {
 		}
 		info, err := fs.Stat(dist, name)
 		if err == nil && !info.IsDir() {
+			if strings.HasPrefix(name, "assets/") || strings.HasPrefix(name, "fonts/") {
+				w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+			} else if name == "index.html" || name == "sw.js" || name == "manifest.webmanifest" {
+				w.Header().Set("Cache-Control", "no-cache")
+			}
 			http.FileServerFS(dist).ServeHTTP(w, req)
 			return
 		}
@@ -160,6 +173,13 @@ func catalogPoster(thumbnail func(context.Context, string) ([]byte, error)) http
 		data, err := thumbnail(ctx, "https://image.tmdb.org/t/p/w185/"+name)
 		if err != nil {
 			http.NotFound(w, req)
+			return
+		}
+		etag := `"` + name + `"`
+		w.Header().Set("Cache-Control", "private, max-age=604800")
+		w.Header().Set("ETag", etag)
+		if req.Header.Get("If-None-Match") == etag {
+			w.WriteHeader(http.StatusNotModified)
 			return
 		}
 		w.Header().Set("Content-Type", "image/jpeg")

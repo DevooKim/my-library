@@ -6,23 +6,32 @@ import type { Session } from './auth'
 import { dropEntrySaves } from './entry-saves'
 
 const legacyApiCache = 'library-api'
+const privateCaches = ['library-images', 'library-catalog-posters']
 
-// Steps 1-5 cached API replies (records, artwork) in the shared service-worker cache. Remove it for good.
+// Steps 1-5 cached API replies in the shared service-worker cache. Remove it for good.
 export async function dropApiCache() {
   try {
     if (typeof caches !== 'undefined') await caches.delete(legacyApiCache)
   } catch { /* cache storage may be blocked */ }
 }
 
+// Signed-out browsers must not keep cached personal artwork.
+export async function dropPrivateCaches() {
+  try {
+    if (typeof caches === 'undefined') return
+    await Promise.all([legacyApiCache, ...privateCaches].map((name) => caches.delete(name)))
+  } catch { /* cache storage may be blocked */ }
+}
+
 const notSession = (query: { queryKey: readonly unknown[] }) => query.queryKey[0] !== sessionQuery.queryKey[0]
 
-// Everything personal goes: cached records, search results, unsent edits. Event streams and the
-// quick-add sheet live in components that only mount while signed in, so they close on their own.
+// Everything personal goes: cached records, search results, unsent edits, and artwork caches. Event
+// streams and the quick-add sheet live in components that only mount while signed in, so they close on their own.
 export function resetPrivateState(client: QueryClient) {
   dropEntrySaves(client)
   void client.cancelQueries({ predicate: notSession })
   client.removeQueries({ predicate: notSession })
-  void dropApiCache()
+  void dropPrivateCaches()
 }
 
 // Only flips the session. The signed-in screens unmount first, then Root clears the data; clearing

@@ -21,7 +21,7 @@ const localImage = (url?: string) => url?.startsWith('/') && !url.startsWith('//
 export function ArtLayer({ url, className = '', eager = false, onError }: { url?: string; className?: string; eager?: boolean; onError?: () => void }) {
   const src = localImage(url)
   return <div className={`art-layer ${className}`} aria-hidden="true">
-    {src && <img key={src} src={src} alt="" decoding="async" loading={eager ? 'eager' : 'lazy'} onError={(event) => { event.currentTarget.hidden = true; onError?.() }} />}
+    {src && <img key={src} src={src} alt="" decoding="async" loading={eager ? 'eager' : 'lazy'} fetchPriority={eager ? 'high' : undefined} onError={(event) => { event.currentTarget.hidden = true; onError?.() }} />}
   </div>
 }
 

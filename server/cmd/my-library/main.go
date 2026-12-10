@@ -169,6 +169,9 @@ func run() error {
 	// unconfigured AI makes every tick a no-op; nothing blocks startup.
 	reports := &library.Reporter{DB: conn, LLM: ai, Loc: time.Local}
 	reportsDone := make(chan struct{})
+	curator := &library.Curator{DB: conn, LLM: ai, Providers: providers}
+	banners := library.NewHomeBanners(curator, nil, time.Local)
+	bannersDone := make(chan struct{})
 	workerCtx, stopWorker := context.WithCancel(ctx)
 	workerDone := make(chan struct{})
 	go func() {
@@ -181,16 +184,20 @@ func run() error {
 		defer close(reportsDone)
 		reports.Run(workerCtx)
 	}()
+	go func() {
+		defer close(bannersDone)
+		banners.Run(workerCtx)
+	}()
 	// Everything that can still write to the database stops here, before the
 	// deferred conn.Close. The HTTP shutdown hook runs hub.Close on its own
 	// goroutine and is not awaited, so it cannot be the only place that waits.
-	defer stopBackground(stopWorker, hub.Close, workerDone, reportsDone)
+	defer stopBackground(stopWorker, hub.Close, workerDone, reportsDone, bannersDone)
 
 	server := &http.Server{
 		Addr: ":" + port,
 		Handler: api.New(dist, conn, api.Options{
 			Auth: guard, DataDir: dataDir, Providers: providers, Hub: hub, Wake: queue.Wake, LLM: ai, AISummaries: summaries,
-			Reports: reports, LinkFetcher: linkmeta.New(),
+			Reports: reports, Curator: curator, HomeBanners: banners, LinkFetcher: linkmeta.New(),
 		}),
 		ReadHeaderTimeout: 5 * time.Second,
 		IdleTimeout:       60 * time.Second,

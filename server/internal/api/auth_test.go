@@ -169,7 +169,7 @@ func TestNilAuthFailsClosed(t *testing.T) {
 	}
 }
 
-func TestImageIsNotCached(t *testing.T) {
+func TestImageCacheHeaders(t *testing.T) {
 	dataDir := t.TempDir()
 	name := strings.Repeat("b", 64) + ".jpg"
 	if err := writeFile(filepath.Join(dataDir, "images", name), []byte("jpeg")); err != nil {
@@ -178,7 +178,14 @@ func TestImageIsNotCached(t *testing.T) {
 	h := authed(t, fstest.MapFS{}, nil, Options{DataDir: dataDir})
 	resp := httptest.NewRecorder()
 	h.ServeHTTP(resp, httptest.NewRequest("GET", "/api/images/"+name, nil))
-	if resp.Code != 200 || resp.Header().Get("Cache-Control") != "no-store" {
-		t.Fatalf("image: %d %q", resp.Code, resp.Header().Get("Cache-Control"))
+	if resp.Code != 200 || resp.Header().Get("Cache-Control") != "private, max-age=31536000, immutable" || resp.Header().Get("ETag") != `"`+name+`"` {
+		t.Fatalf("image: %d cc=%q etag=%q", resp.Code, resp.Header().Get("Cache-Control"), resp.Header().Get("ETag"))
+	}
+	req304 := httptest.NewRequest("GET", "/api/images/"+name, nil)
+	req304.Header.Set("If-None-Match", `"`+name+`"`)
+	resp304 := httptest.NewRecorder()
+	h.ServeHTTP(resp304, req304)
+	if resp304.Code != http.StatusNotModified {
+		t.Fatalf("image 304: %d", resp304.Code)
 	}
 }
