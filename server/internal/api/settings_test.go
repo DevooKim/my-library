@@ -41,6 +41,12 @@ func TestSettingsAPI(t *testing.T) {
 	if got := h.settings("PATCH", `{"alwaysTitles":true}`, 200); got != (library.Settings{LibraryLayout: "b", AlwaysTitles: true}) {
 		t.Fatalf("patch titles = %+v", got)
 	}
+	if got := h.settings("PATCH", `{"groupSeries":true}`, 200); got != (library.Settings{LibraryLayout: "b", AlwaysTitles: true, GroupSeries: true}) {
+		t.Fatalf("patch groupSeries = %+v", got)
+	}
+	if got := h.settings("PATCH", `{"groupSeries":false}`, 200); got != (library.Settings{LibraryLayout: "b", AlwaysTitles: true, GroupSeries: false}) {
+		t.Fatalf("patch groupSeries off = %+v", got)
+	}
 	if got := h.settings("PATCH", `{}`, 200); got != (library.Settings{LibraryLayout: "b", AlwaysTitles: true}) {
 		t.Fatalf("empty patch = %+v", got)
 	}
@@ -56,7 +62,7 @@ func TestSettingsAPI(t *testing.T) {
 	// Invalid values, null, wrong types and unknown keys are refused without changing anything.
 	for _, body := range []string{
 		`{"libraryLayout":"c"}`, `{"libraryLayout":"A"}`, `{"libraryLayout":""}`, `{"libraryLayout":null}`, `{"libraryLayout":1}`,
-		`{"alwaysTitles":null}`, `{"alwaysTitles":"true"}`, `{"alwaysTitles":1}`, `{"layout":"b"}`, `[]`, `"b"`,
+		`{"alwaysTitles":null}`, `{"alwaysTitles":"true"}`, `{"alwaysTitles":1}`, `{"groupSeries":null}`, `{"groupSeries":"true"}`, `{"layout":"b"}`, `[]`, `"b"`,
 	} {
 		h.do("PATCH", "/api/settings", body, 422)
 	}

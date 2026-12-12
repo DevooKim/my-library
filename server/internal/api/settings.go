@@ -19,6 +19,7 @@ type settingsOutput struct {
 type SettingsPatch struct {
 	LibraryLayout patchField[string] `json:"libraryLayout" required:"false" enum:"a,b"`
 	AlwaysTitles  patchField[bool]   `json:"alwaysTitles" required:"false"`
+	GroupSeries   patchField[bool]   `json:"groupSeries" required:"false"`
 }
 
 type settingsPatchInput struct {
@@ -34,16 +35,16 @@ func registerSettings(api huma.API, conn *sql.DB, hub *Hub) {
 		return &settingsOutput{Body: s}, nil
 	}, func(op *huma.Operation) {
 		op.OperationID = "get-settings"
-		op.Description = "Account settings shared by every signed-in device. Defaults (libraryLayout a, alwaysTitles false) until changed."
+		op.Description = "Account settings shared by every signed-in device. Defaults (libraryLayout a, alwaysTitles false, groupSeries false) until changed."
 		op.Errors = []int{500}
 	})
 
 	huma.Patch(api, "/api/settings", func(ctx context.Context, in *settingsPatchInput) (*settingsOutput, error) {
 		p := in.Body
-		if (p.LibraryLayout.present && p.LibraryLayout.value == nil) || (p.AlwaysTitles.present && p.AlwaysTitles.value == nil) {
+		if (p.LibraryLayout.present && p.LibraryLayout.value == nil) || (p.AlwaysTitles.present && p.AlwaysTitles.value == nil) || (p.GroupSeries.present && p.GroupSeries.value == nil) {
 			return nil, huma.Error422UnprocessableEntity("설정 값이 올바르지 않아요.")
 		}
-		s, err := library.UpdateSettings(ctx, conn, library.SettingsEdit{LibraryLayout: p.LibraryLayout.value, AlwaysTitles: p.AlwaysTitles.value})
+		s, err := library.UpdateSettings(ctx, conn, library.SettingsEdit{LibraryLayout: p.LibraryLayout.value, AlwaysTitles: p.AlwaysTitles.value, GroupSeries: p.GroupSeries.value})
 		if errors.Is(err, library.ErrInvalidSetting) {
 			return nil, huma.Error422UnprocessableEntity("설정 값이 올바르지 않아요.")
 		}

@@ -49,6 +49,8 @@ type Metadata struct {
 	URL          string
 	PosterURLs   []string // Also used for book covers and YouTube thumbnails.
 	BackdropURLs []string
+	SeriesKey    string // Shared series identifier (e.g. tv:<id>, collection:<id>)
+	SeriesTitle  string // Display title of the series when grouped
 }
 
 // SearchResult uses the same shape as Metadata but may omit detail-only fields.

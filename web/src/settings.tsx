@@ -24,7 +24,7 @@ type SaveState = { kind: 'idle' } | { kind: 'busy' } | { kind: 'failed'; patch: 
 
 // Optimistic: the choice shows at once. On failure only the fields of this change go back,
 // then the server value is refetched; 다시 시도 sends the same change again.
-async function saveSettings(client: QueryClient, patch: SettingsPatch) {
+export async function saveSettings(client: QueryClient, patch: SettingsPatch) {
   const key = settingsQuery.queryKey
   await client.cancelQueries({ queryKey: key })
   const before = client.getQueryData(key) ?? defaultSettings
@@ -36,6 +36,7 @@ async function saveSettings(client: QueryClient, patch: SettingsPatch) {
       const next = { ...(current ?? defaultSettings) }
       if (patch.libraryLayout !== undefined && next.libraryLayout === patch.libraryLayout) next.libraryLayout = before.libraryLayout
       if (patch.alwaysTitles !== undefined && next.alwaysTitles === patch.alwaysTitles) next.alwaysTitles = before.alwaysTitles
+      if (patch.groupSeries !== undefined && next.groupSeries === patch.groupSeries) next.groupSeries = before.groupSeries
       return next
     })
     void client.invalidateQueries({ queryKey: key })
@@ -79,6 +80,11 @@ export function SettingsPage() {
         <input type="checkbox" checked={settings.alwaysTitles} disabled={!loaded}
           onChange={(event) => void save({ alwaysTitles: event.currentTarget.checked })} />
         <span><strong>제목 항상 표시</strong><small>포스터 카드 아래에 제목을 늘 보여 줘요.</small></span>
+      </label>
+      <label className="settings-toggle">
+        <input type="checkbox" checked={settings.groupSeries} disabled={!loaded}
+          onChange={(event) => void save({ groupSeries: event.currentTarget.checked })} />
+        <span><strong>시리즈 묶어 보기</strong><small>같은 시리즈 작품을 보관함과 홈에서 카드 하나로 묶어 보여 줘요.</small></span>
       </label>
       {state.kind === 'busy' && <p className="form-note settings-status" role="status">저장하는 중…</p>}
       {state.kind === 'failed' && <div className="settings-status" role="alert">

@@ -19,19 +19,25 @@ func (q *Queries) EnsureSettings(ctx context.Context) error {
 }
 
 const getSettings = `-- name: GetSettings :one
-SELECT library_layout, always_titles, updated_at FROM settings WHERE id = 1
+SELECT library_layout, always_titles, group_series, updated_at FROM settings WHERE id = 1
 `
 
 type GetSettingsRow struct {
 	LibraryLayout string
 	AlwaysTitles  int64
+	GroupSeries   int64
 	UpdatedAt     string
 }
 
 func (q *Queries) GetSettings(ctx context.Context) (GetSettingsRow, error) {
 	row := q.db.QueryRowContext(ctx, getSettings)
 	var i GetSettingsRow
-	err := row.Scan(&i.LibraryLayout, &i.AlwaysTitles, &i.UpdatedAt)
+	err := row.Scan(
+		&i.LibraryLayout,
+		&i.AlwaysTitles,
+		&i.GroupSeries,
+		&i.UpdatedAt,
+	)
 	return i, err
 }
 
@@ -39,27 +45,40 @@ const updateSettings = `-- name: UpdateSettings :one
 UPDATE settings SET
     library_layout = COALESCE(?1, library_layout),
     always_titles = COALESCE(?2, always_titles),
-    updated_at = ?3
+    group_series = COALESCE(?3, group_series),
+    updated_at = ?4
 WHERE id = 1
-RETURNING library_layout, always_titles, updated_at
+RETURNING library_layout, always_titles, group_series, updated_at
 `
 
 type UpdateSettingsParams struct {
 	LibraryLayout *string
 	AlwaysTitles  *int64
+	GroupSeries   *int64
 	UpdatedAt     string
 }
 
 type UpdateSettingsRow struct {
 	LibraryLayout string
 	AlwaysTitles  int64
+	GroupSeries   int64
 	UpdatedAt     string
 }
 
 // Only the given fields change; the others keep their stored values.
 func (q *Queries) UpdateSettings(ctx context.Context, arg UpdateSettingsParams) (UpdateSettingsRow, error) {
-	row := q.db.QueryRowContext(ctx, updateSettings, arg.LibraryLayout, arg.AlwaysTitles, arg.UpdatedAt)
+	row := q.db.QueryRowContext(ctx, updateSettings,
+		arg.LibraryLayout,
+		arg.AlwaysTitles,
+		arg.GroupSeries,
+		arg.UpdatedAt,
+	)
 	var i UpdateSettingsRow
-	err := row.Scan(&i.LibraryLayout, &i.AlwaysTitles, &i.UpdatedAt)
+	err := row.Scan(
+		&i.LibraryLayout,
+		&i.AlwaysTitles,
+		&i.GroupSeries,
+		&i.UpdatedAt,
+	)
 	return i, err
 }

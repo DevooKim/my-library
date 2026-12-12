@@ -20,6 +20,7 @@ const (
 type Settings struct {
 	LibraryLayout string `json:"libraryLayout" enum:"a,b" doc:"Library \"전체\" tab: a = landscape cards (default), b = gallery wall."`
 	AlwaysTitles  bool   `json:"alwaysTitles" doc:"Show titles under every card, not only on hover."`
+	GroupSeries   bool   `json:"groupSeries" doc:"Collapse works from the same series into one card in home shelves and the library."`
 }
 
 // DefaultSettings apply until the user changes something.
@@ -29,18 +30,31 @@ func DefaultSettings() Settings { return Settings{LibraryLayout: LayoutA} }
 type SettingsEdit struct {
 	LibraryLayout *string
 	AlwaysTitles  *bool
+	GroupSeries   *bool
 }
 
 var ErrInvalidSetting = errors.New("invalid setting")
 
-func settingsFrom(layout string, titles int64) Settings {
+func settingsFrom(layout string, titles, groupSeries int64) Settings {
 	s := DefaultSettings()
 	// The table only accepts known values; still, nothing unknown may turn into B.
 	if layout == LayoutB {
 		s.LibraryLayout = LayoutB
 	}
 	s.AlwaysTitles = titles == 1
+	s.GroupSeries = groupSeries == 1
 	return s
+}
+
+func optBoolInt(b *bool) *int64 {
+	if b == nil {
+		return nil
+	}
+	v := int64(0)
+	if *b {
+		v = 1
+	}
+	return &v
 }
 
 // GetSettings returns the stored settings, or the defaults when none were saved.
@@ -52,7 +66,7 @@ func GetSettings(ctx context.Context, conn *sql.DB) (Settings, error) {
 	if err != nil {
 		return Settings{}, fmt.Errorf("get settings: %w", err)
 	}
-	return settingsFrom(row.LibraryLayout, row.AlwaysTitles), nil
+	return settingsFrom(row.LibraryLayout, row.AlwaysTitles, row.GroupSeries), nil
 }
 
 // UpdateSettings applies edit in one transaction. Fields left nil keep their value, so two
@@ -60,14 +74,6 @@ func GetSettings(ctx context.Context, conn *sql.DB) (Settings, error) {
 func UpdateSettings(ctx context.Context, conn *sql.DB, edit SettingsEdit) (Settings, error) {
 	if edit.LibraryLayout != nil && *edit.LibraryLayout != LayoutA && *edit.LibraryLayout != LayoutB {
 		return Settings{}, fmt.Errorf("%w: libraryLayout %q", ErrInvalidSetting, *edit.LibraryLayout)
-	}
-	var titles *int64
-	if edit.AlwaysTitles != nil {
-		v := int64(0)
-		if *edit.AlwaysTitles {
-			v = 1
-		}
-		titles = &v
 	}
 	tx, err := conn.BeginTx(ctx, nil)
 	if err != nil {
@@ -80,7 +86,8 @@ func UpdateSettings(ctx context.Context, conn *sql.DB, edit SettingsEdit) (Setti
 	}
 	row, err := q.UpdateSettings(ctx, db.UpdateSettingsParams{
 		LibraryLayout: edit.LibraryLayout,
-		AlwaysTitles:  titles,
+		AlwaysTitles:  optBoolInt(edit.AlwaysTitles),
+		GroupSeries:   optBoolInt(edit.GroupSeries),
 		UpdatedAt:     time.Now().UTC().Format(db.TimestampLayout),
 	})
 	if err != nil {
@@ -89,5 +96,5 @@ func UpdateSettings(ctx context.Context, conn *sql.DB, edit SettingsEdit) (Setti
 	if err := tx.Commit(); err != nil {
 		return Settings{}, fmt.Errorf("commit settings: %w", err)
 	}
-	return settingsFrom(row.LibraryLayout, row.AlwaysTitles), nil
+	return settingsFrom(row.LibraryLayout, row.AlwaysTitles, row.GroupSeries), nil
 }

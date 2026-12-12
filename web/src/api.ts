@@ -228,11 +228,15 @@ export const statsQuery = (period: string) => queryOptions({
 export type Settings = Omit<components['schemas']['Settings'], '$schema'>
 export type SettingsPatch = Omit<components['schemas']['SettingsPatch'], '$schema'>
 
-export const defaultSettings: Settings = { libraryLayout: 'a', alwaysTitles: false }
+export const defaultSettings: Settings = { libraryLayout: 'a', alwaysTitles: false, groupSeries: false }
 
 // The generated type is not a runtime check: anything but an explicit B reads as A.
 export function normalizeSettings(value: Partial<Settings> | undefined): Settings {
-  return { libraryLayout: value?.libraryLayout === 'b' ? 'b' : 'a', alwaysTitles: value?.alwaysTitles === true }
+  return {
+    libraryLayout: value?.libraryLayout === 'b' ? 'b' : 'a',
+    alwaysTitles: value?.alwaysTitles === true,
+    groupSeries: value?.groupSeries === true,
+  }
 }
 
 // Account settings live on the server so every device shows the same library.

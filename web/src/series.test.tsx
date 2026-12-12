@@ -4,20 +4,28 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { makeRouter } from './app'
-import type { SeriesResult, Work } from './api'
+import type { SeriesResult, Settings, Work } from './api'
 
 const work1: Work = {
   id: 'w-s1', type: 'tv', source: 'tmdb', title: '기묘한 이야기 시즌 1', creators: [], color: '#334455',
+  seriesKey: 'tv:1399', seriesTitle: '기묘한 이야기',
   status: 'done', rating: 9, review: null, platform: null, startedAt: null, finishedAt: '2026-12-01',
   updatedAt: '2026-12-01T00:00:00Z',
 }
 const work2: Work = {
   id: 'w-s2', type: 'tv', source: 'tmdb', title: '기묘한 이야기 시즌 2', creators: [], color: '#334455',
-  status: 'wishlist', rating: null, review: null, platform: null, startedAt: null, finishedAt: null,
+  seriesKey: 'tv:1399', seriesTitle: '기묘한 이야기',
+  status: 'wishlist', rating: 7, review: null, platform: null, startedAt: null, finishedAt: null,
   updatedAt: '2026-12-02T00:00:00Z',
+}
+const soloWork: Work = {
+  id: 'w-solo', type: 'movie', source: 'tmdb', title: '기생충', creators: [], color: '#223344',
+  status: 'done', rating: 10, review: null, platform: null, startedAt: null, finishedAt: '2026-12-03',
+  updatedAt: '2026-12-03T00:00:00Z',
 }
 
 let works: Work[]
+let settings: Settings
 let batchCalls: unknown[]
 
 async function mockServer(input: Parameters<typeof fetch>[0], init?: RequestInit) {
@@ -25,7 +33,12 @@ async function mockServer(input: Parameters<typeof fetch>[0], init?: RequestInit
   const url = new URL(req.url)
   const path = url.pathname
   if (path === '/api/auth/session') return Response.json({ authenticated: true })
-  if (path === '/api/settings') return Response.json({ libraryLayout: 'a', alwaysTitles: false })
+  if (path === '/api/settings' && req.method === 'GET') return Response.json(settings)
+  if (path === '/api/settings' && req.method === 'PATCH') {
+    const patch = await req.json() as Partial<Settings>
+    settings = { ...settings, ...patch }
+    return Response.json(settings)
+  }
   if (path === '/api/platforms') return Response.json({ platforms: [] })
   if (path === '/api/works' && req.method === 'GET') return Response.json(works)
   if (path === '/api/works/w-s1') return Response.json(work1)
@@ -62,6 +75,7 @@ async function mockServer(input: Parameters<typeof fetch>[0], init?: RequestInit
 
 beforeEach(() => {
   works = [work1]
+  settings = { libraryLayout: 'a', alwaysTitles: false, groupSeries: false }
   batchCalls = []
   vi.stubGlobal('fetch', vi.fn(mockServer))
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
@@ -99,5 +113,28 @@ describe('시리즈물 연계 (MY-117)', () => {
     await userEvent.click(screen.getByRole('link', { name: '기묘한 이야기 시즌 2' }))
     await waitFor(() => expect(router.state.location.pathname).toBe('/works/w-s2'))
     expect(await screen.findByRole('heading', { name: '기묘한 이야기 시즌 2' })).toBeTruthy()
+  })
+
+  it('보관함에서 시리즈 묶기를 켜면 같은 시리즈가 카드 하나로 합쳐지고 끄면 다시 펼쳐진다', async () => {
+    works = [work1, work2, soloWork]
+    const router = makeRouter(createMemoryHistory({ initialEntries: ['/library'] }))
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>)
+
+    expect(await screen.findByText('3개')).toBeTruthy()
+    const toggle = screen.getByRole('button', { name: '시리즈 묶기' })
+    expect(toggle.getAttribute('aria-pressed')).toBe('false')
+
+    await userEvent.click(toggle)
+    await waitFor(() => expect(toggle.getAttribute('aria-pressed')).toBe('true'))
+    expect(await screen.findByText('2개 (총 3편)')).toBeTruthy()
+    expect(screen.getByRole('link', { name: '기묘한 이야기' })).toBeTruthy()
+    expect(screen.queryByRole('link', { name: '기묘한 이야기 시즌 1' })).toBeNull()
+    expect(screen.getByRole('link', { name: '기생충' })).toBeTruthy()
+
+    await userEvent.click(toggle)
+    await waitFor(() => expect(toggle.getAttribute('aria-pressed')).toBe('false'))
+    expect(await screen.findByText('3개')).toBeTruthy()
+    expect(screen.getByRole('link', { name: '기묘한 이야기 시즌 1' })).toBeTruthy()
   })
 })

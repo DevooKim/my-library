@@ -464,7 +464,7 @@ export interface paths {
         };
         /**
          * Get API settings
-         * @description Account settings shared by every signed-in device. Defaults (libraryLayout a, alwaysTitles false) until changed.
+         * @description Account settings shared by every signed-in device. Defaults (libraryLayout a, alwaysTitles false, groupSeries false) until changed.
          */
         get: operations["get-settings"];
         put?: never;
@@ -1766,6 +1766,8 @@ export interface components {
             readonly $schema?: string;
             /** @description Show titles under every card, not only on hover. */
             alwaysTitles: boolean;
+            /** @description Collapse works from the same series into one card in home shelves and the library. */
+            groupSeries: boolean;
             /**
              * @description Library "전체" tab: a = landscape cards (default), b = gallery wall.
              * @enum {string}
@@ -1780,6 +1782,7 @@ export interface components {
              */
             readonly $schema?: string;
             alwaysTitles?: boolean;
+            groupSeries?: boolean;
             /** @enum {string} */
             libraryLayout?: "a" | "b";
         };
@@ -2019,6 +2022,10 @@ export interface components {
             review: string | null;
             /** Format: int64 */
             runtimeMin?: number;
+            /** @description Series identifier shared by parts of a TV show (tv:<id>) or movie collection (collection:<id>). */
+            seriesKey?: string;
+            /** @description Display title of the series when grouped. */
+            seriesTitle?: string;
             /** @enum {string} */
             source?: "tmdb" | "youtube" | "aladin" | "kakao" | "naver" | "manual";
             /** @description Provider page for the work, from server-side metadata. */

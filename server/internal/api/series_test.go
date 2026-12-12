@@ -92,6 +92,9 @@ func TestSeriesAndBatchRegisterAPI(t *testing.T) {
 	if err := json.Unmarshal(h.do("POST", "/api/works", `{"type":"tv","source":"tmdb","sourceId":"1399-s1","status":"done","rating":9}`, http.StatusCreated), &reg1); err != nil {
 		t.Fatal(err)
 	}
+	if reg1.Work.SeriesKey == nil || *reg1.Work.SeriesKey != "tv:1399" || reg1.Work.SeriesTitle == nil || *reg1.Work.SeriesTitle != "기묘한 이야기" {
+		t.Fatalf("reg1 series fields = key:%v title:%v", reg1.Work.SeriesKey, reg1.Work.SeriesTitle)
+	}
 
 	// GET /api/works/{id}/series marks season 1 as current & saved, seasons 2 & 3 as unsaved.
 	var series library.SeriesResult

@@ -124,7 +124,7 @@ beforeEach(() => {
   rounds = { 'dune-2': [{ number: 1, finishedAt: null, rating: 9, platform: null, createdAt: 'seed', updatedAt: 'seed' }] }
   roundCalls.length = 0
   failNextRound.value = false
-  settings = { libraryLayout: 'a', alwaysTitles: false }
+  settings = { libraryLayout: 'a', alwaysTitles: false, groupSeries: false }
   settingsCalls.length = 0
   failNextSettings.value = false
   aiStatus = aiOff
@@ -179,7 +179,7 @@ describe('보관함', () => {
     view = open('/library?layout=b')
     await waitFor(() => expect(view.container.querySelector('[data-layout="a"] .card-landscape')).toBeTruthy())
     cleanup()
-    settings = { libraryLayout: 'b', alwaysTitles: false }
+    settings = { libraryLayout: 'b', alwaysTitles: false, groupSeries: false }
     const { user, container, router } = open('/library')
     await waitFor(() => expect(container.querySelector('[data-layout="b"] .card-video')).toBeTruthy())
     expect(container.querySelector('[data-layout="b"] .card-poster')).toBeTruthy()
@@ -790,7 +790,7 @@ describe('계정 설정', () => {
   })
 
   it('새 클라이언트는 서버에 저장된 값으로 시작한다', async () => {
-    settings = { libraryLayout: 'b', alwaysTitles: true }
+    settings = { libraryLayout: 'b', alwaysTitles: true, groupSeries: false }
     const { container } = open('/library')
     await waitFor(() => expect(container.querySelector('[data-layout="b"]')).toBeTruthy())
     expect(container.querySelector('.always-titles')).toBeTruthy()
@@ -842,7 +842,7 @@ describe('계정 설정', () => {
   it('다른 기기에서 바꾸면 settings 이벤트로 다시 받는다', async () => {
     const { client, container } = open('/library')
     await waitFor(() => expect(container.querySelector('[data-layout="a"]')).toBeTruthy())
-    settings = { libraryLayout: 'b', alwaysTitles: false }
+    settings = { libraryLayout: 'b', alwaysTitles: false, groupSeries: false }
     act(() => applyWorkEvent(client, { workId: '', change: 'settings' }))
     await waitFor(() => expect(container.querySelector('[data-layout="b"]')).toBeTruthy())
   })
@@ -1158,7 +1158,7 @@ describe('카드의 플랫폼 표기', () => {
     await waitFor(() => expect(view.container.querySelector('[data-layout="a"]')).toBeTruthy())
     expect(slot(view.container, '극장 시리즈')?.textContent).toBe('극장')
     cleanup()
-    settings = { libraryLayout: 'b', alwaysTitles: false }
+    settings = { libraryLayout: 'b', alwaysTitles: false, groupSeries: false }
     view = open('/library')
     await waitFor(() => expect(view.container.querySelector('[data-layout="b"] .card-poster')).toBeTruthy())
     expect(slot(view.container, '넷플 영화')?.textContent).toBe('넷플릭스')

@@ -4,8 +4,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"strings"
 
 	"my-library/server/internal/db"
+	"my-library/server/internal/media/catalog"
 )
 
 // Artwork is the display metadata kept in works.extra, including bundled fixture assets.
@@ -15,6 +17,8 @@ type Artwork struct {
 	BackdropURL *string  `json:"backdropUrl,omitempty"`
 	VideoID     *string  `json:"videoId,omitempty"`
 	Cast        []string `json:"cast,omitempty" nullable:"false" doc:"Billed cast in order, up to 5 (TMDB movies and TV)."`
+	SeriesKey   *string  `json:"seriesKey,omitempty" doc:"Series identifier shared by parts of a TV show (tv:<id>) or movie collection (collection:<id>)."`
+	SeriesTitle *string  `json:"seriesTitle,omitempty" doc:"Display title of the series when grouped."`
 }
 
 // Work is the API view of a work and its personal record.
@@ -74,6 +78,19 @@ func FromRow(work db.Work, entry db.Entry) (Work, error) {
 	}
 	if u := ImageURL(work.BackdropPath); u != nil {
 		view.BackdropURL = u
+	}
+	if view.SeriesKey == nil && work.Source == catalog.TMDB && work.Type == catalog.TV {
+		if root, ok := tvSeriesRoot(providerSourceID(work.Type, work.Source, work.SourceID)); ok {
+			key := "tv:" + root
+			view.SeriesKey = &key
+			title := work.Title
+			if idx := strings.LastIndex(title, " 시즌 "); idx > 0 {
+				title = strings.TrimSpace(title[:idx])
+			}
+			if title != "" {
+				view.SeriesTitle = &title
+			}
+		}
 	}
 	return view, nil
 }

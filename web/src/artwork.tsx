@@ -1,9 +1,9 @@
 import { Link } from '@tanstack/react-router'
-import { Star } from 'lucide-react'
+import { Layers, Star } from 'lucide-react'
 import { useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { workLabels, youtubeMeta } from './library'
-import type { Work } from './library'
+import type { GroupedWork, Work } from './library'
 import { PlatformName } from './platforms'
 
 type Shape = 'poster' | 'video' | 'landscape'
@@ -56,31 +56,37 @@ function screenPlatform(work: Work) {
   return (work.type === 'movie' || work.type === 'tv') && work.platform ? work.platform : null
 }
 
-export function WorkCard({ work, shape, scope, gallery = false }: { work: Work; shape: Shape; scope: string; gallery?: boolean }) {
+export function WorkCard({ work, shape, scope, gallery = false, seriesCount = 1, seriesTitle, ratingOverride }: {
+  work: Work; shape: Shape; scope: string; gallery?: boolean; seriesCount?: number; seriesTitle?: string; ratingOverride?: number | null
+}) {
   const name = artworkName(scope, work.id)
+  const grouped = seriesCount > 1
+  const displayTitle = grouped && seriesTitle ? seriesTitle : work.title
+  const rating = ratingOverride !== undefined ? ratingOverride : work.rating
   const meta = shape === 'video' ? youtubeMeta(work) : ''
   const platform = screenPlatform(work)
   // Landscape cards always had a type slot; posters show one only for a chosen platform.
   const typeSlot = shape === 'landscape' || platform !== null
   const typeLabel = work.type === 'movie' || work.type === 'tv' ? 'OTT' : workLabels[work.type]
   return <Link to="/works/$id" params={{ id: work.id }} state={{ artwork: name, fromApp: true }}
-    className={`work-card card-${shape}${gallery ? ' gallery-card' : ''}`} aria-label={work.title}
-    aria-description={[meta, platform, work.rating ? `별점 ${(work.rating / 2).toFixed(1)}점` : ''].filter(Boolean).join(' · ') || undefined}>
+    className={`work-card card-${shape}${gallery ? ' gallery-card' : ''}${grouped ? ' is-series' : ''}`} aria-label={displayTitle}
+    aria-description={[grouped ? `시리즈 ${seriesCount}편` : '', meta, platform, rating ? `별점 ${(rating / 2).toFixed(1)}점` : ''].filter(Boolean).join(' · ') || undefined}>
     <Artwork work={work} shape={shape} name={name}>
+      {grouped && <span className="series-stack-badge" aria-hidden="true"><Layers size={13} />{seriesCount}편</span>}
       <div className="card-overlay" aria-hidden="true">
         {typeSlot && <span className="overlay-type" data-platform={platform ? '' : undefined}>
           {platform ? <PlatformName platform={platform} /> : typeLabel}
         </span>}
-        <span className="overlay-title">{work.title}</span>
-        <RatingMark rating={work.rating} />
+        <span className="overlay-title">{displayTitle}</span>
+        <RatingMark rating={rating} />
       </div>
     </Artwork>
     <div className="card-caption">
-      <span className="caption-title">{work.title}</span>
+      <span className="caption-title">{displayTitle}</span>
       {meta && <span className="caption-meta">{meta}</span>}
       {/* Touch devices have no hover overlay: the poster's chosen platform shows here instead. */}
       {platform && shape === 'poster' && <span className="caption-platform"><PlatformName platform={platform} /></span>}
-      <RatingMark rating={work.rating} />
+      <RatingMark rating={rating} />
     </div>
   </Link>
 }
@@ -110,7 +116,10 @@ export function galleryRows(works: Work[], width: number) {
   return rows
 }
 
-export function GalleryWall({ works }: { works: Work[] }) {
+export function GalleryWall({ works, items }: { works?: Work[]; items?: GroupedWork[] }) {
+  const entries: GroupedWork[] = items ?? (works ?? []).map((work) => ({ work, seriesCount: 1, rating: work.rating }))
+  const byId = new Map(entries.map((entry) => [entry.work.id, entry]))
+  const list = entries.map((entry) => entry.work)
   const ref = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(0)
   useLayoutEffect(() => {
@@ -123,9 +132,13 @@ export function GalleryWall({ works }: { works: Work[] }) {
     return () => observer.disconnect()
   }, [])
   return <div className="gallery-wall" data-layout="b" ref={ref}>
-    {width > 0 && galleryRows(works, width).map((row) => <div className="gallery-row" key={row[0]?.id}
+    {width > 0 && galleryRows(list, width).map((row) => <div className="gallery-row" key={row[0]?.id}
       style={{ gap, maxWidth: row.reduce((sum, work) => sum + 320 * aspect(work), gap * (row.length - 1)), gridTemplateColumns: row.map((work) => `minmax(0, ${aspect(work)}fr)`).join(' ') }}>
-      {row.map((work) => <WorkCard key={work.id} work={work} shape={work.type === 'youtube' ? 'video' : 'poster'} scope="wall" gallery />)}
+      {row.map((work) => {
+        const entry = byId.get(work.id)
+        return <WorkCard key={work.id} work={work} shape={work.type === 'youtube' ? 'video' : 'poster'} scope="wall" gallery
+          seriesCount={entry?.seriesCount} seriesTitle={entry?.seriesTitle} ratingOverride={entry?.rating} />
+      })}
     </div>)}
   </div>
 }

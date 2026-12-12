@@ -115,6 +115,7 @@ type Setting struct {
 	LibraryLayout string
 	AlwaysTitles  int64
 	UpdatedAt     string
+	GroupSeries   int64
 }
 
 type Tag struct {

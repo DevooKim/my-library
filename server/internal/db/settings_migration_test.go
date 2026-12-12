@@ -67,14 +67,14 @@ func dumpTables(t *testing.T, conn *sql.DB) map[string][]string {
 
 func readSettings(t *testing.T, conn *sql.DB) (layout string, titles int64, ok bool) {
 	t.Helper()
-	row, err := New(conn).GetSettings(t.Context())
+	err := conn.QueryRowContext(t.Context(), `SELECT library_layout, always_titles FROM settings WHERE id = 1`).Scan(&layout, &titles)
 	if err == sql.ErrNoRows {
 		return "", 0, false
 	}
 	if err != nil {
 		t.Fatal(err)
 	}
-	return row.LibraryLayout, row.AlwaysTitles, true
+	return layout, titles, true
 }
 
 // An existing database at 00004 gains an empty settings table; every other row stays as it was.

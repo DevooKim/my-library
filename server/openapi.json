@@ -2852,6 +2852,10 @@
             "description": "Show titles under every card, not only on hover.",
             "type": "boolean"
           },
+          "groupSeries": {
+            "description": "Collapse works from the same series into one card in home shelves and the library.",
+            "type": "boolean"
+          },
           "libraryLayout": {
             "description": "Library \"전체\" tab: a = landscape cards (default), b = gallery wall.",
             "enum": [
@@ -2863,7 +2867,8 @@
         },
         "required": [
           "libraryLayout",
-          "alwaysTitles"
+          "alwaysTitles",
+          "groupSeries"
         ],
         "type": "object"
       },
@@ -2880,6 +2885,9 @@
             "type": "string"
           },
           "alwaysTitles": {
+            "type": "boolean"
+          },
+          "groupSeries": {
             "type": "boolean"
           },
           "libraryLayout": {
@@ -3455,6 +3463,14 @@
           "runtimeMin": {
             "format": "int64",
             "type": "integer"
+          },
+          "seriesKey": {
+            "description": "Series identifier shared by parts of a TV show (tv:\u003cid\u003e) or movie collection (collection:\u003cid\u003e).",
+            "type": "string"
+          },
+          "seriesTitle": {
+            "description": "Display title of the series when grouped.",
+            "type": "string"
           },
           "source": {
             "enum": [
@@ -4926,7 +4942,7 @@
     },
     "/api/settings": {
       "get": {
-        "description": "Account settings shared by every signed-in device. Defaults (libraryLayout a, alwaysTitles false) until changed.",
+        "description": "Account settings shared by every signed-in device. Defaults (libraryLayout a, alwaysTitles false, groupSeries false) until changed.",
         "operationId": "get-settings",
         "responses": {
           "200": {

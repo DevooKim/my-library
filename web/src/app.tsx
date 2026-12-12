@@ -3,7 +3,7 @@ import {
 } from '@tanstack/react-router'
 import type { RouterHistory } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, ArrowRight, LibraryBig, Plus } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Layers, LibraryBig, Plus } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { AccountMenu, BackupPage, LoginPage, OfflineBanner, ServerNeeded } from './account'
@@ -15,12 +15,12 @@ import { useWorkEvents } from './events'
 import { HomeBanner } from './home-banner'
 import { useExpiryWatch, useResetWhenSignedOut, useSession } from './session'
 import { isMac, openQuickAdd, QuickAdd } from './quick-add'
-import { SettingsPage, useSettings } from './settings'
+import { saveSettings, SettingsPage, useSettings } from './settings'
 import { currentMonth, StatsPage, validStatsPeriod } from './stats'
 import type { StatsSearch } from './stats'
 import { discardFailedSave, retryEntrySave, useEntrySaves } from './entry-saves'
-import { collectionLabels, filterWorks, libraryPageSize, statuses, useWork, useWorks } from './library'
-import type { Collection, Sort, Status, Work } from './library'
+import { collectionLabels, filterWorks, groupWorks, libraryPageSize, statuses, useWork, useWorks } from './library'
+import type { Collection, GroupedWork, Sort, Status } from './library'
 
 // The "전체" layout (A/B) is an account setting now, not a URL value: an old ?layout=b link
 // would otherwise override what every device agreed on. Such links still open, as the setting says.
@@ -118,7 +118,7 @@ function Empty({ message }: { message: string }) {
 }
 
 function Shelf({ title, items, shape, scope, collection }: {
-  title: string; items: Work[]; shape: 'landscape' | 'poster' | 'video'; scope: string; collection?: Collection;
+  title: string; items: GroupedWork[]; shape: 'landscape' | 'poster' | 'video'; scope: string; collection?: Collection;
 }) {
   return <section className="shelf" aria-labelledby={`shelf-${scope}`}>
     <div className="shelf-heading">
@@ -126,22 +126,24 @@ function Shelf({ title, items, shape, scope, collection }: {
       {collection && <Link to="/library" search={{ type: collection }} aria-label={`${title} 모두 보기`}>모두 보기 <ArrowRight size={15} aria-hidden="true" /></Link>}
     </div>
     {items.length ? <div className={`shelf-rail rail-${shape}`} data-scroll-restoration-id={`rail-${scope}`}>
-      {items.map((work) => <WorkCard key={work.id} work={work} shape={shape} scope={scope} />)}
+      {items.map((entry) => <WorkCard key={entry.work.id} work={entry.work} shape={shape} scope={scope}
+        seriesCount={entry.seriesCount} seriesTitle={entry.seriesTitle} ratingOverride={entry.rating} />)}
     </div> : <Empty message="아직 작품이 없어요." />}
   </section>
 }
 
 function Home() {
   const { data, error, refetch } = useWorks()
+  const { settings } = useSettings()
   if (!data) return <LoadMessage error={error} retry={() => void refetch()} />
   const works = filterWorks(data, 'all')
   const featured = works[0]
   return <>
     {featured ? <HomeBanner works={works} /> : <div className="shell page-message"><h1>홈</h1><Empty message="아직 작품이 없어요." /></div>}
     {featured && <div className="shell home-shelves">
-      <Shelf title="보는 중" items={works.filter((work) => work.status === 'in_progress')} shape="landscape" scope="watching" />
-      <Shelf title="찜 목록" items={works.filter((work) => work.status === 'wishlist')} shape="landscape" scope="wishlist" />
-      {shelves.map((type) => <Shelf key={type} title={collectionLabels[type]} items={filterWorks(works, type)}
+      <Shelf title="보는 중" items={groupWorks(works.filter((work) => work.status === 'in_progress'), settings.groupSeries)} shape="landscape" scope="watching" />
+      <Shelf title="찜 목록" items={groupWorks(works.filter((work) => work.status === 'wishlist'), settings.groupSeries)} shape="landscape" scope="wishlist" />
+      {shelves.map((type) => <Shelf key={type} title={collectionLabels[type]} items={groupWorks(filterWorks(works, type), settings.groupSeries)}
         shape={type === 'youtube' ? 'video' : 'poster'} scope={`home-${type}`} collection={type} />)}
     </div>}
   </>
@@ -193,8 +195,8 @@ function useRestoreScroll(saved: number, hasMore: boolean, showMore: () => void)
   }, [saved])
 }
 
-function LibraryResults({ works, total, type, layout, signature, reset }: {
-  works: Work[]; total: number; type: Collection; layout: 'a' | 'b'; signature: string; reset: () => void;
+function LibraryResults({ items, rawCount, total, type, layout, signature, reset }: {
+  items: GroupedWork[]; rawCount: number; total: number; type: Collection; layout: 'a' | 'b'; signature: string; reset: () => void;
 }) {
   const router = useRouter()
   const locationKey = () => router.latestLocation.state.__TSR_key ?? router.latestLocation.href
@@ -203,7 +205,7 @@ function LibraryResults({ works, total, type, layout, signature, reset }: {
   const [saved] = useState(savedScroll?.scrollY ?? 0)
   const count = view.signature === signature ? view.count : libraryPageSize
   if (view.signature !== signature) setView({ signature, count })
-  const hasMore = count < works.length
+  const hasMore = count < items.length
   const showMore = useCallback(() => setView((previous) => ({ ...previous, count: previous.count + libraryPageSize })), [])
   const first = useRef(true)
   useEffect(() => {
@@ -220,15 +222,17 @@ function LibraryResults({ works, total, type, layout, signature, reset }: {
     observer.observe(node)
     return () => observer.disconnect()
   }, [hasMore, count, showMore])
-  const shown = works.slice(0, count)
+  const shown = items.slice(0, count)
   const shape = type === 'all' ? 'landscape' : type === 'youtube' ? 'video' : 'poster'
-  if (!works.length) return <div className="empty"><p>{total ? '조건에 맞는 작품이 없어요.' : '아직 작품이 없어요.'}</p>
+  if (!items.length) return <div className="empty"><p>{total ? '조건에 맞는 작품이 없어요.' : '아직 작품이 없어요.'}</p>
     {total ? <button type="button" className="button" onClick={reset}>조건 지우기</button> : <AddButton className="button" />}</div>
+  const groupedNote = items.length < rawCount ? ` (총 ${rawCount}편)` : ''
   return <>
-    <p className="result-count" role="status">{works.length}개{hasMore ? ` 중 ${shown.length}개 표시` : ''}</p>
-    {type === 'all' && layout === 'b' ? <GalleryWall works={shown} />
+    <p className="result-count" role="status">{items.length}개{hasMore ? ` 중 ${shown.length}개 표시` : ''}{groupedNote}</p>
+    {type === 'all' && layout === 'b' ? <GalleryWall items={shown} />
       : <div className={`work-grid grid-${shape}`} data-layout={type === 'all' ? 'a' : undefined}>
-        {shown.map((work) => <WorkCard key={work.id} work={work} shape={shape} scope={`grid-${type}`} />)}
+        {shown.map((entry) => <WorkCard key={entry.work.id} work={entry.work} shape={shape} scope={`grid-${type}`}
+          seriesCount={entry.seriesCount} seriesTitle={entry.seriesTitle} ratingOverride={entry.rating} />)}
       </div>}
     {hasMore && <div className="load-more" ref={sentinel}><button type="button" className="button" onClick={showMore}>더 보기</button></div>}
   </>
@@ -237,6 +241,7 @@ function LibraryResults({ works, total, type, layout, signature, reset }: {
 function Library() {
   const { type = 'all', sort = 'recent', status, q = '' } = libraryRoute.useSearch()
   const navigate = libraryRoute.useNavigate()
+  const client = useQueryClient()
   const { data, error, refetch } = useWorks()
   // Wait for the layout too: switching A to B after the first render would break scroll restoration.
   const { settings, ready } = useSettings()
@@ -246,6 +251,7 @@ function Library() {
   const composing = useRef(false)
   const draft = composition ?? q
   const works = useMemo(() => data ? filterWorks(data, type, status, sort, draft) : [], [data, type, status, sort, draft])
+  const grouped = useMemo(() => groupWorks(works, settings.groupSeries), [works, settings.groupSeries])
   if (!data || !ready) return <LoadMessage error={error} retry={() => void refetch()} />
   const setSearch = (patch: LibrarySearch) => void navigate({ search: (previous) => ({ ...previous, ...patch }), replace: true, resetScroll: false, viewTransition: false })
   const search = (value: string) => {
@@ -277,9 +283,14 @@ function Library() {
           const value = event.target.value
           if (value === 'recent' || value === 'rating' || value === 'title') setSearch({ sort: value })
         }}><option value="recent">최신순</option><option value="rating">별점순</option><option value="title">제목순</option></select>
+        <button type="button" className="group-toggle" aria-pressed={settings.groupSeries}
+          onClick={() => void saveSettings(client, { groupSeries: !settings.groupSeries }).catch(() => undefined)}>
+          <Layers size={15} aria-hidden="true" />시리즈 묶기
+        </button>
       </div>
     </div>
-    <LibraryResults works={works} total={data.length} type={type} layout={layout} signature={`${type}|${status ?? ''}|${sort}|${draft}`} reset={reset} />
+    <LibraryResults items={grouped} rawCount={works.length} total={data.length} type={type} layout={layout}
+      signature={`${type}|${status ?? ''}|${sort}|${draft}|${settings.groupSeries ? 'g' : 'f'}`} reset={reset} />
   </div>
 }
 

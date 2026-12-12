@@ -388,6 +388,8 @@ func (w work) metadata(kind string) catalog.Metadata {
 		RuntimeMin: w.Runtime, EpisodeCount: w.Episodes, URL: "https://www.themoviedb.org/" + kind + "/" + id}
 	if kind == catalog.TV {
 		m.Title, m.OriginalTitle, m.ReleaseDate = w.Name, w.OriginalName, catalog.Date(w.FirstAirDate)
+		m.SeriesKey = "tv:" + id
+		m.SeriesTitle = strings.TrimSpace(w.Name)
 		if len(w.EpisodeRuntime) > 0 {
 			m.EpisodeRuntime = w.EpisodeRuntime[0]
 		}
@@ -395,6 +397,10 @@ func (w work) metadata(kind string) catalog.Metadata {
 			m.Creators = append(m.Creators, p.Name)
 		}
 	} else {
+		if w.BelongsToCollection != nil && w.BelongsToCollection.ID > 0 {
+			m.SeriesKey = fmt.Sprintf("collection:%d", w.BelongsToCollection.ID)
+			m.SeriesTitle = strings.TrimSpace(w.BelongsToCollection.Name)
+		}
 		for _, p := range w.Credits.Crew {
 			if p.Job == "Director" {
 				m.Creators = append(m.Creators, p.Name)

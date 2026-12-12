@@ -64,6 +64,54 @@ export function filterWorks(works: Work[], collection: Collection, status?: Stat
   })
 }
 
+export interface GroupedWork {
+  work: Work
+  seriesCount: number
+  seriesTitle?: string
+  rating: number | null
+}
+
+// Collapses 2+ works sharing a seriesKey into one representative card while preserving order.
+export function groupWorks(works: Work[], enabled: boolean): GroupedWork[] {
+  if (!enabled) return works.map((work) => ({ work, seriesCount: 1, rating: work.rating }))
+  const counts = new Map<string, Work[]>()
+  for (const work of works) {
+    if (!work.seriesKey) continue
+    const list = counts.get(work.seriesKey)
+    if (list) list.push(work)
+    else counts.set(work.seriesKey, [work])
+  }
+  const seen = new Set<string>()
+  const out: GroupedWork[] = []
+  for (const work of works) {
+    const key = work.seriesKey
+    if (!key) {
+      out.push({ work, seriesCount: 1, rating: work.rating })
+      continue
+    }
+    const members = counts.get(key)
+    if (!members || members.length < 2) {
+      out.push({ work, seriesCount: 1, rating: work.rating })
+      continue
+    }
+    if (seen.has(key)) continue
+    seen.add(key)
+    const seriesTitle = members.find((m) => m.seriesTitle)?.seriesTitle
+      ?? work.title.replace(/\s+시즌\s+\d+$/, '')
+    const posterUrl = work.posterUrl ?? members.find((m) => m.posterUrl)?.posterUrl
+    const backdropUrl = work.backdropUrl ?? members.find((m) => m.backdropUrl)?.backdropUrl
+    const rated = members.map((m) => m.rating).filter((r): r is number => r !== null)
+    const avgRating = rated.length ? Math.round(rated.reduce((sum, r) => sum + r, 0) / rated.length) : null
+    out.push({
+      work: posterUrl !== work.posterUrl || backdropUrl !== work.backdropUrl ? { ...work, posterUrl, backdropUrl } : work,
+      seriesCount: members.length,
+      seriesTitle,
+      rating: avgRating,
+    })
+  }
+  return out
+}
+
 export function duration(seconds: number) {
   const minutes = Math.floor(seconds / 60)
   const tail = String(seconds % 60).padStart(2, '0')

@@ -397,6 +397,8 @@ func (r *Registrar) insert(ctx context.Context, q *db.Queries, req RegisterReque
 	art := Artwork{Genres: meta.Genres}
 	if meta.Source == catalog.TMDB {
 		art.Cast = cleanCast(meta.Cast)
+		art.SeriesKey = text(meta.SeriesKey)
+		art.SeriesTitle = text(meta.SeriesTitle)
 	}
 	if meta.Type == catalog.YouTube && meta.Source == catalog.YouTube {
 		art.VideoID = &req.SourceID
