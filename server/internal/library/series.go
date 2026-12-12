@@ -3,11 +3,14 @@ package library
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"my-library/server/internal/db"
 	"my-library/server/internal/media/catalog"
@@ -35,8 +38,112 @@ type SeriesItem struct {
 
 // SeriesResult lists the parts of a series when there are at least two.
 type SeriesResult struct {
-	Title string       `json:"title"`
-	Items []SeriesItem `json:"items" nullable:"false"`
+	SeriesKey string       `json:"seriesKey,omitempty"`
+	Title     string       `json:"title"`
+	Grouped   bool         `json:"grouped"`
+	Items     []SeriesItem `json:"items" nullable:"false"`
+}
+
+// SetSeriesGroupRequest opts one series into card grouping in home and library.
+type SetSeriesGroupRequest struct {
+	SeriesKey string   `json:"seriesKey" minLength:"1" maxLength:"64" pattern:"^(tv|collection):[0-9]{1,18}$"`
+	Title     string   `json:"title,omitempty" maxLength:"200"`
+	WorkIDs   []string `json:"workIds,omitempty" maxItems:"50" nullable:"false"`
+}
+
+var validSeriesKey = regexp.MustCompile(`^(tv|collection):[0-9]{1,18}$`)
+
+// SetSeriesGroup enables grouping for one series and backfills seriesKey/seriesTitle
+// on any listed works that were registered before series metadata was stored.
+func SetSeriesGroup(ctx context.Context, conn *sql.DB, req SetSeriesGroupRequest) ([]string, []string, error) {
+	if !validSeriesKey.MatchString(req.SeriesKey) {
+		return nil, nil, fmt.Errorf("%w: invalid seriesKey", ErrInvalidSetting)
+	}
+	stamp := time.Now().UTC().Format(db.TimestampLayout)
+	title := strings.TrimSpace(req.Title)
+
+	tx, err := conn.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, nil, fmt.Errorf("begin series group: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	q := db.New(tx)
+	if err := q.UpsertSeriesGroup(ctx, db.UpsertSeriesGroupParams{
+		SeriesKey: req.SeriesKey,
+		Title:     title,
+		CreatedAt: stamp,
+	}); err != nil {
+		return nil, nil, fmt.Errorf("upsert series group: %w", err)
+	}
+
+	var updatedWorkIDs []string
+	for _, wid := range req.WorkIDs {
+		row, err := q.GetWork(ctx, wid)
+		if err != nil {
+			continue
+		}
+		var raw map[string]any
+		if err := json.Unmarshal([]byte(row.Work.Extra), &raw); err != nil || raw == nil {
+			raw = map[string]any{}
+		}
+		changed := false
+		if cur, _ := raw["seriesKey"].(string); cur != req.SeriesKey {
+			raw["seriesKey"] = req.SeriesKey
+			changed = true
+		}
+		if title != "" {
+			if cur, _ := raw["seriesTitle"].(string); cur != title {
+				raw["seriesTitle"] = title
+				changed = true
+			}
+		}
+		if !changed {
+			continue
+		}
+		encoded, err := json.Marshal(raw)
+		if err != nil {
+			continue
+		}
+		if err := q.UpdateWorkExtra(ctx, db.UpdateWorkExtraParams{
+			Extra:     string(encoded),
+			UpdatedAt: stamp,
+			ID:        wid,
+		}); err != nil {
+			return nil, nil, fmt.Errorf("backfill work series metadata: %w", err)
+		}
+		updatedWorkIDs = append(updatedWorkIDs, wid)
+	}
+
+	grouped, err := q.ListSeriesGroups(ctx)
+	if err != nil {
+		return nil, nil, fmt.Errorf("list series groups: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, nil, fmt.Errorf("commit series group: %w", err)
+	}
+	if grouped == nil {
+		grouped = []string{}
+	}
+	return grouped, updatedWorkIDs, nil
+}
+
+// DeleteSeriesGroup disables grouping for one series.
+func DeleteSeriesGroup(ctx context.Context, conn *sql.DB, seriesKey string) ([]string, error) {
+	if !validSeriesKey.MatchString(seriesKey) {
+		return nil, fmt.Errorf("%w: invalid seriesKey", ErrInvalidSetting)
+	}
+	q := db.New(conn)
+	if err := q.DeleteSeriesGroup(ctx, seriesKey); err != nil {
+		return nil, fmt.Errorf("delete series group: %w", err)
+	}
+	grouped, err := q.ListSeriesGroups(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list series groups: %w", err)
+	}
+	if grouped == nil {
+		grouped = []string{}
+	}
+	return grouped, nil
 }
 
 // BatchRegisterItem identifies one provider work to register in a batch.
@@ -153,7 +260,11 @@ func enrichSeries(ctx context.Context, q *db.Queries, series catalog.Series, cur
 		}
 		items = append(items, item)
 	}
-	return SeriesResult{Title: series.Title, Items: items}, nil
+	grouped, err := q.HasSeriesGroup(ctx, series.ID)
+	if err != nil {
+		return SeriesResult{}, fmt.Errorf("check series group: %w", err)
+	}
+	return SeriesResult{SeriesKey: series.ID, Title: series.Title, Grouped: grouped == 1, Items: items}, nil
 }
 
 func previewURL(urls []string) *string {
@@ -236,7 +347,12 @@ func localTVSeries(ctx context.Context, q *db.Queries, sourceID string) (SeriesR
 	if idx := strings.LastIndex(title, " 시즌 "); idx > 0 {
 		title = title[:idx]
 	}
-	return SeriesResult{Title: title, Items: items}, nil
+	seriesKey := "tv:" + root
+	grouped, err := q.HasSeriesGroup(ctx, seriesKey)
+	if err != nil {
+		return SeriesResult{}, fmt.Errorf("check local series group: %w", err)
+	}
+	return SeriesResult{SeriesKey: seriesKey, Title: title, Grouped: grouped == 1, Items: items}, nil
 }
 
 // BatchRegister registers multiple provider works sequentially, skipping already-active duplicates.

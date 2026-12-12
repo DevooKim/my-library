@@ -71,12 +71,13 @@ export interface GroupedWork {
   rating: number | null
 }
 
-// Collapses 2+ works sharing a seriesKey into one representative card while preserving order.
-export function groupWorks(works: Work[], enabled: boolean): GroupedWork[] {
-  if (!enabled) return works.map((work) => ({ work, seriesCount: 1, rating: work.rating }))
+// Collapses 2+ works sharing a seriesKey that the user opted to group, while preserving order.
+export function groupWorks(works: Work[], groupedSeries: readonly string[]): GroupedWork[] {
+  if (!groupedSeries.length) return works.map((work) => ({ work, seriesCount: 1, rating: work.rating }))
+  const opted = new Set(groupedSeries)
   const counts = new Map<string, Work[]>()
   for (const work of works) {
-    if (!work.seriesKey) continue
+    if (!work.seriesKey || !opted.has(work.seriesKey)) continue
     const list = counts.get(work.seriesKey)
     if (list) list.push(work)
     else counts.set(work.seriesKey, [work])
@@ -85,7 +86,7 @@ export function groupWorks(works: Work[], enabled: boolean): GroupedWork[] {
   const out: GroupedWork[] = []
   for (const work of works) {
     const key = work.seriesKey
-    if (!key) {
+    if (!key || !opted.has(key)) {
       out.push({ work, seriesCount: 1, rating: work.rating })
       continue
     }

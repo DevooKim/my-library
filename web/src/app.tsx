@@ -3,7 +3,7 @@ import {
 } from '@tanstack/react-router'
 import type { RouterHistory } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, ArrowRight, Layers, LibraryBig, Plus } from 'lucide-react'
+import { ArrowLeft, ArrowRight, LibraryBig, Plus } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { AccountMenu, BackupPage, LoginPage, OfflineBanner, ServerNeeded } from './account'
@@ -15,7 +15,7 @@ import { useWorkEvents } from './events'
 import { HomeBanner } from './home-banner'
 import { useExpiryWatch, useResetWhenSignedOut, useSession } from './session'
 import { isMac, openQuickAdd, QuickAdd } from './quick-add'
-import { saveSettings, SettingsPage, useSettings } from './settings'
+import { SettingsPage, useSettings } from './settings'
 import { currentMonth, StatsPage, validStatsPeriod } from './stats'
 import type { StatsSearch } from './stats'
 import { discardFailedSave, retryEntrySave, useEntrySaves } from './entry-saves'
@@ -141,9 +141,9 @@ function Home() {
   return <>
     {featured ? <HomeBanner works={works} /> : <div className="shell page-message"><h1>홈</h1><Empty message="아직 작품이 없어요." /></div>}
     {featured && <div className="shell home-shelves">
-      <Shelf title="보는 중" items={groupWorks(works.filter((work) => work.status === 'in_progress'), settings.groupSeries)} shape="landscape" scope="watching" />
-      <Shelf title="찜 목록" items={groupWorks(works.filter((work) => work.status === 'wishlist'), settings.groupSeries)} shape="landscape" scope="wishlist" />
-      {shelves.map((type) => <Shelf key={type} title={collectionLabels[type]} items={groupWorks(filterWorks(works, type), settings.groupSeries)}
+      <Shelf title="보는 중" items={groupWorks(works.filter((work) => work.status === 'in_progress'), settings.groupedSeries)} shape="landscape" scope="watching" />
+      <Shelf title="찜 목록" items={groupWorks(works.filter((work) => work.status === 'wishlist'), settings.groupedSeries)} shape="landscape" scope="wishlist" />
+      {shelves.map((type) => <Shelf key={type} title={collectionLabels[type]} items={groupWorks(filterWorks(works, type), settings.groupedSeries)}
         shape={type === 'youtube' ? 'video' : 'poster'} scope={`home-${type}`} collection={type} />)}
     </div>}
   </>
@@ -241,7 +241,6 @@ function LibraryResults({ items, rawCount, total, type, layout, signature, reset
 function Library() {
   const { type = 'all', sort = 'recent', status, q = '' } = libraryRoute.useSearch()
   const navigate = libraryRoute.useNavigate()
-  const client = useQueryClient()
   const { data, error, refetch } = useWorks()
   // Wait for the layout too: switching A to B after the first render would break scroll restoration.
   const { settings, ready } = useSettings()
@@ -251,7 +250,7 @@ function Library() {
   const composing = useRef(false)
   const draft = composition ?? q
   const works = useMemo(() => data ? filterWorks(data, type, status, sort, draft) : [], [data, type, status, sort, draft])
-  const grouped = useMemo(() => groupWorks(works, settings.groupSeries), [works, settings.groupSeries])
+  const grouped = useMemo(() => groupWorks(works, settings.groupedSeries), [works, settings.groupedSeries])
   if (!data || !ready) return <LoadMessage error={error} retry={() => void refetch()} />
   const setSearch = (patch: LibrarySearch) => void navigate({ search: (previous) => ({ ...previous, ...patch }), replace: true, resetScroll: false, viewTransition: false })
   const search = (value: string) => {
@@ -283,14 +282,10 @@ function Library() {
           const value = event.target.value
           if (value === 'recent' || value === 'rating' || value === 'title') setSearch({ sort: value })
         }}><option value="recent">최신순</option><option value="rating">별점순</option><option value="title">제목순</option></select>
-        <button type="button" className="group-toggle" aria-pressed={settings.groupSeries}
-          onClick={() => void saveSettings(client, { groupSeries: !settings.groupSeries }).catch(() => undefined)}>
-          <Layers size={15} aria-hidden="true" />시리즈 묶기
-        </button>
       </div>
     </div>
     <LibraryResults items={grouped} rawCount={works.length} total={data.length} type={type} layout={layout}
-      signature={`${type}|${status ?? ''}|${sort}|${draft}|${settings.groupSeries ? 'g' : 'f'}`} reset={reset} />
+      signature={`${type}|${status ?? ''}|${sort}|${draft}|${settings.groupedSeries.join(',')}`} reset={reset} />
   </div>
 }
 

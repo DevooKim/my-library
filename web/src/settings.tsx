@@ -81,11 +81,6 @@ export function SettingsPage() {
           onChange={(event) => void save({ alwaysTitles: event.currentTarget.checked })} />
         <span><strong>제목 항상 표시</strong><small>포스터 카드 아래에 제목을 늘 보여 줘요.</small></span>
       </label>
-      <label className="settings-toggle">
-        <input type="checkbox" checked={settings.groupSeries} disabled={!loaded}
-          onChange={(event) => void save({ groupSeries: event.currentTarget.checked })} />
-        <span><strong>시리즈 묶어 보기</strong><small>같은 시리즈 작품을 보관함과 홈에서 카드 하나로 묶어 보여 줘요.</small></span>
-      </label>
       {state.kind === 'busy' && <p className="form-note settings-status" role="status">저장하는 중…</p>}
       {state.kind === 'failed' && <div className="settings-status" role="alert">
         <p className="form-error">설정을 저장하지 못했어요.</p>

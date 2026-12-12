@@ -13,3 +13,20 @@ UPDATE settings SET
     updated_at = sqlc.arg(updated_at)
 WHERE id = 1
 RETURNING library_layout, always_titles, group_series, updated_at;
+
+-- name: ListSeriesGroups :many
+SELECT series_key FROM series_groups ORDER BY series_key;
+
+-- name: HasSeriesGroup :one
+SELECT EXISTS (SELECT 1 FROM series_groups WHERE series_key = ?);
+
+-- name: UpsertSeriesGroup :exec
+INSERT INTO series_groups (series_key, title, created_at)
+VALUES (?, ?, ?)
+ON CONFLICT(series_key) DO UPDATE SET title = CASE WHEN excluded.title <> '' THEN excluded.title ELSE series_groups.title END;
+
+-- name: DeleteSeriesGroup :exec
+DELETE FROM series_groups WHERE series_key = ?;
+
+-- name: UpdateWorkExtra :exec
+UPDATE works SET extra = ?, updated_at = ? WHERE id = ?;

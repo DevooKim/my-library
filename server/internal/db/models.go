@@ -110,6 +110,12 @@ type Round struct {
 	UpdatedAt  string
 }
 
+type SeriesGroup struct {
+	SeriesKey string
+	Title     string
+	CreatedAt string
+}
+
 type Setting struct {
 	ID            int64
 	LibraryLayout string

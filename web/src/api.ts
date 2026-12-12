@@ -85,6 +85,7 @@ export const catalogDetailQuery = (item: Pick<SearchItem, 'type' | 'source' | 's
 
 export type SeriesItem = components['schemas']['SeriesItem']
 export type SeriesResult = Omit<components['schemas']['SeriesResult'], '$schema'>
+export type SetSeriesGroupRequest = Omit<components['schemas']['SetSeriesGroupRequest'], '$schema'>
 export type BatchRegisterRequest = Omit<components['schemas']['BatchRegisterRequest'], '$schema'>
 export type BatchRegisterResult = Omit<components['schemas']['BatchRegisterResult'], '$schema'>
 
@@ -95,7 +96,7 @@ export const workSeriesQuery = (id: string) => queryOptions({
   queryFn: async ({ signal }): Promise<SeriesResult> => {
     const { data, response } = await api.GET('/api/works/{id}/series', { params: { path: { id } }, signal })
     if (!data) throw new ApiError(response.status)
-    return { title: data.title, items: Array.isArray(data.items) ? data.items : [] }
+    return { seriesKey: data.seriesKey, title: data.title, grouped: data.grouped === true, items: Array.isArray(data.items) ? data.items : [] }
   },
 })
 
@@ -107,9 +108,21 @@ export const catalogSeriesQuery = (item: Pick<SearchItem, 'type' | 'source' | 's
     const { type, source, sourceId } = item
     const { data, response } = await api.GET('/api/catalog/series', { params: { query: { type, source, sourceId } }, signal })
     if (!data) throw new ApiError(response.status)
-    return { title: data.title, items: Array.isArray(data.items) ? data.items : [] }
+    return { seriesKey: data.seriesKey, title: data.title, grouped: data.grouped === true, items: Array.isArray(data.items) ? data.items : [] }
   },
 })
+
+export async function setSeriesGroup(body: SetSeriesGroupRequest): Promise<string[]> {
+  const { data, response } = await api.PUT('/api/series/groups', { body })
+  if (!data) throw new ApiError(response.status)
+  return Array.isArray(data.groupedSeries) ? data.groupedSeries : []
+}
+
+export async function deleteSeriesGroup(seriesKey: string): Promise<string[]> {
+  const { data, response } = await api.DELETE('/api/series/groups/{seriesKey}', { params: { path: { seriesKey } } })
+  if (!data) throw new ApiError(response.status)
+  return Array.isArray(data.groupedSeries) ? data.groupedSeries : []
+}
 
 export async function registerWork(body: RegisterRequest) {
   const { data, response } = await api.POST('/api/works', { body })
@@ -228,7 +241,7 @@ export const statsQuery = (period: string) => queryOptions({
 export type Settings = Omit<components['schemas']['Settings'], '$schema'>
 export type SettingsPatch = Omit<components['schemas']['SettingsPatch'], '$schema'>
 
-export const defaultSettings: Settings = { libraryLayout: 'a', alwaysTitles: false, groupSeries: false }
+export const defaultSettings: Settings = { libraryLayout: 'a', alwaysTitles: false, groupSeries: false, groupedSeries: [] }
 
 // The generated type is not a runtime check: anything but an explicit B reads as A.
 export function normalizeSettings(value: Partial<Settings> | undefined): Settings {
@@ -236,6 +249,7 @@ export function normalizeSettings(value: Partial<Settings> | undefined): Setting
     libraryLayout: value?.libraryLayout === 'b' ? 'b' : 'a',
     alwaysTitles: value?.alwaysTitles === true,
     groupSeries: value?.groupSeries === true,
+    groupedSeries: Array.isArray(value?.groupedSeries) ? value.groupedSeries : [],
   }
 }
 

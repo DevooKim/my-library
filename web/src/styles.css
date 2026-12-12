@@ -313,6 +313,10 @@ svg.platform-mark { width: 16px; height: 16px; background: none; }
 .series-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
 .series-head h2 { display: inline-flex; align-items: center; gap: 6px; font-size: 15px; font-weight: 800; letter-spacing: 0; color: var(--soft); }
 .series-head h2 svg { color: var(--amber); flex: none; }
+.series-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.series-group-btn { min-height: 36px; gap: 6px; padding: 0 12px; color: var(--soft); font-size: 13px; font-weight: 650; }
+.series-group-btn[aria-pressed='true'] { border-color: var(--amber); background: color-mix(in srgb, var(--amber) 14%, var(--s1)); color: var(--amber); font-weight: 750; }
+.series-group-btn:disabled { opacity: .6; cursor: default; }
 .series-batch { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .series-batch select { min-height: 36px; padding: 0 8px; color: var(--soft); background: var(--s1); border: 1px solid var(--line2); border-radius: var(--r-control); font-size: 13px; }
 .series-batch-btn { min-height: 36px; padding: 0 12px; color: var(--amber); font-size: 13px; font-weight: 750; }

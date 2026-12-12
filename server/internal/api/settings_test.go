@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -30,24 +31,24 @@ func TestSettingsAPI(t *testing.T) {
 	defer stop()
 
 	// A database nobody has changed reads the defaults.
-	if got := h.settings("GET", "", 200); got != library.DefaultSettings() || got.LibraryLayout != "a" || got.AlwaysTitles {
+	if got := h.settings("GET", "", 200); !reflect.DeepEqual(got, library.DefaultSettings()) || got.LibraryLayout != "a" || got.AlwaysTitles {
 		t.Fatalf("defaults = %+v", got)
 	}
 
 	// Only the sent field changes.
-	if got := h.settings("PATCH", `{"libraryLayout":"b"}`, 200); got != (library.Settings{LibraryLayout: "b"}) {
+	if got := h.settings("PATCH", `{"libraryLayout":"b"}`, 200); !reflect.DeepEqual(got, library.Settings{LibraryLayout: "b", GroupedSeries: []string{}}) {
 		t.Fatalf("patch layout = %+v", got)
 	}
-	if got := h.settings("PATCH", `{"alwaysTitles":true}`, 200); got != (library.Settings{LibraryLayout: "b", AlwaysTitles: true}) {
+	if got := h.settings("PATCH", `{"alwaysTitles":true}`, 200); !reflect.DeepEqual(got, library.Settings{LibraryLayout: "b", AlwaysTitles: true, GroupedSeries: []string{}}) {
 		t.Fatalf("patch titles = %+v", got)
 	}
-	if got := h.settings("PATCH", `{"groupSeries":true}`, 200); got != (library.Settings{LibraryLayout: "b", AlwaysTitles: true, GroupSeries: true}) {
+	if got := h.settings("PATCH", `{"groupSeries":true}`, 200); !reflect.DeepEqual(got, library.Settings{LibraryLayout: "b", AlwaysTitles: true, GroupSeries: true, GroupedSeries: []string{}}) {
 		t.Fatalf("patch groupSeries = %+v", got)
 	}
-	if got := h.settings("PATCH", `{"groupSeries":false}`, 200); got != (library.Settings{LibraryLayout: "b", AlwaysTitles: true, GroupSeries: false}) {
+	if got := h.settings("PATCH", `{"groupSeries":false}`, 200); !reflect.DeepEqual(got, library.Settings{LibraryLayout: "b", AlwaysTitles: true, GroupSeries: false, GroupedSeries: []string{}}) {
 		t.Fatalf("patch groupSeries off = %+v", got)
 	}
-	if got := h.settings("PATCH", `{}`, 200); got != (library.Settings{LibraryLayout: "b", AlwaysTitles: true}) {
+	if got := h.settings("PATCH", `{}`, 200); !reflect.DeepEqual(got, library.Settings{LibraryLayout: "b", AlwaysTitles: true, GroupedSeries: []string{}}) {
 		t.Fatalf("empty patch = %+v", got)
 	}
 	select {
@@ -67,7 +68,7 @@ func TestSettingsAPI(t *testing.T) {
 		h.do("PATCH", "/api/settings", body, 422)
 	}
 	h.do("PATCH", "/api/settings", `{"libraryLayout":`, 400)
-	if got := h.settings("GET", "", 200); got != (library.Settings{LibraryLayout: "b", AlwaysTitles: true}) {
+	if got := h.settings("GET", "", 200); !reflect.DeepEqual(got, library.Settings{LibraryLayout: "b", AlwaysTitles: true, GroupedSeries: []string{}}) {
 		t.Fatalf("after refused patches = %+v", got)
 	}
 
@@ -77,12 +78,12 @@ func TestSettingsAPI(t *testing.T) {
 	resp := httptest.NewRecorder()
 	other.ServeHTTP(resp, req)
 	var seen library.Settings
-	if resp.Code != 200 || json.Unmarshal(resp.Body.Bytes(), &seen) != nil || seen != (library.Settings{LibraryLayout: "b", AlwaysTitles: true}) {
+	if resp.Code != 200 || json.Unmarshal(resp.Body.Bytes(), &seen) != nil || !reflect.DeepEqual(seen, library.Settings{LibraryLayout: "b", AlwaysTitles: true, GroupedSeries: []string{}}) {
 		t.Fatalf("other client: %d %s", resp.Code, resp.Body)
 	}
 
 	// Back to A keeps the titles setting.
-	if got := h.settings("PATCH", `{"libraryLayout":"a"}`, 200); got != (library.Settings{LibraryLayout: "a", AlwaysTitles: true}) {
+	if got := h.settings("PATCH", `{"libraryLayout":"a"}`, 200); !reflect.DeepEqual(got, library.Settings{LibraryLayout: "a", AlwaysTitles: true, GroupedSeries: []string{}}) {
 		t.Fatalf("back to a = %+v", got)
 	}
 
@@ -126,7 +127,7 @@ func TestUnknownLayoutReadsAsA(t *testing.T) {
 	if err := c.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if got := h.settings("GET", "", 200); got != library.DefaultSettings() {
+	if got := h.settings("GET", "", 200); !reflect.DeepEqual(got, library.DefaultSettings()) {
 		t.Fatalf("unknown stored values = %+v", got)
 	}
 }

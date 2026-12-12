@@ -138,8 +138,32 @@ func TestSeriesAndBatchRegisterAPI(t *testing.T) {
 	if err := json.Unmarshal(h.do("GET", "/api/catalog/series?type=movie&source=tmdb&sourceId=671", "", http.StatusOK), &catSeries); err != nil {
 		t.Fatal(err)
 	}
-	if catSeries.Title != "해리 포터 시리즈" || len(catSeries.Items) != 2 || !catSeries.Items[0].Current || catSeries.Items[1].Current {
+	if catSeries.SeriesKey != "collection:1241" || catSeries.Title != "해리 포터 시리즈" || catSeries.Grouped || len(catSeries.Items) != 2 || !catSeries.Items[0].Current || catSeries.Items[1].Current {
 		t.Fatalf("catalog movie series = %+v", catSeries)
+	}
+
+	// PUT /api/series/groups opts tv:1399 into grouping; DELETE removes it.
+	var grp struct {
+		GroupedSeries []string `json:"groupedSeries"`
+	}
+	if err := json.Unmarshal(h.do("PUT", "/api/series/groups", `{"seriesKey":"tv:1399","title":"기묘한 이야기"}`, http.StatusOK), &grp); err != nil {
+		t.Fatal(err)
+	}
+	if len(grp.GroupedSeries) != 1 || grp.GroupedSeries[0] != "tv:1399" {
+		t.Fatalf("grouped = %+v", grp)
+	}
+	var groupedView library.SeriesResult
+	if err := json.Unmarshal(h.do("GET", "/api/works/"+reg1.Work.ID+"/series", "", http.StatusOK), &groupedView); err != nil {
+		t.Fatal(err)
+	}
+	if !groupedView.Grouped || groupedView.SeriesKey != "tv:1399" {
+		t.Fatalf("grouped series view = %+v", groupedView)
+	}
+	if err := json.Unmarshal(h.do("DELETE", "/api/series/groups/tv:1399", "", http.StatusOK), &grp); err != nil {
+		t.Fatal(err)
+	}
+	if len(grp.GroupedSeries) != 0 {
+		t.Fatalf("after delete grouped = %+v", grp)
 	}
 }
 

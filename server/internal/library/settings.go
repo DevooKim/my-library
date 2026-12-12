@@ -18,13 +18,14 @@ const (
 
 // Settings are the single user's account settings, shared by every device.
 type Settings struct {
-	LibraryLayout string `json:"libraryLayout" enum:"a,b" doc:"Library \"전체\" tab: a = landscape cards (default), b = gallery wall."`
-	AlwaysTitles  bool   `json:"alwaysTitles" doc:"Show titles under every card, not only on hover."`
-	GroupSeries   bool   `json:"groupSeries" doc:"Collapse works from the same series into one card in home shelves and the library."`
+	LibraryLayout string   `json:"libraryLayout" enum:"a,b" doc:"Library \"전체\" tab: a = landscape cards (default), b = gallery wall."`
+	AlwaysTitles  bool     `json:"alwaysTitles" doc:"Show titles under every card, not only on hover."`
+	GroupSeries   bool     `json:"groupSeries" doc:"Deprecated global flag; per-series grouping uses groupedSeries."`
+	GroupedSeries []string `json:"groupedSeries" nullable:"false" doc:"Series keys (e.g. tv:1399, collection:1241) collapsed into one card in home and library."`
 }
 
 // DefaultSettings apply until the user changes something.
-func DefaultSettings() Settings { return Settings{LibraryLayout: LayoutA} }
+func DefaultSettings() Settings { return Settings{LibraryLayout: LayoutA, GroupedSeries: []string{}} }
 
 // SettingsEdit changes only the fields that are set.
 type SettingsEdit struct {
@@ -35,7 +36,7 @@ type SettingsEdit struct {
 
 var ErrInvalidSetting = errors.New("invalid setting")
 
-func settingsFrom(layout string, titles, groupSeries int64) Settings {
+func settingsFrom(layout string, titles, groupSeries int64, grouped []string) Settings {
 	s := DefaultSettings()
 	// The table only accepts known values; still, nothing unknown may turn into B.
 	if layout == LayoutB {
@@ -43,6 +44,9 @@ func settingsFrom(layout string, titles, groupSeries int64) Settings {
 	}
 	s.AlwaysTitles = titles == 1
 	s.GroupSeries = groupSeries == 1
+	if grouped != nil {
+		s.GroupedSeries = grouped
+	}
 	return s
 }
 
@@ -59,14 +63,23 @@ func optBoolInt(b *bool) *int64 {
 
 // GetSettings returns the stored settings, or the defaults when none were saved.
 func GetSettings(ctx context.Context, conn *sql.DB) (Settings, error) {
-	row, err := db.New(conn).GetSettings(ctx)
+	q := db.New(conn)
+	grouped, err := q.ListSeriesGroups(ctx)
+	if err != nil {
+		return Settings{}, fmt.Errorf("list series groups: %w", err)
+	}
+	row, err := q.GetSettings(ctx)
 	if errors.Is(err, sql.ErrNoRows) {
-		return DefaultSettings(), nil
+		s := DefaultSettings()
+		if grouped != nil {
+			s.GroupedSeries = grouped
+		}
+		return s, nil
 	}
 	if err != nil {
 		return Settings{}, fmt.Errorf("get settings: %w", err)
 	}
-	return settingsFrom(row.LibraryLayout, row.AlwaysTitles, row.GroupSeries), nil
+	return settingsFrom(row.LibraryLayout, row.AlwaysTitles, row.GroupSeries, grouped), nil
 }
 
 // UpdateSettings applies edit in one transaction. Fields left nil keep their value, so two
@@ -93,8 +106,12 @@ func UpdateSettings(ctx context.Context, conn *sql.DB, edit SettingsEdit) (Setti
 	if err != nil {
 		return Settings{}, fmt.Errorf("update settings: %w", err)
 	}
+	grouped, err := q.ListSeriesGroups(ctx)
+	if err != nil {
+		return Settings{}, fmt.Errorf("list series groups: %w", err)
+	}
 	if err := tx.Commit(); err != nil {
 		return Settings{}, fmt.Errorf("commit settings: %w", err)
 	}
-	return settingsFrom(row.LibraryLayout, row.AlwaysTitles, row.GroupSeries), nil
+	return settingsFrom(row.LibraryLayout, row.AlwaysTitles, row.GroupSeries, grouped), nil
 }

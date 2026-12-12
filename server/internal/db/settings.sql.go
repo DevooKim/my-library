@@ -9,6 +9,15 @@ import (
 	"context"
 )
 
+const deleteSeriesGroup = `-- name: DeleteSeriesGroup :exec
+DELETE FROM series_groups WHERE series_key = ?
+`
+
+func (q *Queries) DeleteSeriesGroup(ctx context.Context, seriesKey string) error {
+	_, err := q.db.ExecContext(ctx, deleteSeriesGroup, seriesKey)
+	return err
+}
+
 const ensureSettings = `-- name: EnsureSettings :exec
 INSERT OR IGNORE INTO settings (id) VALUES (1)
 `
@@ -39,6 +48,44 @@ func (q *Queries) GetSettings(ctx context.Context) (GetSettingsRow, error) {
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const hasSeriesGroup = `-- name: HasSeriesGroup :one
+SELECT EXISTS (SELECT 1 FROM series_groups WHERE series_key = ?)
+`
+
+func (q *Queries) HasSeriesGroup(ctx context.Context, seriesKey string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, hasSeriesGroup, seriesKey)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const listSeriesGroups = `-- name: ListSeriesGroups :many
+SELECT series_key FROM series_groups ORDER BY series_key
+`
+
+func (q *Queries) ListSeriesGroups(ctx context.Context) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listSeriesGroups)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var series_key string
+		if err := rows.Scan(&series_key); err != nil {
+			return nil, err
+		}
+		items = append(items, series_key)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const updateSettings = `-- name: UpdateSettings :one
@@ -81,4 +128,36 @@ func (q *Queries) UpdateSettings(ctx context.Context, arg UpdateSettingsParams) 
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const updateWorkExtra = `-- name: UpdateWorkExtra :exec
+UPDATE works SET extra = ?, updated_at = ? WHERE id = ?
+`
+
+type UpdateWorkExtraParams struct {
+	Extra     string
+	UpdatedAt string
+	ID        string
+}
+
+func (q *Queries) UpdateWorkExtra(ctx context.Context, arg UpdateWorkExtraParams) error {
+	_, err := q.db.ExecContext(ctx, updateWorkExtra, arg.Extra, arg.UpdatedAt, arg.ID)
+	return err
+}
+
+const upsertSeriesGroup = `-- name: UpsertSeriesGroup :exec
+INSERT INTO series_groups (series_key, title, created_at)
+VALUES (?, ?, ?)
+ON CONFLICT(series_key) DO UPDATE SET title = CASE WHEN excluded.title <> '' THEN excluded.title ELSE series_groups.title END
+`
+
+type UpsertSeriesGroupParams struct {
+	SeriesKey string
+	Title     string
+	CreatedAt string
+}
+
+func (q *Queries) UpsertSeriesGroup(ctx context.Context, arg UpsertSeriesGroupParams) error {
+	_, err := q.db.ExecContext(ctx, upsertSeriesGroup, arg.SeriesKey, arg.Title, arg.CreatedAt)
+	return err
 }

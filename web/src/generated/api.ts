@@ -455,6 +455,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/series/groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put API series groups
+         * @description Marks one series to be collapsed into a single card in home and library, backfilling series metadata on listed works.
+         */
+        put: operations["set-series-group"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/series/groups/{seriesKey}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete API series groups by series key
+         * @description Stops collapsing one series into a single card in home and library.
+         */
+        delete: operations["delete-series-group"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/settings": {
         parameters: {
             query?: never;
@@ -1719,6 +1759,15 @@ export interface components {
             /** @enum {string} */
             mode: "text" | "youtube";
         };
+        SeriesGroupsOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/SeriesGroupsOutputBody.json
+             */
+            readonly $schema?: string;
+            groupedSeries: string[];
+        };
         SeriesItem: {
             current: boolean;
             previewUrl?: string;
@@ -1743,7 +1792,9 @@ export interface components {
              * @example https://example.com/schemas/SeriesResult.json
              */
             readonly $schema?: string;
+            grouped: boolean;
             items: components["schemas"]["SeriesItem"][];
+            seriesKey?: string;
             title: string;
         };
         SessionStatus: {
@@ -1757,6 +1808,17 @@ export interface components {
             /** Format: date-time */
             expiresAt?: string;
         };
+        SetSeriesGroupRequest: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/SetSeriesGroupRequest.json
+             */
+            readonly $schema?: string;
+            seriesKey: string;
+            title?: string;
+            workIds?: string[];
+        };
         Settings: {
             /**
              * Format: uri
@@ -1766,8 +1828,10 @@ export interface components {
             readonly $schema?: string;
             /** @description Show titles under every card, not only on hover. */
             alwaysTitles: boolean;
-            /** @description Collapse works from the same series into one card in home shelves and the library. */
+            /** @description Deprecated global flag; per-series grouping uses groupedSeries. */
             groupSeries: boolean;
+            /** @description Series keys (e.g. tv:1399, collection:1241) collapsed into one card in home and library. */
+            groupedSeries: string[];
             /**
              * @description Library "전체" tab: a = landscape cards (default), b = gallery wall.
              * @enum {string}
@@ -3111,6 +3175,97 @@ export interface operations {
             };
             /** @description Error */
             default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "set-series-group": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetSeriesGroupRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SeriesGroupsOutputBody"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "delete-series-group": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                seriesKey: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SeriesGroupsOutputBody"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
                 headers: {
                     [name: string]: unknown;
                 };

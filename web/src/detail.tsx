@@ -3,7 +3,7 @@ import { Link } from '@tanstack/react-router'
 import { Bookmark, Check, Layers, Pencil, Play, Plus, Star, X } from 'lucide-react'
 import { useId, useLayoutEffect, useRef, useState } from 'react'
 import type { FormEvent, KeyboardEvent, PointerEvent, ReactNode } from 'react'
-import { addRound, batchRegisterWorks, catalogDetailQuery, catalogSeriesQuery, deleteRound, patchRound, registerWork, requestKey, roundsQuery, workQuery, workSeriesQuery, worksQuery } from './api'
+import { addRound, batchRegisterWorks, catalogDetailQuery, catalogSeriesQuery, defaultSettings, deleteRound, deleteSeriesGroup, patchRound, registerWork, requestKey, roundsQuery, setSeriesGroup, settingsQuery, workQuery, workSeriesQuery, worksQuery } from './api'
 import type { Round, SearchItem, SeriesItem, SeriesResult, WatchProviders } from './api'
 import { AISummaryBlock } from './ai-summary'
 import { ArtLayer, Artwork, artworkColor } from './artwork'
@@ -395,8 +395,27 @@ function SeriesSection({ series, type, onBatchSaved }: {
       }
     },
   })
+  const toggleGroup = useMutation({
+    mutationFn: (next: boolean) => {
+      if (!series?.seriesKey) return Promise.resolve([])
+      if (next) {
+        const workIds = series.items.map((it) => it.workId).filter((id): id is string => Boolean(id))
+        return setSeriesGroup({ seriesKey: series.seriesKey, title: series.title, workIds })
+      }
+      return deleteSeriesGroup(series.seriesKey)
+    },
+    onSuccess: (groupedSeries, next) => {
+      client.setQueryData(settingsQuery.queryKey, (current) => ({ ...(current ?? defaultSettings), groupedSeries }))
+      void client.invalidateQueries({ queryKey: ['work-series'] })
+      void client.invalidateQueries({ queryKey: ['catalog-series'] })
+      void client.invalidateQueries({ queryKey: worksQuery.queryKey })
+      setNotice(next ? '이 시리즈를 목록에서 하나로 묶어 보여 줘요.' : '이 시리즈 묶기를 해제했어요.')
+    },
+  })
   if (!series || series.items.length < 2) return null
   const missing = series.items.filter((item) => !item.workId)
+  const savedCount = series.items.length - missing.length
+  const canToggleGroup = Boolean(series.seriesKey) && (savedCount >= 2 || series.grouped)
   const heading = series.title
     ? (series.title.endsWith('시리즈') ? series.title : `${series.title} 시리즈`)
     : '시리즈'
@@ -404,23 +423,31 @@ function SeriesSection({ series, type, onBatchSaved }: {
   return <section className="series-section" aria-labelledby="series-title">
     <div className="series-head">
       <h2 id="series-title"><Layers size={16} aria-hidden="true" />{heading}</h2>
-      {missing.length > 0 && <div className="series-batch">
-        <select aria-label="시리즈 일괄 등록 상태" value={batchStatus} disabled={batch.isPending}
-          onChange={(event) => {
-            const next = statuses.find((s) => s === event.currentTarget.value)
-            if (next) setBatchStatus(next)
-          }}>
-          <option value="wishlist">{statusLabel(type, 'wishlist')}</option>
-          <option value="done">{statusLabel(type, 'done')}</option>
-          <option value="in_progress">{statusLabel(type, 'in_progress')}</option>
-        </select>
-        <button type="button" className="button series-batch-btn" disabled={batch.isPending}
-          onClick={() => { setNotice(null); batch.mutate(missing) }}>
-          {batch.isPending ? '등록 중…' : allMissing ? `전체 ${missing.length}편 한번에 등록` : `나머지 ${missing.length}편 한번에 등록`}
-        </button>
-      </div>}
+      <div className="series-actions">
+        {canToggleGroup && <button type="button" className="button series-group-btn" aria-pressed={series.grouped}
+          disabled={toggleGroup.isPending}
+          onClick={() => { setNotice(null); toggleGroup.mutate(!series.grouped) }}>
+          <Layers size={14} aria-hidden="true" />
+          {series.grouped ? '하나로 묶여 있음' : '목록에서 하나로 묶기'}
+        </button>}
+        {missing.length > 0 && <div className="series-batch">
+          <select aria-label="시리즈 일괄 등록 상태" value={batchStatus} disabled={batch.isPending}
+            onChange={(event) => {
+              const next = statuses.find((s) => s === event.currentTarget.value)
+              if (next) setBatchStatus(next)
+            }}>
+            <option value="wishlist">{statusLabel(type, 'wishlist')}</option>
+            <option value="done">{statusLabel(type, 'done')}</option>
+            <option value="in_progress">{statusLabel(type, 'in_progress')}</option>
+          </select>
+          <button type="button" className="button series-batch-btn" disabled={batch.isPending}
+            onClick={() => { setNotice(null); batch.mutate(missing) }}>
+            {batch.isPending ? '등록 중…' : allMissing ? `전체 ${missing.length}편 한번에 등록` : `나머지 ${missing.length}편 한번에 등록`}
+          </button>
+        </div>}
+      </div>
     </div>
-    {batch.isError && <p className="series-note error" role="alert">시리즈를 등록하지 못했어요. 다시 시도해 주세요.</p>}
+    {(batch.isError || toggleGroup.isError) && <p className="series-note error" role="alert">요청을 처리하지 못했어요. 다시 시도해 주세요.</p>}
     {notice && <p className="series-note" role="status">{notice}</p>}
     <ul className="series-list">
       {series.items.map((item) => {

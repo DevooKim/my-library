@@ -2720,6 +2720,30 @@
         ],
         "type": "object"
       },
+      "SeriesGroupsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/SeriesGroupsOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "groupedSeries": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "groupedSeries"
+        ],
+        "type": "object"
+      },
       "SeriesItem": {
         "additionalProperties": false,
         "properties": {
@@ -2795,11 +2819,17 @@
             "readOnly": true,
             "type": "string"
           },
+          "grouped": {
+            "type": "boolean"
+          },
           "items": {
             "items": {
               "$ref": "#/components/schemas/SeriesItem"
             },
             "type": "array"
+          },
+          "seriesKey": {
+            "type": "string"
           },
           "title": {
             "type": "string"
@@ -2807,6 +2837,7 @@
         },
         "required": [
           "title",
+          "grouped",
           "items"
         ],
         "type": "object"
@@ -2836,6 +2867,41 @@
         ],
         "type": "object"
       },
+      "SetSeriesGroupRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/SetSeriesGroupRequest.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "seriesKey": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^(tv|collection):[0-9]{1,18}$",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 200,
+            "type": "string"
+          },
+          "workIds": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 50,
+            "type": "array"
+          }
+        },
+        "required": [
+          "seriesKey"
+        ],
+        "type": "object"
+      },
       "Settings": {
         "additionalProperties": false,
         "properties": {
@@ -2853,8 +2919,15 @@
             "type": "boolean"
           },
           "groupSeries": {
-            "description": "Collapse works from the same series into one card in home shelves and the library.",
+            "description": "Deprecated global flag; per-series grouping uses groupedSeries.",
             "type": "boolean"
+          },
+          "groupedSeries": {
+            "description": "Series keys (e.g. tv:1399, collection:1241) collapsed into one card in home and library.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "libraryLayout": {
             "description": "Library \"전체\" tab: a = landscape cards (default), b = gallery wall.",
@@ -2868,7 +2941,8 @@
         "required": [
           "libraryLayout",
           "alwaysTitles",
-          "groupSeries"
+          "groupSeries",
+          "groupedSeries"
         ],
         "type": "object"
       },
@@ -4938,6 +5012,116 @@
           }
         },
         "summary": "Get API search"
+      }
+    },
+    "/api/series/groups": {
+      "put": {
+        "description": "Marks one series to be collapsed into a single card in home and library, backfilling series metadata on listed works.",
+        "operationId": "set-series-group",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetSeriesGroupRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SeriesGroupsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Put API series groups"
+      }
+    },
+    "/api/series/groups/{seriesKey}": {
+      "delete": {
+        "description": "Stops collapsing one series into a single card in home and library.",
+        "operationId": "delete-series-group",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "seriesKey",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SeriesGroupsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Delete API series groups by series key"
       }
     },
     "/api/settings": {

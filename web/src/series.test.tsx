@@ -18,10 +18,17 @@ const work2: Work = {
   status: 'wishlist', rating: 7, review: null, platform: null, startedAt: null, finishedAt: null,
   updatedAt: '2026-12-02T00:00:00Z',
 }
-const soloWork: Work = {
-  id: 'w-solo', type: 'movie', source: 'tmdb', title: '기생충', creators: [], color: '#223344',
+const other1: Work = {
+  id: 'w-o1', type: 'tv', source: 'tmdb', title: '오징어 게임 시즌 1', creators: [], color: '#223344',
+  seriesKey: 'tv:93405', seriesTitle: '오징어 게임',
   status: 'done', rating: 10, review: null, platform: null, startedAt: null, finishedAt: '2026-12-03',
   updatedAt: '2026-12-03T00:00:00Z',
+}
+const other2: Work = {
+  id: 'w-o2', type: 'tv', source: 'tmdb', title: '오징어 게임 시즌 2', creators: [], color: '#223344',
+  seriesKey: 'tv:93405', seriesTitle: '오징어 게임',
+  status: 'done', rating: 8, review: null, platform: null, startedAt: null, finishedAt: '2026-12-04',
+  updatedAt: '2026-12-04T00:00:00Z',
 }
 
 let works: Work[]
@@ -39,6 +46,18 @@ async function mockServer(input: Parameters<typeof fetch>[0], init?: RequestInit
     settings = { ...settings, ...patch }
     return Response.json(settings)
   }
+  if (path === '/api/series/groups' && req.method === 'PUT') {
+    const body = await req.json() as { seriesKey: string }
+    if (!settings.groupedSeries.includes(body.seriesKey)) {
+      settings = { ...settings, groupedSeries: [...settings.groupedSeries, body.seriesKey] }
+    }
+    return Response.json({ groupedSeries: settings.groupedSeries })
+  }
+  if (path.startsWith('/api/series/groups/') && req.method === 'DELETE') {
+    const key = decodeURIComponent(path.slice('/api/series/groups/'.length))
+    settings = { ...settings, groupedSeries: settings.groupedSeries.filter((k) => k !== key) }
+    return Response.json({ groupedSeries: settings.groupedSeries })
+  }
   if (path === '/api/platforms') return Response.json({ platforms: [] })
   if (path === '/api/works' && req.method === 'GET') return Response.json(works)
   if (path === '/api/works/w-s1') return Response.json(work1)
@@ -47,7 +66,9 @@ async function mockServer(input: Parameters<typeof fetch>[0], init?: RequestInit
   if (path === '/api/works/w-s1/series') {
     const saved2 = works.find((w) => w.id === 'w-s2')
     const body: SeriesResult = {
+      seriesKey: 'tv:1399',
       title: '기묘한 이야기',
+      grouped: settings.groupedSeries.includes('tv:1399'),
       items: [
         { type: 'tv', source: 'tmdb', sourceId: '1399-s1', title: '기묘한 이야기 시즌 1', releaseDate: '2016-07-15', workId: 'w-s1', status: 'done', rating: 9, current: true },
         { type: 'tv', source: 'tmdb', sourceId: '1399-s2', title: '기묘한 이야기 시즌 2', releaseDate: '2017-10-27', workId: saved2?.id, status: saved2?.status, current: false },
@@ -57,7 +78,9 @@ async function mockServer(input: Parameters<typeof fetch>[0], init?: RequestInit
   }
   if (path === '/api/works/w-s2/series') {
     const body: SeriesResult = {
+      seriesKey: 'tv:1399',
       title: '기묘한 이야기',
+      grouped: settings.groupedSeries.includes('tv:1399'),
       items: [
         { type: 'tv', source: 'tmdb', sourceId: '1399-s1', title: '기묘한 이야기 시즌 1', releaseDate: '2016-07-15', workId: 'w-s1', status: 'done', rating: 9, current: false },
         { type: 'tv', source: 'tmdb', sourceId: '1399-s2', title: '기묘한 이야기 시즌 2', releaseDate: '2017-10-27', workId: 'w-s2', status: 'wishlist', current: true },
@@ -75,7 +98,7 @@ async function mockServer(input: Parameters<typeof fetch>[0], init?: RequestInit
 
 beforeEach(() => {
   works = [work1]
-  settings = { libraryLayout: 'a', alwaysTitles: false, groupSeries: false }
+  settings = { libraryLayout: 'a', alwaysTitles: false, groupSeries: false, groupedSeries: [] }
   batchCalls = []
   vi.stubGlobal('fetch', vi.fn(mockServer))
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
@@ -115,26 +138,23 @@ describe('시리즈물 연계 (MY-117)', () => {
     expect(await screen.findByRole('heading', { name: '기묘한 이야기 시즌 2' })).toBeTruthy()
   })
 
-  it('보관함에서 시리즈 묶기를 켜면 같은 시리즈가 카드 하나로 합쳐지고 끄면 다시 펼쳐진다', async () => {
-    works = [work1, work2, soloWork]
-    const router = makeRouter(createMemoryHistory({ initialEntries: ['/library'] }))
+  it('상세페이지에서 특정 시리즈만 하나로 묶으면 보관함에서 그 시리즈만 합쳐지고 다른 시리즈는 유지된다', async () => {
+    works = [work1, work2, other1, other2]
+    const router = makeRouter(createMemoryHistory({ initialEntries: ['/works/w-s1'] }))
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>)
 
-    expect(await screen.findByText('3개')).toBeTruthy()
-    const toggle = screen.getByRole('button', { name: '시리즈 묶기' })
-    expect(toggle.getAttribute('aria-pressed')).toBe('false')
+    const groupBtn = await screen.findByRole('button', { name: '목록에서 하나로 묶기' })
+    expect(groupBtn.getAttribute('aria-pressed')).toBe('false')
 
-    await userEvent.click(toggle)
-    await waitFor(() => expect(toggle.getAttribute('aria-pressed')).toBe('true'))
-    expect(await screen.findByText('2개 (총 3편)')).toBeTruthy()
+    await userEvent.click(groupBtn)
+    expect(await screen.findByRole('button', { name: '하나로 묶여 있음' })).toBeTruthy()
+
+    await userEvent.click(screen.getAllByRole('link', { name: '보관함' })[0]!)
+    expect(await screen.findByText('3개 (총 4편)')).toBeTruthy()
     expect(screen.getByRole('link', { name: '기묘한 이야기' })).toBeTruthy()
     expect(screen.queryByRole('link', { name: '기묘한 이야기 시즌 1' })).toBeNull()
-    expect(screen.getByRole('link', { name: '기생충' })).toBeTruthy()
-
-    await userEvent.click(toggle)
-    await waitFor(() => expect(toggle.getAttribute('aria-pressed')).toBe('false'))
-    expect(await screen.findByText('3개')).toBeTruthy()
-    expect(screen.getByRole('link', { name: '기묘한 이야기 시즌 1' })).toBeTruthy()
+    expect(screen.getByRole('link', { name: '오징어 게임 시즌 1' })).toBeTruthy()
+    expect(screen.getByRole('link', { name: '오징어 게임 시즌 2' })).toBeTruthy()
   })
 })
