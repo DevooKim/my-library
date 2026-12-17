@@ -72,13 +72,15 @@ export function WorkCard({ work, shape, scope, gallery = false, seriesCount = 1,
     className={`work-card card-${shape}${gallery ? ' gallery-card' : ''}${grouped ? ' is-series' : ''}`} aria-label={displayTitle}
     aria-description={[grouped ? `시리즈 ${seriesCount}편` : '', meta, platform, rating ? `별점 ${(rating / 2).toFixed(1)}점` : ''].filter(Boolean).join(' · ') || undefined}>
     <Artwork work={work} shape={shape} name={name}>
-      {grouped && <span className="series-stack-badge" aria-hidden="true"><Layers size={13} />{seriesCount}편</span>}
       <div className="card-overlay" aria-hidden="true">
         {typeSlot && <span className="overlay-type" data-platform={platform ? '' : undefined}>
           {platform ? <PlatformName platform={platform} /> : typeLabel}
         </span>}
         <span className="overlay-title">{displayTitle}</span>
-        <RatingMark rating={rating} />
+        {(rating || grouped) && <span className="card-stats">
+          <RatingMark rating={rating} />
+          {grouped && <span className="series-count"><Layers size={13} aria-hidden="true" />{seriesCount}편</span>}
+        </span>}
       </div>
     </Artwork>
     <div className="card-caption">
@@ -86,7 +88,10 @@ export function WorkCard({ work, shape, scope, gallery = false, seriesCount = 1,
       {meta && <span className="caption-meta">{meta}</span>}
       {/* Touch devices have no hover overlay: the poster's chosen platform shows here instead. */}
       {platform && shape === 'poster' && <span className="caption-platform"><PlatformName platform={platform} /></span>}
-      <RatingMark rating={rating} />
+      {(rating || grouped) && <span className="card-stats">
+        <RatingMark rating={rating} />
+        {grouped && <span className="series-count"><Layers size={13} aria-hidden="true" />{seriesCount}편</span>}
+      </span>}
     </div>
   </Link>
 }

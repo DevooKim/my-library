@@ -146,7 +146,11 @@ dialog::backdrop { background: color-mix(in srgb, var(--bg) 75%, transparent); }
 .platform-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .overlay-title { font-size: clamp(13px, 1.25vw, 17px); }
 .rating-mark { color: var(--amber); display: inline-flex; gap: 4px; align-items: center; font-size: 13px; font-weight: 750; font-variant-numeric: tabular-nums; }
+.card-stats { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.series-count { display: inline-flex; align-items: center; gap: 3px; color: var(--soft); font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.series-count svg { color: var(--amber); flex: none; }
 .card-overlay .rating-mark { display: none; }
+.card-landscape .card-overlay .series-count { display: inline-flex; }
 .work-card:focus-visible .card-overlay { opacity: 1; }
 .work-card:focus-visible .card-overlay .rating-mark { display: inline-flex; }
 .card-caption { display: none; justify-items: start; gap: 2px; padding-top: 5px; font-size: 14px; }
@@ -155,8 +159,9 @@ dialog::backdrop { background: color-mix(in srgb, var(--bg) 75%, transparent); }
 .caption-platform { display: none; align-items: center; gap: 5px; max-width: 100%; color: var(--soft); font-size: 13px; }
 .caption-platform .platform-mark { width: 16px; height: 16px; border-radius: 4px; }
 .caption-platform svg.platform-mark { width: 15px; height: 15px; }
-.card-caption .caption-title, .card-caption .rating-mark { display: none; }
+.card-caption .caption-title, .card-caption .rating-mark, .card-caption .series-count { display: none; }
 .card-video:not(.gallery-card) .caption-title, .always-titles .caption-title { display: -webkit-box; }
+.always-titles .card-caption .series-count { display: inline-flex; }
 .card-landscape .caption-title, .gallery-card .caption-meta { display: none; }
 @media (hover: hover) and (pointer: fine) {
   .work-card:hover .artwork { transform: translateY(-3px); }
@@ -164,8 +169,8 @@ dialog::backdrop { background: color-mix(in srgb, var(--bg) 75%, transparent); }
   .work-card:hover .card-overlay .rating-mark { display: inline-flex; }
 }
 @media (hover: none), (pointer: coarse) {
-  .card-caption:has(.rating-mark), .card-video .card-caption { display: grid; }
-  .card-caption .rating-mark { display: inline-flex; }
+  .card-caption:has(.rating-mark), .card-caption:has(.series-count), .card-video .card-caption { display: grid; }
+  .card-caption .rating-mark, .card-caption .series-count { display: inline-flex; }
   .card-caption:has(.caption-platform) { display: grid; }
   .caption-platform { display: inline-flex; }
   .card-video .caption-title { display: -webkit-box; }
@@ -185,8 +190,6 @@ dialog::backdrop { background: color-mix(in srgb, var(--bg) 75%, transparent); }
 .group-toggle:hover { border-color: var(--amber); color: var(--ink); }
 .group-toggle[aria-pressed='true'] { border-color: var(--amber); background: color-mix(in srgb, var(--amber) 14%, var(--s1)); color: var(--amber); font-weight: 700; }
 .work-card.is-series .artwork { box-shadow: 0 -2px 0 -1px var(--bg), 0 -4px 0 -1px var(--line2); }
-.series-stack-badge { position: absolute; top: 8px; right: 8px; z-index: 2; display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: var(--r-art); background: color-mix(in srgb, var(--bg) 82%, transparent); border: 1px solid color-mix(in srgb, var(--ink) 16%, transparent); color: var(--ink); font-size: 13px; font-weight: 750; font-variant-numeric: tabular-nums; backdrop-filter: blur(6px); }
-.series-stack-badge svg { color: var(--amber); flex: none; }
 .layout-options { margin-left: auto; }
 .layout-options button { padding: 7px 10px; min-height: 42px; border: 1px solid var(--line); border-radius: var(--r-control); font-size: 14px; color: var(--soft); white-space: nowrap; }
 .layout-options button[aria-pressed='true'] { background: var(--s2); color: var(--amber); border-color: var(--line2); }
