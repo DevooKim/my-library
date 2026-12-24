@@ -352,6 +352,16 @@ describe('빠른 기록', () => {
     expect(registrations[0]?.sourceId).toMatch(/^[0-9a-f]{32}$/)
   })
 
+  it('종류는 서버가 준 순서대로 보여 주고 첫 결과를 고른다', async () => {
+    const show: SearchItem = { type: 'tv', source: 'tmdb', sourceId: '1', title: '흑백요리사', creators: [], more: false }
+    searchHandler = () => searchResponse([show, { ...dune, title: '흑백 소동' }, { ...duneBook, title: '흑백' }])
+    const { user } = open()
+    await openPalette(user)
+    await user.keyboard('흑백')
+    expect((await option(/흑백요리사/)).getAttribute('aria-selected')).toBe('true')
+    expect([...document.querySelectorAll('[cmdk-group-heading]')].map((heading) => heading.textContent)).toEqual(['OTT', '영화', '책', '직접 추가'])
+  })
+
   it('이미 있는 작품은 기존 기록을 바꾸지 않는다', async () => {
     registerHandler = () => Response.json({ created: false, work: existing })
     searchHandler = () => searchResponse([{ ...ownedBook, workId: undefined }])

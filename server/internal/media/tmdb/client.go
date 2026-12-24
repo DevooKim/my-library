@@ -44,21 +44,23 @@ type credits struct {
 }
 
 type work struct {
-	ID             int64 `json:"id"`
-	Title          string
-	Name           string
-	OriginalTitle  string `json:"original_title"`
-	OriginalName   string `json:"original_name"`
-	ReleaseDate    string `json:"release_date"`
-	FirstAirDate   string `json:"first_air_date"`
-	Overview       string
-	PosterPath     string `json:"poster_path"`
-	BackdropPath   string `json:"backdrop_path"`
-	Runtime        int64
-	Episodes       int64    `json:"number_of_episodes"`
-	EpisodeRuntime []int64  `json:"episode_run_time"`
-	CreatedBy      []person `json:"created_by"`
-	Genres         []struct{ Name string }
+	ID                  int64 `json:"id"`
+	Title               string
+	Name                string
+	OriginalTitle       string `json:"original_title"`
+	OriginalName        string `json:"original_name"`
+	ReleaseDate         string `json:"release_date"`
+	FirstAirDate        string `json:"first_air_date"`
+	Overview            string
+	Popularity          float64
+	Votes               int64  `json:"vote_count"`
+	PosterPath          string `json:"poster_path"`
+	BackdropPath        string `json:"backdrop_path"`
+	Runtime             int64
+	Episodes            int64    `json:"number_of_episodes"`
+	EpisodeRuntime      []int64  `json:"episode_run_time"`
+	CreatedBy           []person `json:"created_by"`
+	Genres              []struct{ Name string }
 	Credits             credits
 	Seasons             []season `json:"seasons"`
 	BelongsToCollection *struct {
@@ -385,7 +387,8 @@ func (w work) metadata(kind string) catalog.Metadata {
 	id := fmt.Sprint(w.ID)
 	m := catalog.Metadata{Type: kind, Source: catalog.TMDB, SourceID: id, Title: w.Title,
 		OriginalTitle: w.OriginalTitle, ReleaseDate: catalog.Date(w.ReleaseDate), Description: w.Overview,
-		RuntimeMin: w.Runtime, EpisodeCount: w.Episodes, URL: "https://www.themoviedb.org/" + kind + "/" + id}
+		RuntimeMin: w.Runtime, EpisodeCount: w.Episodes, URL: "https://www.themoviedb.org/" + kind + "/" + id,
+		Popularity: w.Popularity, Votes: w.Votes}
 	if kind == catalog.TV {
 		m.Title, m.OriginalTitle, m.ReleaseDate = w.Name, w.OriginalName, catalog.Date(w.FirstAirDate)
 		m.SeriesKey = "tv:" + id

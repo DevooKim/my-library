@@ -1,9 +1,11 @@
 package library
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"sync"
@@ -112,15 +114,16 @@ type SearchFailure struct {
 	Reason string `json:"reason" enum:"not_configured,timeout,unavailable,not_found"`
 }
 
-// SearchResult groups items in movie, tv, book order (or one YouTube item).
-// Within a type, default items come first in relevance order, then items with more set.
+// SearchResult groups items by type (or holds one YouTube item). Of movie and
+// tv, the type with the better match comes first; books come last. Within a
+// type, default items come first in rank order, then items with more set.
 type SearchResult struct {
 	Mode     string          `json:"mode" enum:"text,youtube"`
 	Items    []SearchItem    `json:"items" nullable:"false"`
 	Failures []SearchFailure `json:"failures" nullable:"false"`
 }
 
-// SearchTypes are the text-search types in display order.
+// SearchTypes are the text-search types. Without a match, results keep this order.
 var SearchTypes = []string{catalog.Movie, catalog.TV, catalog.Book}
 
 // Search queries the selected types in parallel. A YouTube video URL resolves
@@ -150,32 +153,38 @@ func Search(ctx context.Context, q *db.Queries, p Providers, query string, types
 	}
 	type group struct {
 		items   []SearchItem
+		top     float64
 		failure *SearchFailure
 	}
 	groups := make([]group, len(types))
 	var wg sync.WaitGroup
 	for i, kind := range types {
 		wg.Go(func() {
-			items, source, err := searchType(ctx, p, kind, query)
+			items, top, source, err := searchType(ctx, p, kind, query)
 			if err != nil {
 				groups[i].failure = &SearchFailure{kind, source, failureReason(ctx, err)}
 				return
 			}
-			groups[i].items = items
+			groups[i].items, groups[i].top = items, top
 		})
 	}
 	wg.Wait()
 	res := SearchResult{Mode: "text", Items: []SearchItem{}, Failures: []SearchFailure{}}
 	for _, g := range groups {
-		res.Items = append(res.Items, g.items...)
 		if g.failure != nil {
 			res.Failures = append(res.Failures, *g.failure)
 		}
 	}
+	slices.SortStableFunc(groups, func(a, b group) int { return cmp.Compare(b.top, a.top) })
+	for _, g := range groups {
+		res.Items = append(res.Items, g.items...)
+	}
 	return res, markExisting(ctx, q, res.Items)
 }
 
-func searchType(ctx context.Context, p Providers, kind, query string) ([]SearchItem, string, error) {
+// searchType returns one type's items, the rank of its best match, and the
+// provider that answered (or failed).
+func searchType(ctx context.Context, p Providers, kind, query string) ([]SearchItem, float64, string, error) {
 	var results []catalog.SearchResult
 	source, err := catalog.TMDB, error(catalog.ErrNotConfigured)
 	switch kind {
@@ -218,24 +227,42 @@ func searchType(ctx context.Context, p Providers, kind, query string) ([]SearchI
 			err, source = firstErr, firstSource
 		}
 	default:
-		return nil, source, catalog.ErrInvalidInput
+		return nil, 0, source, catalog.ErrInvalidInput
 	}
 	if err != nil {
-		return nil, source, err
+		return nil, 0, source, err
 	}
-	return rankType(ctx, p, kind, query, results), source, nil
+	items, top := rankType(ctx, p, kind, query, results)
+	return items, top, source, nil
+}
+
+// fitPoints go on top of fame. The title that is the query beats works far
+// better known; one that only starts with it beats works somewhat better known.
+// Without a fit, TMDB knows the work by another name ("어벤저스" for 어벤져스):
+// that counts for well-known works and is noise for the rest.
+var fitPoints = [...]float64{noFit: -4, fitWords: 1, fitStart: 3, fitSame: 8}
+
+const wellKnown = 6 // e.g. popularity 10 and 500 ratings
+
+// fame is how well known a movie or TV series is: one point per doubling of
+// what people look at now, and one per tenfold of how many have ever rated it.
+func fame(r catalog.SearchResult) float64 {
+	return math.Log2(1+max(r.Popularity, 0)) + math.Log10(1+float64(max(r.Votes, 0)))
 }
 
 type ranked struct {
 	item   SearchItem
-	score  int
-	byName bool // a book that matched only by its author
+	rank   float64 // 0 without a match
+	same   bool    // the title is the query
+	byName bool    // a book that matched only by its author
 }
 
-// rankType orders one type's candidates by relevance (stable, so the provider
-// order breaks ties) and marks everything past the default view as more. For
-// TV, only the most relevant series is expanded into seasons.
-func rankType(ctx context.Context, p Providers, kind, query string, results []catalog.SearchResult) []SearchItem {
+// rankType orders one type's candidates (stable, so the provider order breaks
+// ties), marks everything past the default view as more, and returns the best
+// rank. Movies and TV go by title fit and fame; books have no fame, so they go
+// by relevance score and return 0. Only the first TV series is expanded into
+// seasons.
+func rankType(ctx context.Context, p Providers, kind, query string, results []catalog.SearchResult) ([]SearchItem, float64) {
 	m := newMatcher(query)
 	list := make([]ranked, 0, min(len(results), maxCandidates))
 	for _, r := range results {
@@ -245,24 +272,37 @@ func rankType(ctx context.Context, p Providers, kind, query string, results []ca
 		if r.Type != kind || r.SourceID == "" || r.Title == "" {
 			continue
 		}
-		score := max(m.score(r.Title), m.score(r.OriginalTitle))
-		byName := false
-		if kind == catalog.Book && score == 0 {
-			for _, c := range r.Creators {
-				score = max(score, min(m.score(c), 2))
+		e := ranked{item: toItem(r)}
+		if kind == catalog.Book {
+			score := max(m.score(r.Title), m.score(r.OriginalTitle))
+			if score == 0 {
+				for _, c := range r.Creators {
+					score = max(score, min(m.score(c), 2))
+				}
+				e.byName = score > 0
 			}
-			byName = score > 0
+			e.rank = float64(score)
+		} else if f := max(m.fit(r.Title), m.fit(r.OriginalTitle)); f != noFit || fame(r) >= wellKnown {
+			e.rank, e.same = fitPoints[f]+fame(r), f == fitSame
 		}
-		list = append(list, ranked{toItem(r), score, byName})
+		list = append(list, e)
 	}
-	slices.SortStableFunc(list, func(a, b ranked) int { return b.score - a.score })
+	slices.SortStableFunc(list, func(a, b ranked) int { return cmp.Compare(b.rank, a.rank) })
+	top := 0.0
 	if kind == catalog.Book {
 		list = interleaveAuthors(list)
+	} else if len(list) > 0 {
+		top = list[0].rank
+		// A title typed in full stays in the default view, however little known.
+		if i := slices.IndexFunc(list, func(r ranked) bool { return r.same }); i > 2 {
+			same := list[i]
+			list = slices.Insert(slices.Delete(list, i, i+1), 2, same)
+		}
 	}
 
 	var shown, hidden []SearchItem
 	start := 0
-	if kind == catalog.TV && len(list) > 0 && list[0].score > 0 && p.Screen != nil {
+	if kind == catalog.TV && top > 0 && p.Screen != nil {
 		seasons, err := p.Screen.Seasons(ctx, list[0].item.SourceID)
 		if err == nil && len(seasons) > 0 {
 			start = 1
@@ -283,14 +323,14 @@ func rankType(ctx context.Context, p Providers, kind, query string, results []ca
 		}
 	}
 	for _, r := range list[start:] {
-		if r.score > 0 && len(shown) < defaultPerType {
+		if r.rank > 0 && len(shown) < defaultPerType {
 			shown = append(shown, r.item)
 			continue
 		}
 		r.item.More = true
 		hidden = append(hidden, r.item)
 	}
-	return append(shown, hidden...)
+	return append(shown, hidden...), top
 }
 
 // interleaveAuthors alternates title matches with author-only matches so a
@@ -299,7 +339,7 @@ func interleaveAuthors(list []ranked) []ranked {
 	var titles, authors, rest []ranked
 	for _, r := range list {
 		switch {
-		case r.score == 0:
+		case r.rank == 0:
 			rest = append(rest, r)
 		case r.byName:
 			authors = append(authors, r)

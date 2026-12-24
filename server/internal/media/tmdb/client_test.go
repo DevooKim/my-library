@@ -25,7 +25,7 @@ func TestMovieSearchAndDetail(t *testing.T) {
 			if req.URL.Query().Get("query") != "듄" || req.URL.Query().Get("region") != "KR" {
 				t.Fatal("wrong search parameters")
 			}
-			body = `{"results":[{"id":10,"title":"듄","poster_path":"/dune.jpg"}]}`
+			body = `{"results":[{"id":10,"title":"듄","poster_path":"/dune.jpg","popularity":87.5,"vote_count":14000}]}`
 		case "/3/movie/10":
 			body = `{"id":10,"title":"듄","runtime":155,"credits":{"crew":[{"job":"Director","name":"드니 빌뇌브"}]}}`
 		default:
@@ -36,6 +36,9 @@ func TestMovieSearchAndDetail(t *testing.T) {
 	results, err := c.Search(t.Context(), catalog.Movie, "듄")
 	if err != nil || len(results) != 1 || len(results[0].PosterURLs) != 1 || results[0].Title != "듄" {
 		t.Fatalf("search: %+v, %v", results, err)
+	}
+	if results[0].Popularity != 87.5 || results[0].Votes != 14000 {
+		t.Fatalf("fame: %+v", results[0])
 	}
 	item, err := c.Detail(t.Context(), catalog.Movie, "10")
 	if err != nil || item.RuntimeMin != 155 || len(item.Creators) != 1 || item.Creators[0] != "드니 빌뇌브" {

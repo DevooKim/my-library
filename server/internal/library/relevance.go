@@ -86,13 +86,59 @@ func all(tokens [][]rune, ok func([]rune) bool) bool {
 	return true
 }
 
-func (t folded) contains(q []rune) bool {
-	for pos := 0; pos+len(q) <= len(t.runes); pos++ {
-		if (pos == 0 || t.word[pos] != t.word[pos-1]) && slices.Equal(t.runes[pos:pos+len(q)], q) && t.endsWord(pos, len(q)) {
+// fit is how a title matches a query that may be half typed.
+type fit int
+
+const (
+	noFit    fit = iota
+	fitWords     // the query, or each of its words, starts a word of the title
+	fitStart     // the title starts with the query
+	fitSame      // the same text
+)
+
+// fit finds "어벤져스: 둠스데이" for "둠스", which score does not: score picks
+// matches on its own, fit only lists them for a person who is still typing.
+// A single letter must be a whole word, except as the last of several.
+func (m matcher) fit(text string) fit {
+	t := fold(text)
+	partial := len(m.whole) > 1
+	last := len(m.tokens) - 1
+	switch {
+	case len(m.whole) == 0 || len(t.runes) == 0:
+		return noFit
+	case slices.Equal(t.runes, m.whole):
+		return fitSame
+	case t.at(0, m.whole, partial):
+		return fitStart
+	case t.has(m.whole, partial):
+		return fitWords
+	}
+	for i, tok := range m.tokens {
+		if last == 0 || !t.has(tok, len(tok) > 1 || i == last) {
+			return noFit
+		}
+	}
+	return fitWords
+}
+
+func (t folded) contains(q []rune) bool { return t.has(q, false) }
+
+// has reports whether q starts at any word of t.
+func (t folded) has(q []rune, partial bool) bool {
+	for pos := range t.runes {
+		if t.at(pos, q, partial) {
 			return true
 		}
 	}
 	return false
+}
+
+// at reports whether q starts at pos, the first letter of a word. A partial q
+// may stop inside a word.
+func (t folded) at(pos int, q []rune, partial bool) bool {
+	end := pos + len(q)
+	return end <= len(t.runes) && (pos == 0 || t.word[pos] != t.word[pos-1]) &&
+		slices.Equal(t.runes[pos:end], q) && (partial || t.endsWord(pos, len(q)))
 }
 
 // endsWord reports whether a match at pos of n runes ends at a word boundary,

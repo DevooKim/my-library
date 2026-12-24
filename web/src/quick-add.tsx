@@ -20,7 +20,6 @@ const openEvent = 'quick-add:open'
 const debounceMs = 150
 const toastMs = 8000
 const youtubePattern = /^(?:https?:\/\/)?(?:[\w-]+\.)?(?:youtube\.com|youtube-nocookie\.com|youtu\.be)\//i
-const groupOrder = typeOrder
 // Mobile result tabs; 유튜브 only appears for a link (or when results somehow include videos).
 type Tab = 'all' | WorkType
 const tabLabels = { all: '전체', tv: 'OTT', movie: '영화', book: '책', youtube: '유튜브' } satisfies Record<Tab, string>
@@ -590,7 +589,8 @@ export function QuickAdd() {
     tabList.current?.querySelector<HTMLElement>(`[data-tab="${target}"]`)?.focus()
   }
 
-  const grouped = groupOrder.map((type) => [type, visible.filter((item) => item.type === type)] as const).filter(([, list]) => list.length)
+  // In the order they came: the server puts the type with the better match first.
+  const grouped = [...new Set(visible.map((item) => item.type))].map((type) => [type, visible.filter((item) => item.type === type)] as const)
   // When search expanded a multi-season TV series, offer one-click batch registration for unregistered seasons.
   const seriesSeasons = (() => {
     if (!current || stale) return null
@@ -766,9 +766,9 @@ export function QuickAdd() {
             <input type="text" className="qa-review" aria-label="한줄평 (선택)" placeholder="한 줄 남기기… (선택)" maxLength={1000} value={review}
               onChange={(event) => setReview(event.currentTarget.value)} />
             {pick.kind === 'manual' && <select className="qa-type" aria-label="종류" value={pick.type} onChange={(event) => {
-              const type = groupOrder.find((value) => value === event.currentTarget.value)
+              const type = typeOrder.find((value) => value === event.currentTarget.value)
               if (type) chooseManual(type)
-            }}>{groupOrder.map((type) => <option key={type} value={type}>{workLabels[type]}</option>)}</select>}
+            }}>{typeOrder.map((type) => <option key={type} value={type}>{workLabels[type]}</option>)}</select>}
             {/* No esc key on a phone: the way back to the results is a button there. */}
             {mobile && <button type="button" className="button qa-back" onClick={cancelPick} disabled={saving}>취소</button>}
             <button type="button" className="button qa-save" onClick={() => void save()} disabled={saving}>

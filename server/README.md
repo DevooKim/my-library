@@ -12,6 +12,7 @@ PATCH에는 `rating` (반 칸 단위 정수 1~10), `status` (`wishlist`, `in_pro
 
 - `GET /api/search?q=…&types=movie,tv,book` → `SearchResult {mode, items[], failures[]}`.
   - 유형별 공급자를 병렬로 부르고 각각 3초 제한이다. 실패하거나 키가 없는 공급자는 `failures[{type, source, reason}]`(`not_configured`·`timeout`·`unavailable`·`not_found`)에만 남고 나머지 결과는 그대로 온다.
+  - `items[]`는 유형별로 묶여 온다. 영화와 TV 중 더 맞는 작품이 있는 쪽이 먼저고 책은 마지막이다. 영화와 TV는 제목 일치에 TMDB 인기도와 평가 수를 더해 정렬하고, 기본으로 보여 줄 것이 아니면 `more: true`다.
   - `q`가 유튜브 영상 URL이면 `mode: "youtube"`로 그 영상 하나만 해석한다.
   - 책은 카카오가 주 공급자이고 실패하면 네이버로 넘어간다.
   - `items[]`: `type, source, sourceId`(TMDB 숫자, 영상 ID, ISBN), 제목·창작자·길이 등. `previewUrl`은 허용된 원격 CDN 이미지(검색 미리보기 전용), `workId`는 이미 등록된 작품일 때만 있다.

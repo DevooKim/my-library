@@ -51,6 +51,9 @@ type Metadata struct {
 	BackdropURLs []string
 	SeriesKey    string // Shared series identifier (e.g. tv:<id>, collection:<id>)
 	SeriesTitle  string // Display title of the series when grouped
+
+	Popularity float64 // How much it is looked at now (TMDB only), to rank searches.
+	Votes      int64   // How many people have rated it (TMDB only).
 }
 
 // SearchResult uses the same shape as Metadata but may omit detail-only fields.
