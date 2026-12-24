@@ -195,6 +195,19 @@ describe('빠른 기록', () => {
     expect(await screen.findByRole('heading', { name: existing.title })).toBeTruthy()
   })
 
+  it('저장 알림을 누르면 그 작품의 상세로 가고, 뒤로 가면 보던 화면이다', async () => {
+    const { user, router } = open()
+    await openPalette(user)
+    await user.keyboard('듄')
+    await option(/듄: 파트 2/)
+    await user.keyboard('{Enter}4{Enter}')
+    await user.click(await screen.findByRole('link', { name: '‘듄: 파트 2’ 기록했어요.' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/works/new-work'))
+    expect(screen.queryByText(/기록했어요/)).toBeNull()
+    await user.click(await screen.findByRole('button', { name: '뒤로' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/'))
+  })
+
   it('Tab으로 한줄평을 남기고 별점 없이 저장하면 찜으로 들어간다', async () => {
     const { user } = open()
     await openPalette(user)
@@ -342,7 +355,7 @@ describe('빠른 기록', () => {
   it('이미 있는 작품은 기존 기록을 바꾸지 않는다', async () => {
     registerHandler = () => Response.json({ created: false, work: existing })
     searchHandler = () => searchResponse([{ ...ownedBook, workId: undefined }])
-    const { user, client } = open()
+    const { user, client, router } = open()
     await openPalette(user)
     await user.keyboard('소년')
     await option(/소년이 온다/)
@@ -350,6 +363,8 @@ describe('빠른 기록', () => {
     await screen.findByText(/이미 기록한 작품이에요/)
     expect(screen.queryByRole('button', { name: '되돌리기' })).toBeNull()
     expect(client.getQueryData<Work[]>(['works'])).toEqual([existing])
+    await user.click(screen.getByRole('link', { name: '열기' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/works/human-acts'))
   })
 
   it('기록된 검색 결과를 고르면 등록하지 않고 상세로 간다', async () => {

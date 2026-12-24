@@ -795,18 +795,20 @@ function QuickToast({ toast, close, undo }: { toast: Toast; close: () => void; u
   // The list refetches on the artwork event, so the toast picks up the stored poster when it lands.
   const listed = useQuery({ ...worksQuery, enabled: false }).data
   const work = toast.kind === 'message' ? undefined : listed?.find((item) => item.id === toast.work.id) ?? toast.work
+  const recorded = toast.kind === 'created' && `‘${toast.work.title}’ 기록했어요.`
   return <div className="qa-toast" onMouseEnter={() => setHeld(true)} onMouseLeave={() => setHeld(false)}
     onFocus={() => setHeld(true)} onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setHeld(false) }}>
     {work && <span className={`qa-toast-art${work.type === 'youtube' ? ' video' : ''}`}><ArtLayer url={work.posterUrl} /></span>}
     {toast.kind === 'created' && <>
-      <p role="status">‘{toast.work.title}’ 기록했어요.{toast.undo === 'failed' && <span className="qa-toast-error"> 되돌리지 못했어요.</span>}</p>
+      <p role="status">{busy ? recorded : <Link className="qa-toast-open" to="/works/$id" params={{ id: toast.work.id }} state={{ fromApp: true }} onClick={close}>{recorded}</Link>}
+        {toast.undo === 'failed' && <span className="qa-toast-error"> 되돌리지 못했어요.</span>}</p>
       {toast.undoToken && <button type="button" className="button" disabled={busy} onClick={() => { if (toast.undoToken) void undo(toast.work, toast.undoToken) }}>
         {toast.undo === 'failed' ? '다시 되돌리기' : '되돌리기'}
       </button>}
     </>}
     {toast.kind === 'existing' && <>
       <p role="status">이미 기록한 작품이에요. 기존 기록은 그대로예요.</p>
-      <Link className="button" to="/works/$id" params={{ id: toast.work.id }} state={{ fromApp: true }} onClick={close}>열기</Link>
+      <Link className="button qa-toast-open" to="/works/$id" params={{ id: toast.work.id }} state={{ fromApp: true }} onClick={close}>열기</Link>
     </>}
     {toast.kind === 'message' && <p role={toast.error ? 'alert' : 'status'} className={toast.error ? 'qa-toast-error' : undefined}>{toast.text}</p>}
     <button type="button" className="qa-toast-close" aria-label="알림 닫기" onClick={close}><X size={16} aria-hidden="true" /></button>

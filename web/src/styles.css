@@ -472,6 +472,12 @@ svg.platform-mark { width: 16px; height: 16px; background: none; }
 .qa-toast .button { min-height: 38px; color: var(--amber); font-weight: 750; white-space: nowrap; }
 .qa-toast-art { position: relative; flex: none; width: 26px; aspect-ratio: 2/3; border-radius: var(--r-art); overflow: hidden; }
 .qa-toast-error { color: var(--err); }
+/* The whole toast opens the work, except under its buttons. */
+.qa-toast-open::after { content: ''; position: absolute; inset: 0; border-radius: var(--r-panel); }
+.qa-toast-open:focus-visible { outline: none; }
+.qa-toast-open:focus-visible::after { outline: 2px solid var(--amber); outline-offset: 3px; }
+.qa-toast p .qa-toast-open:hover { text-decoration: underline; text-underline-offset: 3px; }
+.qa-toast button { position: relative; z-index: 1; }
 .qa-toast-close { display: inline-flex; align-items: center; justify-content: center; min-width: 36px; min-height: 36px; color: var(--dim); border-radius: var(--r-control); }
 .qa-toast-close:hover { color: var(--ink); }
 /* AI로 해석: the row on top of the results and the preview that replaces the list. */
