@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { Bookmark, Check, Layers, Pencil, Play, Plus, Star, X } from 'lucide-react'
+import { Bookmark, Check, Layers, Pencil, Play, Plus, Star, Undo2, X } from 'lucide-react'
 import { useId, useLayoutEffect, useRef, useState } from 'react'
 import type { FormEvent, KeyboardEvent, PointerEvent, ReactNode } from 'react'
 import { addRound, batchRegisterWorks, catalogDetailQuery, catalogSeriesQuery, defaultSettings, deleteRound, deleteSeriesGroup, patchRound, registerWork, requestKey, roundsQuery, setSeriesGroup, settingsQuery, workQuery, workSeriesQuery, worksQuery } from './api'
@@ -12,6 +12,7 @@ import { useEditWork } from './entry-saves'
 import { statusLabel, statuses, workLabels, youtubeMeta } from './library'
 import type { Status, Work, WorkType } from './library'
 import { PlatformMark, joinPlatforms, platformNames, splitPlatforms, usePlatforms } from './platforms'
+import { SelectBox } from './select-box'
 
 const statusIcons = { wishlist: Bookmark, in_progress: Play, done: Check, dropped: X }
 
@@ -22,8 +23,9 @@ function StatusControl({ type, current, busy, change }: {
   return <div className="status-control" role="group" aria-label="상태" aria-busy={busy || undefined}>
     {statuses.map((status) => {
       const Icon = statusIcons[status]
+      const solid = current === status && (status === 'wishlist' || status === 'in_progress')
       return <button key={status} type="button" aria-pressed={current === status} disabled={busy} onClick={() => change(status)}>
-        <Icon size={17} aria-hidden="true" />{statusLabel(type, status)}
+        <Icon size={17} fill={solid ? 'currentColor' : 'none'} aria-hidden="true" />{statusLabel(type, status)}
       </button>
     })}
   </div>
@@ -33,6 +35,8 @@ type Rating = Work['rating']
 
 export function Stars({ rating, change }: { rating: Rating; change: (next: (current: Rating) => Rating) => void }) {
   const [preview, setPreview] = useState<number | null>(null)
+  // The focus ring is for keys. A finger or mouse already sees the stars change.
+  const [byPointer, setByPointer] = useState(false)
   const drag = useRef<number | null>(null)
   const shown = preview ?? rating ?? 0
   const label = (value: number) => value ? `${(value / 2).toFixed(1)}점` : '별점 없음'
@@ -47,15 +51,18 @@ export function Stars({ rating, change }: { rating: Rating; change: (next: (curr
     const clear = key === 'Home' || key === 'Delete' || key === 'Backspace'
     if (absolute === undefined && !delta && !clear) return
     event.preventDefault()
+    setByPointer(false)
     setPreview(null)
     change((current) => clear ? null : absolute ?? (Math.max(0, Math.min(10, (current ?? 0) + delta)) || null))
   }
   return <div className="stars-row">
     <div className="stars" role="slider" tabIndex={0} aria-label="별점" aria-valuemin={0} aria-valuemax={5}
-      aria-valuenow={(rating ?? 0) / 2} aria-valuetext={label(rating ?? 0)} aria-keyshortcuts="1 2 3 4 5 ArrowLeft ArrowRight" onKeyDown={onKeyDown}
+      aria-valuenow={(rating ?? 0) / 2} aria-valuetext={label(rating ?? 0)} aria-keyshortcuts="1 2 3 4 5 ArrowLeft ArrowRight" data-pointer={byPointer || undefined} onKeyDown={onKeyDown}
+      onBlur={() => setByPointer(false)}
       onPointerDown={(event) => {
         if (event.button !== 0 || !event.isPrimary) return
         drag.current = event.pointerId
+        setByPointer(true)
         event.currentTarget.focus({ preventScroll: true })
         event.currentTarget.setPointerCapture(event.pointerId)
         setPreview(fromPointer(event))
@@ -113,35 +120,48 @@ function ReviewInput({ review, change }: { review: string | null; change: (revie
     setSeenReview(review)
     setValue(review ?? '')
   }
-  return <input type="text" className="review" aria-label="한줄평" placeholder="한 줄 남기기…" maxLength={1000} value={value}
-    onChange={(event) => {
-      const next = event.currentTarget.value
-      // Controlled text must update synchronously, before Query notifies its observers.
-      setValue(next)
-      change(next || null)
-    }} />
+  // One line of text that wraps: a long review stays readable, and Enter finishes instead of breaking the line.
+  return <div className="review-box" data-value={value}>
+    <textarea className="review" rows={1} aria-label="한줄평" placeholder="한 줄 남기기…" maxLength={1000} enterKeyHint="done" value={value}
+      onKeyDown={(event) => {
+        if (event.key !== 'Enter' || event.nativeEvent.isComposing) return
+        event.preventDefault()
+        event.currentTarget.blur()
+      }}
+      onChange={(event) => {
+        const next = event.currentTarget.value.replace(/[\r\n]+/g, ' ')
+        // Controlled text must update synchronously, before Query notifies its observers.
+        setValue(next)
+        change(next || null)
+      }} />
+  </div>
 }
 
 function PlatformPicker({ platform, available, change }: {
   platform: string | null; available: ReadonlySet<string>; change: (platform: string | null) => void
 }) {
   const choices = usePlatforms()
+  const labelId = useId()
   const noteId = useId()
   const selected = splitPlatforms(platform)
   const known = new Set(choices.map((choice) => choice.name))
   // A value typed in before the list was fixed stays visible and can be cleared, never edited.
   const extras = selected.filter((name) => !known.has(name))
   const toggle = (name: string) => change(joinPlatforms(selected.includes(name) ? selected.filter((item) => item !== name) : [...selected, name]))
-  return <div className="platforms" role="group" aria-label="어디서 봤나요">
-    {choices.map((choice) => {
-      const offered = available.has(choice.key)
-      return <button key={choice.key} type="button" aria-pressed={selected.includes(choice.name)} data-available={offered || undefined}
-        aria-describedby={offered ? noteId : undefined} onClick={() => toggle(choice.name)}>
-        <PlatformMark logoUrl={choice.logoUrl} theater={choice.theater} />{choice.name}
-      </button>
-    })}
-    {extras.map((name) => <button key={name} type="button" aria-pressed="true" onClick={() => toggle(name)}>{name}</button>)}
-    {available.size > 0 && <span id={noteId} hidden>볼 수 있는 곳</span>}
+  return <div className="platform-picker">
+    <p className="field-label"><span id={labelId}>플랫폼</span>
+      {choices.some((choice) => available.has(choice.key)) && <span id={noteId} className="platform-legend">볼 수 있는 곳</span>}
+    </p>
+    <div className="platforms" role="group" aria-labelledby={labelId}>
+      {choices.map((choice) => {
+        const offered = available.has(choice.key)
+        return <button key={choice.key} type="button" aria-pressed={selected.includes(choice.name)} data-available={offered || undefined}
+          aria-describedby={offered ? noteId : undefined} onClick={() => toggle(choice.name)}>
+          <PlatformMark logoUrl={choice.logoUrl} theater={choice.theater} />{choice.name}
+        </button>
+      })}
+      {extras.map((name) => <button key={name} type="button" aria-pressed="true" onClick={() => toggle(name)}>{name}</button>)}
+    </div>
   </div>
 }
 
@@ -160,7 +180,7 @@ function WatchSection({ watch }: { watch: WatchProviders }) {
 
 function EntryDate({ label, value, change }: { label: string; value: string | null; change: (date: string | null) => void }) {
   return <div className="entry-date">
-    <label>{label} <input type="date" min="0001-01-01" max="9999-12-31" value={value ?? ''} onChange={(event) => {
+    <label><span>{label}</span> <input type="date" min="0001-01-01" max="9999-12-31" value={value ?? ''} onChange={(event) => {
       if (event.currentTarget.validity.valid) change(event.currentTarget.value || null)
     }} /></label>
     {value && <button type="button" aria-label={`${label} 지우기`} onClick={() => change(null)}>지우기</button>}
@@ -199,12 +219,12 @@ function RoundForm({ title, initial, withPlatform, save, close }: {
         onChange={(event) => setValues({ ...values, finishedAt: event.currentTarget.value })} /></label>
       {values.finishedAt && <button type="button" aria-label="완료일 지우기" onClick={() => setValues({ ...values, finishedAt: '' })}>지우기</button>}
       <Stars rating={values.rating} change={(next) => setValues((current) => ({ ...current, rating: next(current.rating) }))} />
-      {withPlatform && <label className="round-platform">어디서
-        <select value={values.platform ?? ''} onChange={(event) => setValues({ ...values, platform: event.currentTarget.value || null })}>
+      {withPlatform && <label className="round-platform">플랫폼
+        <SelectBox value={values.platform ?? ''} onChange={(event) => setValues({ ...values, platform: event.currentTarget.value || null })}>
           <option value="">선택 안 함</option>
           {platformNames.map((name) => <option key={name} value={name}>{name}</option>)}
           {kept && <option value={kept}>{kept}</option>}
-        </select>
+        </SelectBox>
       </label>}
     </div>
     {state === 'failed' && <p className="round-error" role="alert">저장하지 못했어요. 다시 시도해 주세요.</p>}
@@ -234,7 +254,7 @@ function RoundRow({ round, edit, remove, confirmRemove }: {
       {edit && <button type="button" className="round-edit" aria-label={`${round.number}회차 고치기`} onClick={edit}>
         <Pencil size={14} aria-hidden="true" />고치기
       </button>}
-      {remove && <button type="button" className="round-delete" aria-label={confirmRemove ? `${round.number}회차 정말 지우기` : `${round.number}회차 지우기`} onClick={remove}>
+      {remove && <button type="button" className={confirmRemove ? 'round-delete confirm' : 'round-delete'} aria-label={confirmRemove ? `${round.number}회차 정말 지우기` : `${round.number}회차 지우기`} onClick={remove}>
         {confirmRemove ? '정말 지우기' : '지우기'}
       </button>}
     </span>}
@@ -288,8 +308,15 @@ function Rounds({ work }: { work: Work }) {
     }
   }
   const editing = form?.number != null ? later.find((round) => round.number === form.number) : undefined
+  // Nothing to count yet on the wishlist; rounds kept from an earlier viewing still show.
+  if (work.status === 'wishlist' && !hasFirst) return null
+  const canAdd = query.isSuccess && hasFirst && !(form && (form.number === null || editing))
   return <section className="rounds" aria-labelledby="rounds-title">
-    <h2 id="rounds-title">회차 기록</h2>
+    <div className="rounds-head">
+      <h2 id="rounds-title">회차 기록</h2>
+      {canAdd && <button type="button" ref={addButton} className="round-add"
+        onClick={() => setForm({ number: null, requestId: requestKey() })}><Plus size={15} aria-hidden="true" />새 회차</button>}
+    </div>
     {query.isPending ? <p className="rounds-note">회차를 불러오는 중…</p>
       : query.isError ? <p className="rounds-note" role="alert">회차를 불러오지 못했어요. <button type="button" className="rounds-retry" onClick={() => void query.refetch()}>다시 시도</button></p>
       : !hasFirst ? <p className="rounds-note">아직 1회차가 없어요. 위에서 별점이나 완료일을 남기면 1회차가 돼요.</p>
@@ -306,8 +333,7 @@ function Rounds({ work }: { work: Work }) {
         initial={editing
           ? { finishedAt: editing.finishedAt ?? '', rating: editing.rating, platform: editing.platform }
           : { finishedAt: localToday(), rating: null, platform: null }} />
-      : query.isSuccess && hasFirst && <>{deleteError && <p className="rounds-note" role="alert">회차를 지우지 못했어요.</p>}<button type="button" ref={addButton} className="round-add"
-        onClick={() => setForm({ number: null, requestId: requestKey() })}><Plus size={15} aria-hidden="true" />새 회차</button></>}
+      : canAdd && deleteError && <p className="rounds-note" role="alert">회차를 지우지 못했어요.</p>}
   </section>
 }
 
@@ -431,7 +457,7 @@ function SeriesSection({ series, type, onBatchSaved }: {
           {series.grouped ? '하나로 묶여 있음' : '목록에서 하나로 묶기'}
         </button>}
         {missing.length > 0 && <div className="series-batch">
-          <select aria-label="시리즈 일괄 등록 상태" value={batchStatus} disabled={batch.isPending}
+          <SelectBox aria-label="시리즈 일괄 등록 상태" value={batchStatus} disabled={batch.isPending}
             onChange={(event) => {
               const next = statuses.find((s) => s === event.currentTarget.value)
               if (next) setBatchStatus(next)
@@ -439,7 +465,7 @@ function SeriesSection({ series, type, onBatchSaved }: {
             <option value="wishlist">{statusLabel(type, 'wishlist')}</option>
             <option value="done">{statusLabel(type, 'done')}</option>
             <option value="in_progress">{statusLabel(type, 'in_progress')}</option>
-          </select>
+          </SelectBox>
           <button type="button" className="button series-batch-btn" disabled={batch.isPending}
             onClick={() => { setNotice(null); batch.mutate(missing) }}>
             {batch.isPending ? '등록 중…' : allMissing ? `전체 ${missing.length}편 한번에 등록` : `나머지 ${missing.length}편 한번에 등록`}
@@ -508,21 +534,33 @@ export function WorkDetails({ work, artwork }: { work: Work; artwork?: string })
   const screenWork = work.type === 'movie' || work.type === 'tv'
   const series = useQuery({ ...workSeriesQuery(work.id), enabled: screenWork && work.source === 'tmdb' })
 
+  // A rating on a wishlist work means it was watched: the same rule as quick add (SPEC §7.8).
+  const rate = (next: (current: Rating) => Rating) => update((current) => {
+    const rating = next(current.rating)
+    return rating && current.status === 'wishlist' ? { rating, status: 'done' } : { rating }
+  })
+  const dated = work.status !== 'wishlist' || work.startedAt !== null || work.finishedAt !== null
+
   return <DetailLayout work={work} artwork={artwork}
     afterPlot={<>
-      {screenWork && work.source === 'tmdb' && <SeriesSection series={series.data} type={work.type} />}
       {screenWork && work.watchProviders && <WatchSection watch={work.watchProviders} />}
+      {screenWork && work.source === 'tmdb' && <SeriesSection series={series.data} type={work.type} />}
     </>}>
     <StatusControl type={work.type} current={work.removed ? undefined : work.status}
       change={(status) => update((current) => ({ status: !current.removed && current.status === status ? null : status }))} />
+    {/* Pressing the current status again takes the work out, so say so and offer the way back. */}
+    {work.removed && <div className="removed-note">
+      <p role="status">보관함에서 뺐어요.</p>
+      <button type="button" className="button" onClick={() => update({ status: work.status })}><Undo2 size={16} aria-hidden="true" />되돌리기</button>
+    </div>}
     {!work.removed && <>
-      <Stars rating={work.rating} change={(next) => update((current) => ({ rating: next(current.rating) }))} />
+      <Stars rating={work.rating} change={rate} />
       <ReviewInput review={work.review} change={(review) => update({ review })} />
       {screenWork && <PlatformPicker platform={work.platform} available={available} change={(platform) => update({ platform })} />}
-      <div className="entry-dates">
+      {dated && <div className="entry-dates">
         <EntryDate label="시작일" value={work.startedAt} change={(startedAt) => update({ startedAt })} />
         <EntryDate label="완료일" value={work.finishedAt} change={(finishedAt) => update({ finishedAt })} />
-      </div>
+      </div>}
       <Rounds work={work} />
       {work.type === 'youtube' && <AISummaryBlock workId={work.id} />}
     </>}

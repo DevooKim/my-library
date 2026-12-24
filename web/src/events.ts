@@ -129,9 +129,21 @@ export function subscribeWorkEvents(client: QueryClient, create: SourceFactory =
       timer = window.setTimeout(connect, retryDelays[Math.min(failures++, retryDelays.length - 1)])
     })
   }
+  // A page kept for the back button would keep its connection too, and over HTTP/1.1 six of those block
+  // the whole site. Let go when the page is left, and connect again if the browser brings it back.
+  const leave = () => {
+    missed = true
+    window.clearTimeout(timer)
+    source?.close()
+  }
+  const comeBack = (event: PageTransitionEvent) => { if (event.persisted) connect() }
+  window.addEventListener('pagehide', leave)
+  window.addEventListener('pageshow', comeBack)
   connect()
   return () => {
     stopped = true
+    window.removeEventListener('pagehide', leave)
+    window.removeEventListener('pageshow', comeBack)
     window.clearTimeout(timer)
     source?.close()
   }

@@ -1,6 +1,7 @@
 import { X } from 'lucide-react'
 import type { KeyboardEvent, RefObject } from 'react'
 import type { QuickParseItem, SearchItem, Work } from './api'
+import { catalogPosterUrl, Thumb } from './catalog-preview'
 import { Stars } from './detail'
 import { duration, statusLabel, statuses, workLabels } from './library'
 import type { Status, WorkType } from './library'
@@ -10,11 +11,6 @@ export const typeOrder = ['movie', 'tv', 'book', 'youtube'] as const satisfies r
 export function itemMeta(item: SearchItem) {
   if (item.type === 'youtube') return [...item.creators, item.durationSec ? duration(item.durationSec) : null].filter(Boolean).join(' · ')
   return [item.releaseDate?.slice(0, 4), ...item.creators.slice(0, 2)].filter(Boolean).join(' · ')
-}
-
-// Search previews never load remote images; registered works show same-origin artwork instead.
-export function Thumb({ type, large = false }: { type: WorkType; large?: boolean }) {
-  return <span className={`qa-thumb ${type === 'youtube' ? 'video' : 'poster'}${large ? ' large' : ''}`} aria-hidden="true"><i /><i /></span>
 }
 
 // "AI로 해석" is offered only for a sentence that reads like a record: a score, a watch/read
@@ -85,7 +81,7 @@ function DraftCard({ draft, today, removable, disabled, change, remove }: {
   const meta = picked ? [workLabels[picked.type], itemMeta(picked)].filter(Boolean).join(' · ') : `${workLabels[type]} · 검색 결과 없이 기록`
   const locked = disabled || !!draft.saved
   return <article className={draft.saved ? 'qa-ai-card qa-ai-saved' : 'qa-ai-card'} role="group" aria-label={`${title} 기록`}>
-    <Thumb type={type} />
+    <Thumb type={type} src={picked && catalogPosterUrl(picked)} />
     <div className="qa-ai-body">
       <div className="qa-ai-head">
         <b>{title}</b>

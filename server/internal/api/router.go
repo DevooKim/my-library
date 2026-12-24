@@ -111,7 +111,10 @@ func New(dist fs.FS, conn *sql.DB, opts Options) http.Handler {
 	r.Handle(mcpPath, newMCP(r))
 	r.Get(library.ImagePrefix+"{name}", serveImage(opts.DataDir))
 	r.Head(library.ImagePrefix+"{name}", serveImage(opts.DataDir))
-	r.Get("/api/catalog/posters/{name}", catalogPoster(images.New("", nil).Thumbnail))
+	previews := images.New("", nil).Thumbnail
+	r.Get("/api/catalog/posters/{name}", catalogPreview(tmdbPoster, previews))
+	r.Get("/api/catalog/covers/{name}", catalogPreview(kakaoCover, previews))
+	r.Get("/api/catalog/videos/{name}", catalogPreview(youtubeStill, previews))
 	r.HandleFunc("/*", func(w http.ResponseWriter, req *http.Request) {
 		if req.URL.Path == "/api" || strings.HasPrefix(req.URL.Path, "/api/") {
 			http.NotFound(w, req)
@@ -159,18 +162,49 @@ func New(dist fs.FS, conn *sql.DB, opts Options) http.Handler {
 	return r
 }
 
-var tmdbPosterName = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,64}\.jpg$`)
+// Search previews come through this server, so the browser never talks to a provider's image CDN.
+// A route takes only the image's own name; the host and the rest of the address are fixed here.
+var (
+	tmdbPosterName   = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,64}\.jpg$`)
+	kakaoCoverName   = regexp.MustCompile(`^([0-9]{1,12})-([0-9]{8,14})\.jpg$`)
+	youtubeStillName = regexp.MustCompile(`^([a-zA-Z0-9_-]{11})\.jpg$`)
+)
 
-func catalogPoster(thumbnail func(context.Context, string) ([]byte, error)) http.HandlerFunc {
+func tmdbPoster(name string) string {
+	if !tmdbPosterName.MatchString(name) {
+		return ""
+	}
+	return "https://image.tmdb.org/t/p/w185/" + name
+}
+
+func kakaoCover(name string) string {
+	m := kakaoCoverName.FindStringSubmatch(name)
+	if m == nil {
+		return ""
+	}
+	return "https://t1.daumcdn.net/lbook/image/" + m[1] + "?timestamp=" + m[2]
+}
+
+func youtubeStill(name string) string {
+	m := youtubeStillName.FindStringSubmatch(name)
+	if m == nil {
+		return ""
+	}
+	// hqdefault exists for every video; the larger sizes do not.
+	return "https://i.ytimg.com/vi/" + m[1] + "/hqdefault.jpg"
+}
+
+func catalogPreview(address func(name string) string, thumbnail func(context.Context, string) ([]byte, error)) http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
 		name := chi.URLParam(req, "name")
-		if !tmdbPosterName.MatchString(name) {
+		source := address(name)
+		if source == "" {
 			http.NotFound(w, req)
 			return
 		}
 		ctx, cancel := context.WithTimeout(req.Context(), 5*time.Second)
 		defer cancel()
-		data, err := thumbnail(ctx, "https://image.tmdb.org/t/p/w185/"+name)
+		data, err := thumbnail(ctx, source)
 		if err != nil {
 			http.NotFound(w, req)
 			return

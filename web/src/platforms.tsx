@@ -43,6 +43,6 @@ export function PlatformName({ platform }: { platform: string }) {
   const shown = parts.length ? parts : [platform]
   return <>{shown.map((name) => {
     const match = choices.find((choice) => choice.name === name)
-    return <span key={name} className="platform-name"><PlatformMark logoUrl={match?.logoUrl} theater={match?.theater} size={16} />{name}</span>
+    return <span key={name} className="platform-name"><PlatformMark logoUrl={match?.logoUrl} theater={match?.theater} size={16} /><span>{name}</span></span>
   })}</>
 }

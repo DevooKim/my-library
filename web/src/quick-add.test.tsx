@@ -1,9 +1,10 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryHistory, RouterProvider } from '@tanstack/react-router'
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { makeRouter } from './app'
+import { catalogPosterUrl } from './catalog-preview'
 import { aiTimeout, useSheetViewport } from './quick-add'
 import { looksLikeSentence } from './quick-ai'
 import type { QuickParseItem, QuickParseResult, RegisterRequest, SearchItem, SearchResult, Work } from './api'
@@ -686,6 +687,87 @@ describe('모바일 결과 분류 탭', () => {
     expect(await screen.findByText('검색 결과가 없어요.')).toBeTruthy()
     expect(screen.getByText(/영화 시간 초과/)).toBeTruthy()
     expect(screen.getAllByRole('tab')).toHaveLength(4)
+  })
+
+  it('바로 기록은 상세로 가지 않고 별점을 열고, 취소는 누른 버튼으로 돌아간다', async () => {
+    searchHandler = () => searchResponse([dune, duneBook, ownedBook])
+    const { user, router } = open()
+    await openPalette(user)
+    await user.keyboard('듄')
+    await option(/듄: 파트 2/)
+    // A recorded work already has its own page, so its row has no shortcut.
+    expect(screen.getAllByRole('button', { name: /바로 기록$/ }).map((item) => item.getAttribute('aria-label'))).toEqual(['듄: 파트 2 바로 기록', '듄 바로 기록'])
+    const quick = screen.getByRole('button', { name: '듄: 파트 2 바로 기록' })
+    await user.click(quick)
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('slider', { name: '별점' })))
+    expect(router.state.location.pathname).toBe('/')
+    await user.click(screen.getByRole('button', { name: '취소' }))
+    expect(screen.queryByRole('slider', { name: '별점' })).toBeNull()
+    expect(document.activeElement).toBe(quick)
+    expect(registrations).toEqual([])
+    await user.click(quick)
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('slider', { name: '별점' })))
+    await user.keyboard('4')
+    await user.click(screen.getByRole('button', { name: '저장' }))
+    await screen.findByText(/기록했어요/)
+    expect(registrations).toEqual([{ type: 'movie', source: 'tmdb', sourceId: dune.sourceId, rating: 8 }])
+  })
+
+  it('손잡이를 조금 내리면 제자리로 오고, 충분히 내리면 닫힌다', async () => {
+    HTMLElement.prototype.setPointerCapture = vi.fn()
+    const { user } = open()
+    await openPalette(user)
+    const sheet = screen.getByRole('dialog', { name: '작품 기록' })
+    const grip = sheet.querySelector('.qa-grip')
+    if (!grip) throw new Error('no grip')
+    const pull = (distance: number) => {
+      fireEvent.pointerDown(grip, { button: 0, isPrimary: true, pointerId: 1, clientY: 100 })
+      fireEvent.pointerMove(grip, { pointerId: 1, clientY: 100 + distance })
+      expect(sheet.style.transform).toBe(`translateY(${Math.max(0, distance)}px)`)
+      fireEvent.pointerUp(grip, { pointerId: 1, clientY: 100 + distance })
+    }
+    pull(-40)
+    pull(20)
+    await waitFor(() => expect(sheet.style.transform).toBe(''))
+    expect(screen.getByRole('combobox')).toBeTruthy()
+    pull(160)
+    await waitFor(() => expect(screen.queryByRole('combobox')).toBeNull())
+    expect(sheet.style.transform).toBe('')
+  })
+
+  it('고르던 작품의 별점과 한줄평은 다시 골라도 남고, 다른 작품으로는 넘어가지 않는다', async () => {
+    const { user } = open()
+    await openPalette(user)
+    await user.keyboard('듄')
+    await option(/듄: 파트 2/)
+    const pickRow = async (name: string) => {
+      await user.click(screen.getByRole('button', { name: `${name} 바로 기록` }))
+      return screen.getByRole('slider', { name: '별점' })
+    }
+    const review = () => screen.getByRole<HTMLInputElement>('textbox', { name: /한줄평/ })
+    ;(await pickRow('듄: 파트 2')).focus()
+    await user.keyboard('5')
+    await user.type(review(), '사막')
+    await user.click(screen.getByRole('button', { name: '취소' }))
+    expect((await pickRow('듄: 파트 2')).getAttribute('aria-valuenow')).toBe('5')
+    expect(review().value).toBe('사막')
+    await user.keyboard('{Escape}')
+    expect((await pickRow('듄')).getAttribute('aria-valuenow')).toBe('0')
+    expect(review().value).toBe('')
+  })
+})
+
+describe('검색 결과 그림 주소', () => {
+  it('우리 서버의 정해진 경로로만 바꾸고, 모르는 주소는 쓰지 않는다', () => {
+    const url = (source: SearchItem['source'], sourceId: string, previewUrl?: string) => catalogPosterUrl({ source, sourceId, previewUrl })
+    expect(url('tmdb', '1', 'https://image.tmdb.org/t/p/w185/dune_2-a.jpg')).toBe('/api/catalog/posters/dune_2-a.jpg')
+    expect(url('kakao', '9788937462788', 'https://t1.daumcdn.net/lbook/image/1467038?timestamp=20261124161115')).toBe('/api/catalog/covers/1467038-20261124161115.jpg')
+    expect(url('youtube', 'BMMT97_eSI8')).toBe('/api/catalog/videos/BMMT97_eSI8.jpg')
+    expect(url('tmdb', '1')).toBeUndefined()
+    expect(url('tmdb', '1', 'https://image.tmdb.org.example.com/t/p/w185/dune.jpg')).toBeUndefined()
+    expect(url('kakao', '1', 'https://search1.kakaocdn.net/thumb/R120x174.jpg')).toBeUndefined()
+    expect(url('kakao', '1', 'https://t1.daumcdn.net/lbook/image/../secret?timestamp=20261124161115')).toBeUndefined()
+    expect(url('youtube', '../../etc')).toBeUndefined()
   })
 })
 

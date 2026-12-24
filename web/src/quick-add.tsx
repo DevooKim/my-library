@@ -1,16 +1,19 @@
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { Command } from 'cmdk'
-import { ChevronDown, Layers, PenLine, Search, Sparkles, X } from 'lucide-react'
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
-import type { KeyboardEvent, RefObject, SyntheticEvent } from 'react'
+import { ChevronDown, Layers, PenLine, Plus, Search, Sparkles, X } from 'lucide-react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type { KeyboardEvent, PointerEvent, RefObject, SyntheticEvent } from 'react'
+import { flushSync } from 'react-dom'
 import { aiStatusQuery, ApiError, batchRegisterWorks, quickParse, registerWork, requestKey, searchQuery, undoRegistration, workQuery, worksQuery } from './api'
 import type { RegisterRequest, SearchFailure, SearchItem, Work } from './api'
 import { ArtLayer } from './artwork'
+import { catalogPosterUrl, Thumb } from './catalog-preview'
 import { Stars } from './detail'
 import { statusLabel, workLabels } from './library'
 import type { WorkType } from './library'
-import { AIPreview, dated, draftTitle, itemMeta, looksLikeSentence, Thumb, toDraft, typeOrder } from './quick-ai'
+import { useMobile } from './mobile'
+import { AIPreview, dated, draftTitle, itemMeta, looksLikeSentence, toDraft, typeOrder } from './quick-ai'
 import type { Draft } from './quick-ai'
 
 const openEvent = 'quick-add:open'
@@ -21,7 +24,6 @@ const groupOrder = typeOrder
 // Mobile result tabs; 유튜브 only appears for a link (or when results somehow include videos).
 type Tab = 'all' | WorkType
 const tabLabels = { all: '전체', tv: 'OTT', movie: '영화', book: '책', youtube: '유튜브' } satisfies Record<Tab, string>
-const mobileQuery = '(max-width: 560px)'
 const failureReasons = { not_configured: '키 없음', timeout: '시간 초과', unavailable: '응답 없음', not_found: '찾지 못함' } satisfies Record<SearchFailure['reason'], string>
 // A little longer than the server's own 15s budget, so its answer (even "failed") normally wins.
 // An object so tests can shorten it.
@@ -92,16 +94,34 @@ export function useSheetViewport(open: boolean, ref: RefObject<HTMLElement | nul
   }, [open, ref])
 }
 
-function mediaList() {
-  return typeof window !== 'undefined' && typeof window.matchMedia === 'function' ? window.matchMedia(mobileQuery) : null
-}
-function subscribeMobile(change: () => void) {
-  const list = mediaList()
-  list?.addEventListener('change', change)
-  return () => list?.removeEventListener('change', change)
-}
-export function useMobile() {
-  return useSyncExternalStore(subscribeMobile, () => mediaList()?.matches ?? false, () => false)
+// The grip of the phone sheet. Pulled down far or fast enough it closes the sheet; let go sooner and it returns.
+function SheetGrip({ sheet, close }: { sheet: RefObject<HTMLElement | null>; close: () => void }) {
+  const start = useRef<{ y: number; time: number } | null>(null)
+  const release = async (event: PointerEvent<HTMLDivElement>, cancelled = false) => {
+    const from = start.current
+    const element = sheet.current
+    start.current = null
+    if (!from || !element) return
+    const pulled = Math.max(0, event.clientY - from.y)
+    const closes = !cancelled && (pulled > 96 || (pulled > 24 && pulled / Math.max(1, event.timeStamp - from.time) > 0.5))
+    const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    if (pulled && !calm && typeof element.animate === 'function') {
+      const move = element.animate([{ transform: `translateY(${pulled}px)` }, { transform: closes ? 'translateY(100%)' : 'none' }], { duration: 160, easing: 'ease-out' })
+      if (closes) await move.finished.catch(() => undefined)
+    }
+    element.style.removeProperty('transform')
+    if (closes) close()
+  }
+  return <div className="qa-grip" aria-hidden="true"
+    onPointerDown={(event) => {
+      if (event.button !== 0 || !event.isPrimary) return
+      event.currentTarget.setPointerCapture(event.pointerId)
+      start.current = { y: event.clientY, time: event.timeStamp }
+    }}
+    onPointerMove={(event) => {
+      if (start.current) sheet.current?.style.setProperty('transform', `translateY(${Math.max(0, event.clientY - start.current.y)}px)`)
+    }}
+    onPointerUp={(event) => void release(event)} onPointerCancel={(event) => void release(event, true)} />
 }
 
 const lockedProps = ['position', 'top', 'left', 'width', 'overflow', 'padding-right'] as const
@@ -141,7 +161,7 @@ function today() {
 function ResultRow({ item }: { item: SearchItem }) {
   const meta = itemMeta(item)
   return <>
-    <Thumb type={item.type} large={item.type === 'youtube'} />
+    <Thumb type={item.type} src={catalogPosterUrl(item)} large={item.type === 'youtube'} />
     <span className="qa-text"><b>{item.title}</b>{meta && <span>{meta}</span>}</span>
     {item.workId && <span className="qa-tag">기록됨</span>}
   </>
@@ -154,6 +174,9 @@ export function QuickAdd() {
   const input = useRef<HTMLInputElement>(null)
   const stage = useRef<HTMLDivElement>(null)
   const opener = useRef<Element | null>(null)
+  // The work the stars and line were given for, and the row button that opened it (phones).
+  const draftOf = useRef('')
+  const pickedFrom = useRef<HTMLElement | undefined>(undefined)
   // Unconfirmed manual registrations keep their request ID, so a retry after a lost response reuses it.
   const pendingManual = useRef(new Map<string, string>())
   // Registrations whose last attempt failed; their response may have been lost after the server saved.
@@ -306,8 +329,18 @@ export function QuickAdd() {
     }
   }
 
-  const choose = (item: SearchItem) => {
+  // Stars and a line belong to one work: stepping back keeps them, but another work starts clean.
+  const startDraft = (work: string) => {
+    if (draftOf.current === work) return
+    draftOf.current = work
+    setRating(null)
+    setReview('')
+  }
+
+  const choose = (item: SearchItem, from?: HTMLElement) => {
     if (item.workId) return openDetail(item)
+    pickedFrom.current = from
+    startDraft(itemValue(item))
     setPick({ kind: 'item', item })
     setSaveError(false)
   }
@@ -315,15 +348,26 @@ export function QuickAdd() {
   const manualKey = (type: WorkType, title: string) => `${type}\n${title}`
   const chooseManual = (type: WorkType = 'movie') => {
     const sourceId = pendingManual.current.get(manualKey(type, trimmed)) ?? requestKey()
+    pickedFrom.current = undefined
+    startDraft(`manual:${trimmed}`)
     setPick({ kind: 'manual', title: trimmed, type, sourceId })
     setSaveError(false)
   }
 
-  const back = () => {
-    if (saving) return
+  const leavePick = () => {
     setPick(null)
     setSaveError(false)
+  }
+  const back = () => {
+    if (saving) return
+    leavePick()
     input.current?.focus()
+  }
+  // 취소 on a phone goes back to the row it came from: focusing the box would put the keyboard over the results.
+  const cancelPick = () => {
+    flushSync(leavePick)
+    const target = pickedFrom.current?.isConnected ? pickedFrom.current : input.current
+    target?.focus({ preventScroll: true })
   }
 
   const leavePreview = () => {
@@ -612,6 +656,7 @@ export function QuickAdd() {
   return <>
     <dialog ref={dialog} className="quick-add" aria-label="작품 기록" onKeyDown={onDialogKey} onCancel={onCancel}
       onClick={(event) => { if (event.target === event.currentTarget) hide() }}>
+      {open && mobile && <SheetGrip sheet={dialog} close={hide} />}
       {open && <div className="qa-panel">
         <Command shouldFilter={false} loop label="작품 검색" className={preview ? 'qa-command qa-command-bare' : 'qa-command'} value={selected}
           onValueChange={(value) => { if (!pick) setHighlight(value) }}
@@ -670,16 +715,21 @@ export function QuickAdd() {
             {current && !!allItems.length && activeTab !== 'all' && !visible.length && !hiddenCount &&
               <p className="qa-note">{tabLabels[activeTab]} 결과가 없어요.</p>}
             {grouped.map(([type, list]) => <Command.Group key={type} heading={workLabels[type]} className={stale ? 'qa-stale' : undefined}>
-              {list.map((item) => <Command.Item key={itemValue(item)} value={itemValue(item)} disabled={stale} onSelect={() => choose(item)}
-                onClickCapture={(event) => {
-                  if (stale) return
-                  event.stopPropagation()
-                  openDetail(item)
-                }}
-                className={item.type === 'youtube' ? 'qa-item qa-video' : 'qa-item'}>
-                <ResultRow item={item} />
-                <kbd className="qa-enter" aria-hidden="true">↵</kbd>
-              </Command.Item>)}
+              {list.map((item) => <div key={itemValue(item)} className="qa-row">
+                <Command.Item value={itemValue(item)} disabled={stale} onSelect={() => choose(item)}
+                  onClickCapture={(event) => {
+                    if (stale) return
+                    event.stopPropagation()
+                    openDetail(item)
+                  }}
+                  className={item.type === 'youtube' ? 'qa-item qa-video' : 'qa-item'}>
+                  <ResultRow item={item} />
+                  <kbd className="qa-enter" aria-hidden="true">↵</kbd>
+                </Command.Item>
+                {/* A phone has no ↵ for the row it wants: this goes straight to the stars, a tap on the row opens the detail page. */}
+                {mobile && !item.workId && <button type="button" className="qa-quick" aria-label={`${item.title} 바로 기록`} disabled={stale}
+                  onClick={(event) => choose(item, event.currentTarget)}><Plus size={20} aria-hidden="true" /></button>}
+              </div>)}
               {type === 'tv' && seriesSeasons && <div className="qa-series-bar">
                 <button type="button" className="qa-series-btn" disabled={batchSaving} onClick={() => void saveSeriesBatch()}>
                   <Layers size={15} aria-hidden="true" />
@@ -719,6 +769,8 @@ export function QuickAdd() {
               const type = groupOrder.find((value) => value === event.currentTarget.value)
               if (type) chooseManual(type)
             }}>{groupOrder.map((type) => <option key={type} value={type}>{workLabels[type]}</option>)}</select>}
+            {/* No esc key on a phone: the way back to the results is a button there. */}
+            {mobile && <button type="button" className="button qa-back" onClick={cancelPick} disabled={saving}>취소</button>}
             <button type="button" className="button qa-save" onClick={() => void save()} disabled={saving}>
               {saving ? '저장 중…' : saveError ? '다시 시도' : '저장'}
             </button>

@@ -38,7 +38,8 @@ export default defineConfig(({ mode }) => ({
           },
         },
         {
-          urlPattern: ({ url, request }) => request.method === 'GET' && url.pathname.startsWith('/api/catalog/posters/'),
+          // Search previews: posters, book covers and video stills.
+          urlPattern: ({ url, request }) => request.method === 'GET' && /^\/api\/catalog\/(?:posters|covers|videos)\//.test(url.pathname),
           handler: 'CacheFirst',
           options: {
             cacheName: 'library-catalog-posters',

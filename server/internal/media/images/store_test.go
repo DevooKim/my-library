@@ -64,6 +64,20 @@ func TestThumbnailDoesNotStoreArtwork(t *testing.T) {
 	}
 }
 
+func TestThumbnailKeepsWideImagesLarger(t *testing.T) {
+	body := solidPNG(t, 1280, 720, color.White)
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.Write(body) }))
+	defer srv.Close()
+	data, err := testStore(t, srv).Thumbnail(t.Context(), srv.URL+"/still")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := jpeg.DecodeConfig(bytes.NewReader(data))
+	if err != nil || cfg.Width != 480 || cfg.Height != 270 {
+		t.Fatalf("still config = %+v, %v", cfg, err)
+	}
+}
+
 func TestSaveSuccess(t *testing.T) {
 	body := solidPNG(t, 1200, 1800, color.RGBA{200, 30, 30, 255})
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.Write(body) }))

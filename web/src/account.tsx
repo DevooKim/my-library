@@ -131,8 +131,8 @@ export function AccountMenu() {
       <UserRound size={18} aria-hidden="true" /><span>계정</span>
     </button>
     {open && <div className="options-panel menu-panel" id={panelId}>
-      <Link to="/settings" onClick={close}><Settings size={16} aria-hidden="true" /> 설정</Link>
-      <Link to="/backup" onClick={close}><Archive size={16} aria-hidden="true" /> 백업·내보내기</Link>
+      <Link to="/settings" state={{ fromApp: true }} onClick={close}><Settings size={16} aria-hidden="true" /> 설정</Link>
+      <Link to="/backup" state={{ fromApp: true }} onClick={close}><Archive size={16} aria-hidden="true" /> 백업·내보내기</Link>
       <button type="button" onClick={() => void signOut()}><LogOut size={16} aria-hidden="true" /> 로그아웃</button>
       {failed && <p className="form-error" role="alert">로그아웃하지 못했어요. 연결을 확인해 주세요.</p>}
     </div>}

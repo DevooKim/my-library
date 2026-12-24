@@ -63,14 +63,19 @@ func New(dataDir string, client *http.Client) *Store {
 	return s
 }
 
-// Thumbnail returns a small JPEG without storing a library image.
+// Thumbnail returns a small JPEG without storing a library image. Video stills are shown across a
+// phone's width, so wide images keep more pixels than posters and covers.
 func (s *Store) Thumbnail(ctx context.Context, raw string) ([]byte, error) {
 	img, err := s.fetch(ctx, raw)
 	if err != nil {
 		return nil, fmt.Errorf("fetch thumbnail: %w", err)
 	}
+	maxW, maxH := 185, 278
+	if b := img.Bounds(); b.Dx() > b.Dy() {
+		maxW, maxH = 480, 360
+	}
 	var buf bytes.Buffer
-	if err := jpeg.Encode(&buf, resizeFit(flatten(img), 185, 278), &jpeg.Options{Quality: jpegQuality}); err != nil {
+	if err := jpeg.Encode(&buf, resizeFit(flatten(img), maxW, maxH), &jpeg.Options{Quality: jpegQuality}); err != nil {
 		return nil, fmt.Errorf("encode thumbnail: %w", err)
 	}
 	return buf.Bytes(), nil

@@ -126,33 +126,53 @@ func TestCatalogDetailDoesNotRegister(t *testing.T) {
 	}
 }
 
-func TestCatalogPosterUsesFixedCDN(t *testing.T) {
-	var requested []string
-	handler := catalogPoster(func(_ context.Context, url string) ([]byte, error) {
-		requested = append(requested, url)
-		return []byte("thumbnail"), nil
-	})
+func TestCatalogPreviewsUseFixedCDNs(t *testing.T) {
 	for _, tc := range []struct {
-		name string
-		code int
+		address func(string) string
+		names   map[string]string // name to the address fetched; "" is refused
 	}{
-		{"poster_1.jpg", 200},
-		{"https://other.example/poster.jpg", 404},
-		{"../poster.jpg", 404},
-		{"poster.svg", 404},
+		{tmdbPoster, map[string]string{
+			"poster_1.jpg":                     "https://image.tmdb.org/t/p/w185/poster_1.jpg",
+			"https://other.example/poster.jpg": "",
+			"../poster.jpg":                    "",
+			"poster.svg":                       "",
+		}},
+		{kakaoCover, map[string]string{
+			"5589569-20261202115814.jpg":      "https://t1.daumcdn.net/lbook/image/5589569?timestamp=20261202115814",
+			"5589569.jpg":                     "",
+			"5589569-20261202115814&x=1.jpg":  "",
+			"../5589569-20261202115814.jpg":   "",
+			"5589569-20261202115814.jpg/more": "",
+		}},
+		{youtubeStill, map[string]string{
+			"jNQXAC9IVRw.jpg":    "https://i.ytimg.com/vi/jNQXAC9IVRw/hqdefault.jpg",
+			"jNQXAC9IVR.jpg":     "",
+			"jNQXAC9IVRwx.jpg":   "",
+			"../jNQXAC9IVRw.jpg": "",
+		}},
 	} {
-		route := chi.NewRouteContext()
-		route.URLParams.Add("name", tc.name)
-		req := httptest.NewRequest("GET", "/api/catalog/posters/test?url=https://other.example", nil)
-		req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, route))
-		res := httptest.NewRecorder()
-		handler.ServeHTTP(res, req)
-		if res.Code != tc.code || tc.code == 200 && res.Header().Get("Content-Type") != "image/jpeg" {
-			t.Fatalf("%q: %d %q", tc.name, res.Code, res.Header().Get("Content-Type"))
+		for name, want := range tc.names {
+			var requested []string
+			handler := catalogPreview(tc.address, func(_ context.Context, url string) ([]byte, error) {
+				requested = append(requested, url)
+				return []byte("thumbnail"), nil
+			})
+			route := chi.NewRouteContext()
+			route.URLParams.Add("name", name)
+			req := httptest.NewRequest("GET", "/api/catalog/previews/test?url=https://other.example", nil)
+			req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, route))
+			res := httptest.NewRecorder()
+			handler.ServeHTTP(res, req)
+			if want == "" {
+				if res.Code != 404 || len(requested) != 0 {
+					t.Fatalf("%q: %d, requested %v", name, res.Code, requested)
+				}
+				continue
+			}
+			if res.Code != 200 || res.Header().Get("Content-Type") != "image/jpeg" || len(requested) != 1 || requested[0] != want {
+				t.Fatalf("%q: %d %q, requested %v", name, res.Code, res.Header().Get("Content-Type"), requested)
+			}
 		}
-	}
-	if len(requested) != 1 || requested[0] != "https://image.tmdb.org/t/p/w185/poster_1.jpg" {
-		t.Fatalf("requested = %v", requested)
 	}
 }
 

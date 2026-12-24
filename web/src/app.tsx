@@ -3,9 +3,10 @@ import {
 } from '@tanstack/react-router'
 import type { RouterHistory } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, ArrowRight, LibraryBig, Plus } from 'lucide-react'
+import { ArrowLeft, ArrowRight, ChartColumn, House, LibraryBig, Plus, Search, Sparkles, X } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { ReactNode } from 'react'
+import type { MouseEvent, ReactNode } from 'react'
+import { flushSync } from 'react-dom'
 import { AccountMenu, BackupPage, LoginPage, OfflineBanner, ServerNeeded } from './account'
 import { ApiError, catalogDetailQuery } from './api'
 import { GalleryWall, WorkCard } from './artwork'
@@ -15,12 +16,14 @@ import { useWorkEvents } from './events'
 import { HomeBanner } from './home-banner'
 import { useExpiryWatch, useResetWhenSignedOut, useSession } from './session'
 import { isMac, openQuickAdd, QuickAdd } from './quick-add'
+import { SelectBox } from './select-box'
 import { SettingsPage, useSettings } from './settings'
 import { currentMonth, StatsPage, validStatsPeriod } from './stats'
 import type { StatsSearch } from './stats'
 import { discardFailedSave, retryEntrySave, useEntrySaves } from './entry-saves'
 import { collectionLabels, filterWorks, groupWorks, libraryPageSize, statuses, useWork, useWorks } from './library'
 import type { Collection, GroupedWork, Sort, Status } from './library'
+import { useMobile } from './mobile'
 
 // The "전체" layout (A/B) is an account setting now, not a URL value: an old ?layout=b link
 // would otherwise override what every device agreed on. Such links still open, as the setting says.
@@ -51,31 +54,97 @@ function Root() {
   return <AuthedShell />
 }
 
+const mainMenu = [
+  { to: '/', label: '홈', icon: House },
+  { to: '/library', label: '보관함', icon: LibraryBig },
+  { to: '/stats', label: '통계', icon: ChartColumn },
+  { to: '/curator', label: '추천', icon: Sparkles },
+] as const
+
 function AuthedShell() {
   useWorkEvents()
   const { settings } = useSettings()
+  const mobile = useMobile()
+  // From the matches, not the location: they change together with the page, inside the view transition.
+  const route = useRouterState({ select: (state) => state.matches.at(-1)?.routeId })
+  // On phones a work page has its own bar with the way back, so the top bar would only repeat it.
+  const ownBar = mobile && (route === '/works/$id' || route === '/catalog/$type/$source/$sourceId')
   return <div className={settings.alwaysTitles ? 'always-titles' : undefined}>
       <a className="skip-link" href="#content">본문 바로가기</a>
-      <header className="topbar">
+      {mobile ? !ownBar && <PhoneTopbar route={route} /> : <header className="topbar">
         <div className="shell topbar-inner">
-          <Link to="/" className="brand" aria-label="my-library 홈"><LibraryBig size={22} aria-hidden="true" />my-library</Link>
+          <Brand />
           <nav className="main-nav" aria-label="주 메뉴">
-            <Link to="/" activeOptions={{ exact: true }}>홈</Link>
-            <Link to="/library">보관함</Link>
-            <Link to="/stats">통계</Link>
-            <Link to="/curator">추천</Link>
+            {mainMenu.map(({ to, label }) => <Link key={to} to={to} activeOptions={{ exact: to === '/' }}>{label}</Link>)}
           </nav>
           <div className="header-actions">
             <AccountMenu />
             <AddButton className="add-button" shortcut />
           </div>
         </div>
-      </header>
+      </header>}
       <OfflineBanner />
-      <main id="content" tabIndex={-1}><Outlet /></main>
+      <main id="content" className="app-main" tabIndex={-1}><Outlet /></main>
+      {mobile && <TabBar />}
       <SaveFeedback />
       <QuickAdd />
     </div>
+}
+
+function Brand() {
+  return <Link to="/" className="brand" aria-label="my-library 홈"><LibraryBig size={22} aria-hidden="true" />my-library</Link>
+}
+
+const phoneTitles: Partial<Record<string, string>> = {
+  '/library': '보관함', '/stats': '통계', '/curator': '추천', '/settings': '설정', '/backup': '백업·내보내기',
+}
+
+// Phones: the menu is in the tab bar, so this bar names the page instead. The page keeps its own h1
+// for screen readers (hidden on phones), so the name here is only visual.
+function PhoneTopbar({ route }: { route?: string }) {
+  const title = phoneTitles[route ?? '']
+  return <header className="topbar">
+    <div className="shell topbar-inner">
+      {(route === '/settings' || route === '/backup') && <BackLink to="/" label="홈" />}
+      {title ? <p className="topbar-title" aria-hidden="true">{title}</p> : <Brand />}
+      <div className="header-actions"><AccountMenu /></div>
+    </div>
+  </header>
+}
+
+// As in phone apps, pressing the current tab goes back to the top first, and only from there starts over
+// (보관함 without its filters). 추천 always starts over: that is how a new question begins.
+function returnToTop(event: MouseEvent, to: string, current: string) {
+  if (to === '/curator' || to !== current || window.scrollY <= 0) return
+  event.preventDefault()
+  const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  window.scrollTo({ top: 0, behavior: calm ? 'instant' : 'smooth' })
+}
+
+function TabBar() {
+  const pathname = useRouterState({ select: (state) => state.location.pathname })
+  const tabs = mainMenu.map(({ to, label, icon: Icon }) => <Link key={to} to={to} className="tab"
+    activeOptions={{ exact: to === '/' }} onClick={(event) => returnToTop(event, to, pathname)}>
+    <span className="tab-icon"><Icon size={23} aria-hidden="true" /></span>{label}
+  </Link>)
+  return <nav className="tabbar" aria-label="주 메뉴">
+    {tabs.slice(0, 2)}
+    <button type="button" className="tab tab-add" aria-label="작품 기록" onClick={openQuickAdd}>
+      <span className="tab-icon"><Plus size={22} aria-hidden="true" /></span>기록
+    </button>
+    {tabs.slice(2)}
+  </nav>
+}
+
+// Back to where the person was. A page opened by its address has nothing to go back to in the app,
+// so there it leads to a fixed page instead.
+function BackLink({ to, label, text = false }: { to: '/' | '/library'; label: string; text?: boolean }) {
+  const router = useRouter()
+  const fromApp = useRouterState({ select: (state) => state.location.state.fromApp })
+  const name = fromApp ? '뒤로' : label
+  const content = <><ArrowLeft size={text ? 18 : 22} aria-hidden="true" />{text && name}</>
+  return fromApp ? <button type="button" className="back-link" aria-label={text ? undefined : name} onClick={() => router.history.back()}>{content}</button>
+    : <Link className="back-link" aria-label={text ? undefined : name} to={to}>{content}</Link>
 }
 
 function SaveFeedback() {
@@ -117,13 +186,13 @@ function Empty({ message }: { message: string }) {
   return <div className="empty"><p>{message}</p><AddButton className="button" /></div>
 }
 
-function Shelf({ title, items, shape, scope, collection }: {
-  title: string; items: GroupedWork[]; shape: 'landscape' | 'poster' | 'video'; scope: string; collection?: Collection;
+function Shelf({ title, items, shape, scope, more }: {
+  title: string; items: GroupedWork[]; shape: 'landscape' | 'poster' | 'video'; scope: string; more: LibrarySearch;
 }) {
   return <section className="shelf" aria-labelledby={`shelf-${scope}`}>
     <div className="shelf-heading">
       <h2 id={`shelf-${scope}`}>{title}</h2>
-      {collection && <Link to="/library" search={{ type: collection }} aria-label={`${title} 모두 보기`}>모두 보기 <ArrowRight size={15} aria-hidden="true" /></Link>}
+      {items.length > 0 && <Link to="/library" search={more} aria-label={`${title} 모두 보기`}>모두 보기 <ArrowRight size={15} aria-hidden="true" /></Link>}
     </div>
     {items.length ? <div className={`shelf-rail rail-${shape}`} data-scroll-restoration-id={`rail-${scope}`}>
       {items.map((entry) => <WorkCard key={entry.work.id} work={entry.work} shape={shape} scope={scope}
@@ -131,6 +200,11 @@ function Shelf({ title, items, shape, scope, collection }: {
     </div> : <Empty message="아직 작품이 없어요." />}
   </section>
 }
+
+const statusShelves = [
+  { status: 'in_progress', title: '보는 중', scope: 'watching' },
+  { status: 'wishlist', title: '찜 목록', scope: 'wishlist' },
+] as const
 
 function Home() {
   const { data, error, refetch } = useWorks()
@@ -141,10 +215,10 @@ function Home() {
   return <>
     {featured ? <HomeBanner works={works} /> : <div className="shell page-message"><h1>홈</h1><Empty message="아직 작품이 없어요." /></div>}
     {featured && <div className="shell home-shelves">
-      <Shelf title="보는 중" items={groupWorks(works.filter((work) => work.status === 'in_progress'), settings.groupedSeries)} shape="landscape" scope="watching" />
-      <Shelf title="찜 목록" items={groupWorks(works.filter((work) => work.status === 'wishlist'), settings.groupedSeries)} shape="landscape" scope="wishlist" />
+      {statusShelves.map(({ status, title, scope }) => <Shelf key={status} title={title} shape="landscape" scope={scope} more={{ status }}
+        items={groupWorks(works.filter((work) => work.status === status), settings.groupedSeries)} />)}
       {shelves.map((type) => <Shelf key={type} title={collectionLabels[type]} items={groupWorks(filterWorks(works, type), settings.groupedSeries)}
-        shape={type === 'youtube' ? 'video' : 'poster'} scope={`home-${type}`} collection={type} />)}
+        shape={type === 'youtube' ? 'video' : 'poster'} scope={`home-${type}`} more={{ type }} />)}
     </div>}
   </>
 }
@@ -195,8 +269,8 @@ function useRestoreScroll(saved: number, hasMore: boolean, showMore: () => void)
   }, [saved])
 }
 
-function LibraryResults({ items, rawCount, total, type, layout, signature, reset }: {
-  items: GroupedWork[]; rawCount: number; total: number; type: Collection; layout: 'a' | 'b'; signature: string; reset: () => void;
+function LibraryResults({ items, rawCount, total, type, layout, signature, showCount, reset }: {
+  items: GroupedWork[]; rawCount: number; total: number; type: Collection; layout: 'a' | 'b'; signature: string; showCount: boolean; reset: () => void;
 }) {
   const router = useRouter()
   const locationKey = () => router.latestLocation.state.__TSR_key ?? router.latestLocation.href
@@ -228,7 +302,7 @@ function LibraryResults({ items, rawCount, total, type, layout, signature, reset
     {total ? <button type="button" className="button" onClick={reset}>조건 지우기</button> : <AddButton className="button" />}</div>
   const groupedNote = items.length < rawCount ? ` (총 ${rawCount}편)` : ''
   return <>
-    <p className="result-count" role="status">{items.length}개{hasMore ? ` 중 ${shown.length}개 표시` : ''}{groupedNote}</p>
+    {showCount && <p className="result-count" role="status">{items.length}개{hasMore ? ` 중 ${shown.length}개 표시` : ''}{groupedNote}</p>}
     {type === 'all' && layout === 'b' ? <GalleryWall items={shown} />
       : <div className={`work-grid grid-${shape}`} data-layout={type === 'all' ? 'a' : undefined}>
         {shown.map((entry) => <WorkCard key={entry.work.id} work={entry.work} shape={shape} scope={`grid-${type}`}
@@ -245,10 +319,22 @@ function Library() {
   // Wait for the layout too: switching A to B after the first render would break scroll restoration.
   const { settings, ready } = useSettings()
   const layout = settings.libraryLayout
+  const mobile = useMobile()
   // Only an active IME composition is local; completed input belongs to the current history entry.
   const [composition, setComposition] = useState<string>()
   const composing = useRef(false)
   const draft = composition ?? q
+  // Phones keep the search box behind its button until it is needed, so the works start higher up.
+  const [searchOpen, setSearchOpen] = useState(false)
+  const searching = !mobile || searchOpen || draft !== ''
+  const searchInput = useRef<HTMLInputElement>(null)
+  const searchButton = useRef<HTMLButtonElement>(null)
+  const returnFocus = useRef(false)
+  useEffect(() => {
+    if (searching || !returnFocus.current) return
+    returnFocus.current = false
+    searchButton.current?.focus()
+  }, [searching])
   const works = useMemo(() => data ? filterWorks(data, type, status, sort, draft) : [], [data, type, status, sort, draft])
   const grouped = useMemo(() => groupWorks(works, settings.groupedSeries), [works, settings.groupedSeries])
   if (!data || !ready) return <LoadMessage error={error} retry={() => void refetch()} />
@@ -257,10 +343,25 @@ function Library() {
     if (composing.current) setComposition(value)
     else setSearch({ q: value || undefined })
   }
-  const reset = () => {
+  const clearDraft = () => {
     composing.current = false
     setComposition(undefined)
+  }
+  const reset = () => {
+    clearDraft()
     void navigate({ search: (previous) => ({ type: previous.type }), replace: true, resetScroll: false, viewTransition: false })
+  }
+  // iOS opens the keyboard only for a focus made inside the tap itself.
+  const openSearch = () => {
+    flushSync(() => setSearchOpen(true))
+    searchInput.current?.focus()
+  }
+  const closeSearch = (event: MouseEvent) => {
+    // Closed with the keyboard: its button comes back after the query is gone from the address.
+    returnFocus.current = event.detail === 0
+    clearDraft()
+    setSearchOpen(false)
+    if (q) setSearch({ q: undefined })
   }
   return <div className="shell library-page">
     <h1>보관함</h1>
@@ -270,40 +371,42 @@ function Library() {
         replace viewTransition={false} resetScroll={false}>{collectionLabels[value]}</Link>)}
     </nav>
     <div className="library-toolbar">
-      <input type="search" aria-label="보관함 검색" placeholder="제목, 만든 사람, 한줄평" value={draft}
-        onChange={(event) => search(event.target.value)}
-        onCompositionStart={(event) => { composing.current = true; setComposition(event.currentTarget.value) }}
-        onCompositionEnd={(event) => { composing.current = false; setComposition(undefined); search(event.currentTarget.value) }} />
+      {searching && <div className="search-field">
+        <Search size={18} aria-hidden="true" />
+        <input ref={searchInput} type="search" aria-label="보관함 검색" placeholder="제목, 만든 사람, 한줄평" value={draft} enterKeyHint="search"
+          onChange={(event) => search(event.target.value)}
+          onKeyDown={(event) => { if (event.key === 'Enter' && !event.nativeEvent.isComposing && mobile) event.currentTarget.blur() }}
+          onCompositionStart={(event) => { composing.current = true; setComposition(event.currentTarget.value) }}
+          onCompositionEnd={(event) => { composing.current = false; setComposition(undefined); search(event.currentTarget.value) }} />
+        {mobile && <button type="button" className="search-close" aria-label="검색 닫기" onClick={closeSearch}><X size={18} aria-hidden="true" /></button>}
+      </div>}
       <div className="filters">
-        <select aria-label="상태 필터" value={status ?? ''} onChange={(event) => setSearch({ status: statuses.find((item) => item === event.target.value) })}>
+        <SelectBox aria-label="상태 필터" active={!!status} value={status ?? ''} onChange={(event) => setSearch({ status: statuses.find((item) => item === event.target.value) })}>
           <option value="">모든 상태</option>{statuses.map((item) => <option key={item} value={item}>{statusFilters[item]}</option>)}
-        </select>
-        <select aria-label="정렬" value={sort} onChange={(event) => {
+        </SelectBox>
+        <SelectBox aria-label="정렬" value={sort} onChange={(event) => {
           const value = event.target.value
           if (value === 'recent' || value === 'rating' || value === 'title') setSearch({ sort: value })
-        }}><option value="recent">최신순</option><option value="rating">별점순</option><option value="title">제목순</option></select>
+        }}><option value="recent">최신순</option><option value="rating">별점순</option><option value="title">제목순</option></SelectBox>
       </div>
+      {mobile && <p className="result-count" role="status">{grouped.length}개</p>}
+      {!searching && <button type="button" ref={searchButton} className="search-open" aria-label="보관함 검색" onClick={openSearch}><Search size={21} aria-hidden="true" /></button>}
     </div>
-    <LibraryResults items={grouped} rawCount={works.length} total={data.length} type={type} layout={layout}
+    <LibraryResults items={grouped} rawCount={works.length} total={data.length} type={type} layout={layout} showCount={!mobile}
       signature={`${type}|${status ?? ''}|${sort}|${draft}|${settings.groupedSeries.join(',')}`} reset={reset} />
   </div>
 }
 
 function DetailFrame({ children }: { children: ReactNode }) {
-  const router = useRouter()
-  const fromApp = useRouterState({ select: (state) => state.location.state.fromApp })
   return <div className="detail-wrap">
-    <div className="shell detail-nav">
-      {fromApp ? <button type="button" className="back-link" onClick={() => router.history.back()}><ArrowLeft size={18} aria-hidden="true" />뒤로</button>
-        : <Link className="back-link" to="/library"><ArrowLeft size={18} aria-hidden="true" />보관함</Link>}
-    </div>
+    <div className="detail-nav"><div className="shell"><BackLink to="/library" label="보관함" text /></div></div>
     {children}
   </div>
 }
 
 function StoredDetails({ id, artwork }: { id: string; artwork?: string }) {
   const { data: work, error, refetch } = useWork(id)
-  if (error instanceof ApiError && error.status === 404) throw notFound()
+  if (error instanceof ApiError && error.status === 404) return <WorkMissing />
   return work ? <WorkDetails key={id} work={work} artwork={artwork} /> : <LoadMessage error={error} retry={() => void refetch()} />
 }
 
@@ -316,11 +419,11 @@ function DetailRoute() {
 function CatalogRoute() {
   const { type, source, sourceId } = catalogRoute.useParams()
   const { data: item, error, refetch } = useQuery(catalogDetailQuery({ type, source, sourceId }))
-  if (error instanceof ApiError && error.status === 404) throw notFound()
   return <DetailFrame>
-    {item?.workId ? <StoredDetails id={item.workId} />
-      : item ? <CatalogDetails key={`${type}:${source}:${sourceId}`} item={item} />
-        : <LoadMessage error={error} retry={() => void refetch()} />}
+    {error instanceof ApiError && error.status === 404 ? <WorkMissing />
+      : item?.workId ? <StoredDetails id={item.workId} />
+        : item ? <CatalogDetails key={`${type}:${source}:${sourceId}`} item={item} />
+          : <LoadMessage error={error} retry={() => void refetch()} />}
   </DetailFrame>
 }
 
@@ -330,9 +433,13 @@ function StatsRoute() {
   return <StatsPage period={period ?? currentMonth()} onPeriod={(next) => void navigate({ search: { period: next }, resetScroll: false, viewTransition: false })} />
 }
 
-function NotFound() {
-  return <div className="shell page-message"><h1>작품을 찾을 수 없어요.</h1><Link to="/library">보관함으로</Link></div>
+function Missing({ message }: { message: string }) {
+  return <div className="shell page-message"><h1>{message}</h1><Link to="/library" className="button">보관함으로</Link></div>
 }
+
+// Shown in place of the work, not thrown: a thrown notFound() replaces the whole shell, menu included.
+const WorkMissing = () => <Missing message="작품을 찾을 수 없어요." />
+const NotFound = () => <Missing message="페이지를 찾을 수 없어요." />
 
 const rootRoute = createRootRoute({ component: Root, notFoundComponent: NotFound })
 const homeRoute = createRoute({ getParentRoute: () => rootRoute, path: '/', component: Home })
@@ -360,6 +467,7 @@ const catalogRoute = createRoute({
     },
   },
   component: CatalogRoute,
+  notFoundComponent: () => <DetailFrame><WorkMissing /></DetailFrame>,
 })
 const statsRoute = createRoute({
   getParentRoute: () => rootRoute,

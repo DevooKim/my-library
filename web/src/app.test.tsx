@@ -133,7 +133,7 @@ beforeEach(() => {
   persist.mockReset()
   fetchMock.mockReset()
   vi.stubGlobal('fetch', fetchWithSession)
-  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(720)
   vi.stubGlobal('scrollTo', vi.fn())
 })
@@ -156,6 +156,9 @@ describe('보관함', () => {
     expect(await screen.findByRole('heading', { name: '듄: 파트 2' })).toBeTruthy()
     expect(screen.getByRole('region', { name: '보는 중' })).toBeTruthy()
     expect(screen.getByRole('region', { name: '찜 목록' })).toBeTruthy()
+    // The status shelves lead to the library with that status.
+    expect(screen.getByRole('link', { name: '찜 목록 모두 보기' }).getAttribute('href')).toBe('/library?status=wishlist')
+    expect(screen.getByRole('link', { name: '보는 중 모두 보기' }).getAttribute('href')).toBe('/library?status=in_progress')
     await user.click(screen.getByRole('link', { name: '책 모두 보기' }))
     const typeNav = await screen.findByRole('navigation', { name: '작품 유형' })
     expect(within(typeNav).getByRole('link', { name: '책', current: 'page' })).toBeTruthy()
@@ -257,9 +260,15 @@ it('목록 로딩, 조회 실패 재시도, 빈 응답을 안내한다', async (
   expect(await screen.findByText('아직 작품이 없어요.')).toBeTruthy()
 })
 
-it('존재하지 않는 상세는 404를 안내한다', async () => {
-  open('/works/missing')
-  expect(await screen.findByRole('heading', { name: '작품을 찾을 수 없어요.' })).toBeTruthy()
+it.each([
+  ['/works/missing', '작품을 찾을 수 없어요.'],
+  ['/catalog/song/tmdb/1', '작품을 찾을 수 없어요.'],
+  ['/nowhere', '페이지를 찾을 수 없어요.'],
+])('%s: 없는 작품과 주소를 안내하고 메뉴는 그대로 둔다', async (path, message) => {
+  open(path)
+  expect(await screen.findByRole('heading', { name: message })).toBeTruthy()
+  expect(screen.getByRole('navigation', { name: '주 메뉴' })).toBeTruthy()
+  expect(screen.getByRole('link', { name: '보관함으로' }).getAttribute('href')).toBe('/library')
 })
 
 it('연속 별점 변경을 낙관적으로 반영하고 이전 응답이 최신 값을 덮지 않는다', async () => {
@@ -506,7 +515,7 @@ describe('주연 출연진', () => {
   })
 })
 
-describe('어디서 봤나요와 볼 수 있는 곳', () => {
+describe('플랫폼과 볼 수 있는 곳', () => {
   const tmdbMovie: Work = { ...book, id: 'dune-2', type: 'movie', title: '듄: 파트 2', source: 'tmdb', status: 'done', rating: 9 }
   const platformList = [
     { key: 'netflix', name: '넷플릭스', logoUrl: `/api/images/${'a'.repeat(64)}.jpg` }, { key: 'tving', name: '티빙' },
@@ -525,7 +534,7 @@ describe('어디서 봤나요와 볼 수 있는 곳', () => {
     withPlatforms()
     works = [tmdbMovie]
     const { user, container } = open('/works/dune-2')
-    const group = await screen.findByRole('group', { name: '어디서 봤나요' })
+    const group = await screen.findByRole('group', { name: '플랫폼' })
     const names = within(group).getAllByRole('button').map((button) => button.textContent)
     expect(names).toEqual(['넷플릭스', '티빙', '쿠팡플레이', '웨이브', '디즈니+', '왓챠', 'Apple TV+', '극장'])
     await waitFor(() => expect(container.querySelector(`.platforms img[src="${platformList[0]?.logoUrl}"]`)).toBeTruthy())
@@ -544,7 +553,7 @@ describe('어디서 봤나요와 볼 수 있는 곳', () => {
   it('목록을 받지 못해도 이름만으로 고를 수 있다', async () => {
     works = [tmdbMovie]
     const { container } = open('/works/dune-2')
-    const group = await screen.findByRole('group', { name: '어디서 봤나요' })
+    const group = await screen.findByRole('group', { name: '플랫폼' })
     expect(within(group).getAllByRole('button')).toHaveLength(8)
     expect(container.querySelector('.platforms img')).toBeNull()
   })
@@ -552,7 +561,7 @@ describe('어디서 봤나요와 볼 수 있는 곳', () => {
   it('예전에 직접 입력한 값은 보여 주고 해제할 수 있다', async () => {
     works = [{ ...tmdbMovie, platform: '동네 비디오' }]
     const { user } = open('/works/dune-2')
-    const group = await screen.findByRole('group', { name: '어디서 봤나요' })
+    const group = await screen.findByRole('group', { name: '플랫폼' })
     const kept = within(group).getByRole('button', { name: '동네 비디오' })
     expect(kept.getAttribute('aria-pressed')).toBe('true')
     await user.click(kept)
@@ -592,7 +601,7 @@ describe('어디서 봤나요와 볼 수 있는 곳', () => {
     expect(within(section).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['넷플릭스', 'Some Service'])
     expect(section.textContent).toContain('2026.11.30 확인 · JustWatch 제공')
     expect(section.textContent).not.toContain('시리즈')
-    const group = screen.getByRole('group', { name: '어디서 봤나요' })
+    const group = screen.getByRole('group', { name: '플랫폼' })
     await waitFor(() => expect(within(group).getByRole('button', { name: '넷플릭스' }).hasAttribute('data-available')).toBe(true))
     expect(within(group).getByRole('button', { name: '극장' }).getAttribute('aria-pressed')).toBe('true')
     expect(persist).not.toHaveBeenCalled()
@@ -611,7 +620,7 @@ describe('어디서 봤나요와 볼 수 있는 곳', () => {
     works = [{ ...tmdbMovie, watchProviders: providers() }]
     const { client, container } = open('/works/dune-2')
     const section = await screen.findByRole('region', { name: '볼 수 있는 곳' })
-    const group = screen.getByRole('group', { name: '어디서 봤나요' })
+    const group = screen.getByRole('group', { name: '플랫폼' })
     await waitFor(() => expect(within(group).getByRole('button', { name: '넷플릭스' }).hasAttribute('data-available')).toBe(true))
     expect(container.querySelector(`img[src="${logo}"]`)).toBeNull()
     served = platformList
@@ -653,6 +662,154 @@ describe('상세에서 상태 해제', () => {
     expect(screen.getByRole('textbox', { name: '한줄평' })).toHaveProperty('value', '보존할 한줄평')
     expect(persist.mock.calls).toEqual([['dune-2', { status: null }], ['dune-2', { status: 'done' }]])
     expect(router.state.location.pathname).toBe('/works/dune-2')
+  })
+
+  it('빼면 뺐다고 알리고, 되돌리기는 빼기 전 상태로 돌려놓는다', async () => {
+    works = [{ ...sampleWorks[0]!, status: 'dropped' }]
+    const { user } = open('/works/dune-2')
+    expect(screen.queryByText('보관함에서 뺐어요.')).toBeNull()
+    await user.click(await screen.findByRole('button', { name: '하차', pressed: true }))
+    expect(screen.getByText('보관함에서 뺐어요.')).toBeTruthy()
+    await waitFor(() => expect(works[0]?.removed).toBe(true))
+    await user.click(screen.getByRole('button', { name: '되돌리기' }))
+    await waitFor(() => expect(works[0]?.removed).toBe(false))
+    expect(screen.getByRole('button', { name: '하차', pressed: true })).toBeTruthy()
+    expect(screen.queryByText('보관함에서 뺐어요.')).toBeNull()
+    expect(persist.mock.calls).toEqual([['dune-2', { status: null }], ['dune-2', { status: 'dropped' }]])
+  })
+})
+
+describe('찜한 작품의 상세', () => {
+  it('별점을 주면 봤어요로 바꾸고, 그 전에는 날짜와 회차를 묻지 않는다', async () => {
+    works = [{ ...book, id: 'the-bear', type: 'tv', title: '더 베어 시즌 3', status: 'wishlist' }]
+    const { user } = open('/works/the-bear')
+    const slider = await screen.findByRole('slider', { name: '별점' })
+    expect(screen.queryByLabelText('시작일')).toBeNull()
+    expect(screen.queryByLabelText('완료일')).toBeNull()
+    expect(screen.queryByRole('region', { name: '회차 기록' })).toBeNull()
+    slider.focus()
+    await user.keyboard('4')
+    expect(screen.getByRole('button', { name: '봤어요', pressed: true })).toBeTruthy()
+    await waitFor(() => expect(persist.mock.calls).toEqual([['the-bear', { rating: 8, status: 'done' }]]))
+    await waitFor(() => expect(screen.getByLabelText<HTMLInputElement>('완료일').value).toBe(serverDay))
+    expect(screen.getByRole('region', { name: '회차 기록' })).toBeTruthy()
+    // Only the wishlist moves: a rating never changes any other status.
+    await user.click(screen.getByRole('button', { name: '하차' }))
+    slider.focus()
+    await user.keyboard('2')
+    await waitFor(() => expect(persist).toHaveBeenLastCalledWith('the-bear', { rating: 4 }))
+    expect(screen.getByRole('button', { name: '하차', pressed: true })).toBeTruthy()
+  })
+
+  it('이미 적어 둔 날짜는 찜이어도 보여 준다', async () => {
+    works = [{ ...book, status: 'wishlist', startedAt: '2026-10-01' }]
+    open('/works/human-acts')
+    expect((await screen.findByLabelText<HTMLInputElement>('시작일')).value).toBe('2026-10-01')
+  })
+})
+
+describe('한줄평 입력', () => {
+  it('붙여 넣은 줄바꿈은 빈칸으로 바꾸고, Enter는 줄을 바꾸지 않고 입력을 마친다', async () => {
+    const { user } = open('/works/human-acts')
+    const review = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: '한줄평' })
+    await user.click(review)
+    await user.paste('첫 줄\r\n둘째 줄')
+    expect(review.value).toBe('첫 줄 둘째 줄')
+    await user.keyboard('{Enter}')
+    expect(review.value).toBe('첫 줄 둘째 줄')
+    expect(document.activeElement).not.toBe(review)
+    await waitFor(() => expect(works.find((work) => work.id === book.id)?.review).toBe('첫 줄 둘째 줄'))
+  })
+})
+
+describe('폰 화면', () => {
+  beforeEach(() => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === '(max-width: 560px)', media: query, addEventListener() {}, removeEventListener() {},
+    }))
+  })
+  const tabs = () => screen.findByRole('navigation', { name: '주 메뉴' })
+
+  it('메뉴는 아래 탭 막대 하나에 있고, 가운데 버튼이 빠른 기록을 연다', async () => {
+    const { user, router } = open('/')
+    const bar = await tabs()
+    expect(within(bar).getAllByRole('link').map((link) => link.textContent)).toEqual(['홈', '보관함', '통계', '추천'])
+    expect([...bar.children].map((item) => item.textContent)).toEqual(['홈', '보관함', '기록', '통계', '추천'])
+    expect(screen.getAllByRole('navigation', { name: '주 메뉴' })).toHaveLength(1)
+    expect(within(bar).getByRole('link', { current: 'page' }).textContent).toBe('홈')
+    await user.click(within(bar).getByRole('link', { name: '보관함' }))
+    expect(await screen.findByRole('heading', { name: '보관함', level: 1 })).toBeTruthy()
+    expect(router.state.location.pathname).toBe('/library')
+    await waitFor(() => expect(within(bar).getByRole('link', { current: 'page' }).textContent).toBe('보관함'))
+    await user.click(within(bar).getByRole('button', { name: '작품 기록' }))
+    expect(await screen.findByRole('combobox', { name: /검색|제목/ })).toBeTruthy()
+  })
+
+  it('작품 화면에는 위 막대 대신 뒤로 가기만 있고, 설정은 온 화면으로 돌아간다', async () => {
+    const { user, router } = open('/library?type=book')
+    await user.click(await screen.findByRole('button', { name: '계정 메뉴' }))
+    await user.click(screen.getByRole('link', { name: '설정' }))
+    expect(await screen.findByRole('heading', { name: '설정', level: 1 })).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: '뒤로' }))
+    await screen.findByRole('navigation', { name: '작품 유형' })
+    expect(router.state.location.search).toMatchObject({ type: 'book' })
+    await user.click(await screen.findByRole('link', { name: '소년이 온다' }))
+    expect(await screen.findByRole('heading', { name: '소년이 온다', level: 1 })).toBeTruthy()
+    await waitFor(() => expect(screen.queryByRole('button', { name: '계정 메뉴' })).toBeNull())
+    expect(screen.getAllByRole('button', { name: '뒤로' })).toHaveLength(1)
+    expect(await tabs()).toBeTruthy()
+    cleanup()
+    // Opened by its address: nothing to go back to, so it leads to a fixed page.
+    open('/settings')
+    await screen.findByRole('heading', { name: '설정', level: 1 })
+    expect(within(screen.getByRole('banner')).getByRole('link', { name: '홈' }).getAttribute('href')).toBe('/')
+    cleanup()
+    open('/works/human-acts')
+    await screen.findByRole('heading', { name: '소년이 온다', level: 1 })
+    const main = screen.getByRole('main')
+    expect(within(main).getByRole('link', { name: '보관함' }).getAttribute('href')).toBe('/library')
+  })
+
+  it('지금 탭을 다시 누르면 맨 위로 가고, 맨 위에서 누르면 조건을 지운다', async () => {
+    const { user, router } = open('/library?status=done')
+    const library = within(await tabs()).getByRole('link', { name: '보관함' })
+    await screen.findByRole('link', { name: '듄: 파트 2' })
+    vi.stubGlobal('scrollY', 900)
+    const scrollTo = vi.mocked(window.scrollTo)
+    scrollTo.mockClear()
+    await user.click(library)
+    expect(scrollTo).toHaveBeenCalledWith({ top: 0, behavior: 'smooth' })
+    expect(router.state.location.search).toMatchObject({ status: 'done' })
+    vi.stubGlobal('scrollY', 0)
+    await user.click(library)
+    await waitFor(() => expect(router.state.location.search).not.toHaveProperty('status', 'done'))
+    expect(await screen.findByRole('link', { name: '소년이 온다' })).toBeTruthy()
+  })
+
+  it('보관함은 조건 옆에 개수를 두고, 검색은 버튼으로 열고 닫으면 검색어를 지운다', async () => {
+    const { user, router } = open('/library')
+    await screen.findByRole('link', { name: '듄: 파트 2' })
+    expect(screen.getByRole('status').textContent).toBe('4개')
+    expect(screen.queryByRole('searchbox')).toBeNull()
+    await user.click(screen.getByRole('button', { name: '보관함 검색' }))
+    const input = screen.getByRole('searchbox', { name: '보관함 검색' })
+    expect(document.activeElement).toBe(input)
+    await user.type(input, '소년')
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe('1개'))
+    expect(router.state.location.search).toMatchObject({ q: '소년' })
+    // Enter only puts the keyboard away; the results are already there.
+    await user.keyboard('{Enter}')
+    expect(document.activeElement).not.toBe(input)
+    screen.getByRole('button', { name: '검색 닫기' }).focus()
+    await user.keyboard('{Enter}')
+    await waitFor(() => expect(screen.queryByRole('searchbox')).toBeNull())
+    expect(router.state.location.search).not.toHaveProperty('q', '소년')
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: '보관함 검색' })))
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe('4개'))
+    cleanup()
+    // A search in the address is open from the start.
+    open('/library?q=%EC%86%8C%EB%85%84')
+    expect(await screen.findByRole('searchbox')).toHaveProperty('value', '소년')
   })
 })
 
