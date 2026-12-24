@@ -1,4 +1,4 @@
-import { Link } from '@tanstack/react-router'
+import { Link, useRouterState } from '@tanstack/react-router'
 import { Layers, Star } from 'lucide-react'
 import { useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
@@ -18,10 +18,29 @@ export function artworkName(scope: string, id: string) {
 
 const localImage = (url?: string) => url?.startsWith('/') && !url.startsWith('//') && !/[\s\\]/.test(url) ? url : undefined
 
+// The latest pictures shown, held in memory so that a list can be painted together with them when the
+// person comes back to it. Fetched and decoded again, as new ones are, every card would flash empty first.
+const shown = new Map<string, HTMLImageElement>()
+const shownMax = 240
+
+function keepShown(src: string) {
+  const picture = shown.get(src) ?? Object.assign(new Image(), { src })
+  shown.delete(src)
+  shown.set(src, picture)
+  const [oldest] = shown.keys()
+  if (shown.size > shownMax && oldest) shown.delete(oldest)
+}
+
+function Picture({ src, eager, onError }: { src: string; eager: boolean; onError?: () => void }) {
+  const [again] = useState(() => shown.has(src))
+  return <img src={src} alt="" decoding={again ? 'sync' : 'async'} loading={eager ? 'eager' : 'lazy'} fetchPriority={eager ? 'high' : undefined}
+    onLoad={() => keepShown(src)} onError={(event) => { event.currentTarget.hidden = true; onError?.() }} />
+}
+
 export function ArtLayer({ url, className = '', eager = false, onError }: { url?: string; className?: string; eager?: boolean; onError?: () => void }) {
   const src = localImage(url)
   return <div className={`art-layer ${className}`} aria-hidden="true">
-    {src && <img key={src} src={src} alt="" decoding="async" loading={eager ? 'eager' : 'lazy'} fetchPriority={eager ? 'high' : undefined} onError={(event) => { event.currentTarget.hidden = true; onError?.() }} />}
+    {src && <Picture key={src} src={src} eager={eager} onError={onError} />}
   </div>
 }
 
@@ -68,10 +87,12 @@ export function WorkCard({ work, shape, scope, gallery = false, seriesCount = 1,
   // Landscape cards always had a type slot; posters show one only for a chosen platform.
   const typeSlot = shape === 'landscape' || platform !== null
   const typeLabel = work.type === 'movie' || work.type === 'tv' ? 'OTT' : workLabels[work.type]
+  // Only the pressed card grows into its page. With a name on each, every card is drawn on its own, over the tab bar.
+  const pressed = useRouterState({ select: (state) => state.location.state.artwork === name })
   return <Link to="/works/$id" params={{ id: work.id }} state={{ artwork: name, fromApp: true }}
     className={`work-card card-${shape}${gallery ? ' gallery-card' : ''}${grouped ? ' is-series' : ''}`} aria-label={displayTitle}
     aria-description={[grouped ? `시리즈 ${seriesCount}편` : '', meta, platform, rating ? `별점 ${(rating / 2).toFixed(1)}점` : ''].filter(Boolean).join(' · ') || undefined}>
-    <Artwork work={work} shape={shape} name={name}>
+    <Artwork work={work} shape={shape} name={pressed ? name : undefined}>
       <div className="card-overlay" aria-hidden="true">
         {typeSlot && <span className="overlay-type" data-platform={platform ? '' : undefined}>
           {platform ? <PlatformName platform={platform} /> : typeLabel}

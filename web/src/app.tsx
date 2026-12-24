@@ -490,7 +490,13 @@ const loginRoute = createRoute({
 const routeTree = rootRoute.addChildren([homeRoute, libraryRoute, workRoute, catalogRoute, statsRoute, curatorRoute, backupRoute, settingsRoute, loginRoute])
 
 export function makeRouter(history?: RouterHistory) {
-  return createRouter({ routeTree, history, scrollRestoration: true, defaultViewTransition: true })
+  const router = createRouter({ routeTree, history, scrollRestoration: true, defaultViewTransition: true })
+  // Going back shows the page at once. A swipe has animated it already, and fading in a page the person
+  // has just left only makes it flicker.
+  router.history.subscribe(({ action }) => {
+    if (action.type !== 'PUSH' && action.type !== 'REPLACE') router.shouldViewTransition = false
+  })
+  return router
 }
 
 declare module '@tanstack/react-router' {

@@ -478,6 +478,49 @@ describe('보관함 탐색', () => {
     expect(scrollTo).toHaveBeenLastCalledWith(expect.objectContaining({ top: 3000 }))
   })
 
+  it('작품을 열 때는 누른 카드만 이어서 커지고, 뒤로 가면 전환 없이 바로 바뀐다', async () => {
+    const { user } = open('/library')
+    await screen.findByRole('link', { name: '듄: 파트 2' })
+    const named = () => [...document.querySelectorAll<HTMLElement>('.artwork')].map((art) => art.style.viewTransitionName).filter(Boolean)
+    const captured: string[][] = []
+    // Like the browser: the old page is captured a moment later, then the update runs.
+    const start = vi.fn((update: () => Promise<void>) => ({
+      updateCallbackDone: new Promise((next) => setTimeout(next, 0)).then(async () => {
+        captured.push(named())
+        await update()
+        captured.push(named())
+      }),
+    }))
+    Object.defineProperty(document, 'startViewTransition', { configurable: true, value: start })
+    try {
+      await user.click(screen.getByRole('link', { name: '듄: 파트 2' }))
+      await screen.findByRole('heading', { name: '듄: 파트 2', level: 1 })
+      await waitFor(() => expect(captured).toEqual([['art-grid-all-dune-2'], ['art-grid-all-dune-2']]))
+      await user.click(screen.getByRole('button', { name: '뒤로' }))
+      await screen.findByRole('heading', { name: '보관함' })
+      expect(start).toHaveBeenCalledTimes(1)
+      expect(named()).toEqual([])
+      // Links keep the transition after going back.
+      await user.click(screen.getByRole('link', { name: '소년이 온다' }))
+      await screen.findByRole('heading', { name: '소년이 온다', level: 1 })
+      expect(start).toHaveBeenCalledTimes(2)
+    } finally {
+      Reflect.deleteProperty(document, 'startViewTransition')
+    }
+  })
+
+  it('이미 본 그림은 돌아온 목록에서 카드와 함께 그린다', async () => {
+    const { user, container } = open('/library')
+    await screen.findByRole('link', { name: '듄: 파트 2' })
+    const picture = () => container.querySelector<HTMLImageElement>('.work-card img[src="/art/dune.svg"]')
+    expect(picture()?.getAttribute('decoding')).toBe('async')
+    fireEvent.load(picture() as HTMLImageElement)
+    await user.click(screen.getByRole('link', { name: '듄: 파트 2' }))
+    await user.click(await screen.findByRole('button', { name: '뒤로' }))
+    await screen.findByRole('heading', { name: '보관함' })
+    expect(picture()?.getAttribute('decoding')).toBe('sync')
+  })
+
   it('다른 화면에서 바뀐 작품을 보던 묶음을 유지한 채 반영한다', async () => {
     works = many(130)
     const { user, container, client } = open('/library')
