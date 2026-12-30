@@ -331,16 +331,23 @@ func (r *Registrar) resolve(ctx context.Context, req RegisterRequest) (catalog.M
 		}
 	}
 	switch {
-	case err == nil && meta.SourceID == req.SourceID && strings.TrimSpace(meta.Title) != "":
-		return meta, nil
-	case err == nil:
+	case err != nil:
+		return meta, providerErr(err)
+	case meta.SourceID != req.SourceID || strings.TrimSpace(meta.Title) == "":
 		return meta, fmt.Errorf("%w: provider returned a different item", ErrProviderFailed)
+	}
+	return meta, nil
+}
+
+// providerErr turns a provider client's failure into the error the API answers with.
+func providerErr(err error) error {
+	switch {
 	case errors.Is(err, catalog.ErrNotConfigured):
-		return meta, ErrProviderMissing
+		return ErrProviderMissing
 	case errors.Is(err, catalog.ErrNotFound), errors.Is(err, catalog.ErrInvalidInput):
-		return meta, ErrProviderNotFound
+		return ErrProviderNotFound
 	default:
-		return meta, fmt.Errorf("%w: %w", ErrProviderFailed, err)
+		return fmt.Errorf("%w: %w", ErrProviderFailed, err)
 	}
 }
 

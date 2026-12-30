@@ -23,7 +23,7 @@ import (
 
 type searchInput struct {
 	Q     string   `query:"q" required:"true" minLength:"1" maxLength:"200" doc:"Text, or a YouTube video URL (resolves that video only)."`
-	Types []string `query:"types" enum:"movie,tv,book" doc:"Text-search types, comma separated. Default movie,tv,book."`
+	Types []string `query:"types" enum:"movie,tv,book,person" doc:"Text-search types, comma separated. Default all."`
 }
 
 type searchOutput struct{ Body library.SearchResult }
@@ -35,6 +35,15 @@ type catalogDetailInput struct {
 }
 
 type catalogDetailOutput struct{ Body library.CatalogDetail }
+
+type personInput struct {
+	Type string `query:"type" required:"true" enum:"screen,book" doc:"screen: movies and TV. book: books by an author."`
+	Name string `query:"name" required:"true" minLength:"1" maxLength:"200"`
+	ID   string `query:"id" pattern:"^[0-9]{0,18}$" doc:"TMDB person ID from a search result."`
+	Work string `query:"work" pattern:"^((movie|tv):[0-9]{1,18}(-s[0-9]{1,4})?)?$" doc:"Without an id: the TMDB work that lists the name, as type:sourceId. It tells people of the same name apart."`
+}
+
+type personOutput struct{ Body library.PersonWorks }
 
 type seriesOutput struct{ Body library.SeriesResult }
 
@@ -157,7 +166,7 @@ func registerMedia(api huma.API, conn *sql.DB, opts Options) {
 		return &searchOutput{Body: res}, nil
 	}, func(op *huma.Operation) {
 		op.OperationID = "search"
-		op.Description = "Searches providers in parallel with a 3s limit each. Providers that fail or have no key are listed in failures; the rest still return items."
+		op.Description = "Searches providers in parallel with a 3s limit each. Providers that fail or have no key are listed in failures; the rest still return items. people are directors, writers, actors and authors of that name; list their works with catalog-person."
 	})
 
 	huma.Get(api, "/api/catalog/detail", func(ctx context.Context, in *catalogDetailInput) (*catalogDetailOutput, error) {
@@ -170,6 +179,18 @@ func registerMedia(api huma.API, conn *sql.DB, opts Options) {
 		op.OperationID = "catalog-detail"
 		op.Description = "Reads a stored detail if one exists (even if removed), otherwise reads provider metadata without adding a work."
 		op.Errors = []int{400, 404, 422, 502, 503}
+	})
+
+	huma.Get(api, "/api/catalog/person", func(ctx context.Context, in *personInput) (*personOutput, error) {
+		res, err := library.ListPersonWorks(ctx, queries, m.providers, library.PersonRef{Type: in.Type, Name: in.Name, ID: in.ID, Work: in.Work})
+		if err != nil {
+			return nil, registerError(err)
+		}
+		return &personOutput{Body: res}, nil
+	}, func(op *huma.Operation) {
+		op.OperationID = "catalog-person"
+		op.Description = "Lists what a director, writer, actor or author made or appeared in, best known first, with workId on works in the library (for a TV show, the season added last). TV guest spots of one or two episodes are left out. Nobody found is an empty list, not an error."
+		op.Errors = []int{404, 422, 500, 502, 503}
 	})
 
 	huma.Get(api, "/api/catalog/series", func(ctx context.Context, in *catalogDetailInput) (*seriesOutput, error) {

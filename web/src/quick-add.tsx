@@ -3,16 +3,18 @@ import { Link, useNavigate } from '@tanstack/react-router'
 import { Command } from 'cmdk'
 import { ChevronDown, Layers, PenLine, Plus, Search, Sparkles, X } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { KeyboardEvent, PointerEvent, RefObject, SyntheticEvent } from 'react'
+import type { KeyboardEvent, SyntheticEvent } from 'react'
 import { flushSync } from 'react-dom'
 import { aiStatusQuery, ApiError, batchRegisterWorks, quickParse, registerWork, requestKey, searchQuery, undoRegistration, workQuery, worksQuery } from './api'
-import type { RegisterRequest, SearchFailure, SearchItem, Work } from './api'
+import type { PersonItem, RegisterRequest, SearchFailure, SearchItem, Work } from './api'
 import { ArtLayer } from './artwork'
 import { catalogPosterUrl, Thumb } from './catalog-preview'
 import { Stars } from './detail'
 import { statusLabel, workLabels } from './library'
 import type { WorkType } from './library'
 import { useMobile } from './mobile'
+import { lockBodyScroll, SheetGrip, useSheetViewport } from './modal'
+import { jobLabel, PersonPhoto, useOpenPerson } from './person'
 import { AIPreview, dated, draftTitle, itemMeta, looksLikeSentence, toDraft, typeOrder } from './quick-ai'
 import type { Draft } from './quick-ai'
 
@@ -47,6 +49,7 @@ type Toast =
   | { kind: 'message'; text: string; error?: boolean }
 
 const itemValue = (item: SearchItem) => `${item.type}:${item.source}:${item.sourceId}`
+const personValue = (person: PersonItem) => `person:${person.type}:${person.id ?? person.name}`
 const manualValue = '__manual'
 const aiValue = '__ai'
 const moreValue = '__more'
@@ -59,97 +62,6 @@ function useDebounced(value: string, delay: number) {
     return () => window.clearTimeout(timer)
   }, [value, delay])
   return delay ? debounced : value
-}
-
-// Mobile sheet: a fixed height from the visible viewport. Only when the keyboard
-// or browser UI shrinks the visual viewport does it follow visualViewport, so the
-// sheet and its save controls stay above the keyboard; otherwise CSS (100dvh) rules.
-export function useSheetViewport(open: boolean, ref: RefObject<HTMLElement | null>) {
-  useEffect(() => {
-    const element = ref.current
-    const viewport = window.visualViewport
-    if (!open || !element || !viewport) return
-    const clear = () => {
-      element.style.removeProperty('--qa-vh')
-      element.style.removeProperty('--qa-bottom')
-    }
-    const update = () => {
-      const covered = Math.max(0, Math.round(window.innerHeight - viewport.height - viewport.offsetTop))
-      if (window.innerHeight - viewport.height < 1) {
-        clear()
-        return
-      }
-      element.style.setProperty('--qa-vh', `${Math.round(viewport.height)}px`)
-      element.style.setProperty('--qa-bottom', `${covered}px`)
-    }
-    update()
-    viewport.addEventListener('resize', update)
-    viewport.addEventListener('scroll', update)
-    return () => {
-      viewport.removeEventListener('resize', update)
-      viewport.removeEventListener('scroll', update)
-      clear()
-    }
-  }, [open, ref])
-}
-
-// The grip of the phone sheet. Pulled down far or fast enough it closes the sheet; let go sooner and it returns.
-function SheetGrip({ sheet, close }: { sheet: RefObject<HTMLElement | null>; close: () => void }) {
-  const start = useRef<{ y: number; time: number } | null>(null)
-  const release = async (event: PointerEvent<HTMLDivElement>, cancelled = false) => {
-    const from = start.current
-    const element = sheet.current
-    start.current = null
-    if (!from || !element) return
-    const pulled = Math.max(0, event.clientY - from.y)
-    const closes = !cancelled && (pulled > 96 || (pulled > 24 && pulled / Math.max(1, event.timeStamp - from.time) > 0.5))
-    const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    if (pulled && !calm && typeof element.animate === 'function') {
-      const move = element.animate([{ transform: `translateY(${pulled}px)` }, { transform: closes ? 'translateY(100%)' : 'none' }], { duration: 160, easing: 'ease-out' })
-      if (closes) await move.finished.catch(() => undefined)
-    }
-    element.style.removeProperty('transform')
-    if (closes) close()
-  }
-  return <div className="qa-grip" aria-hidden="true"
-    onPointerDown={(event) => {
-      if (event.button !== 0 || !event.isPrimary) return
-      event.currentTarget.setPointerCapture(event.pointerId)
-      start.current = { y: event.clientY, time: event.timeStamp }
-    }}
-    onPointerMove={(event) => {
-      if (start.current) sheet.current?.style.setProperty('transform', `translateY(${Math.max(0, event.clientY - start.current.y)}px)`)
-    }}
-    onPointerUp={(event) => void release(event)} onPointerCancel={(event) => void release(event, true)} />
-}
-
-const lockedProps = ['position', 'top', 'left', 'width', 'overflow', 'padding-right'] as const
-
-// iOS ignores overflow:hidden on body, so the page is pinned with position:fixed at its current
-// offset. Only the properties it touches are saved and restored, then the scroll position comes back.
-export function lockBodyScroll(): () => void {
-  const body = document.body
-  const x = window.scrollX
-  const y = window.scrollY
-  const saved = lockedProps.map((name) => [name, body.style.getPropertyValue(name), body.style.getPropertyPriority(name)] as const)
-  const scrollbar = window.innerWidth - document.documentElement.clientWidth
-  body.style.setProperty('position', 'fixed')
-  body.style.setProperty('top', `${-y}px`)
-  body.style.setProperty('left', `${-x}px`)
-  body.style.setProperty('width', '100%')
-  body.style.setProperty('overflow', 'hidden')
-  // Desktop scrollbars disappear with the fixed body; pad so the page behind doesn't shift.
-  if (scrollbar > 0) body.style.setProperty('padding-right', `${scrollbar}px`)
-  let done = false
-  return () => {
-    if (done) return
-    done = true
-    for (const [name, value, priority] of saved) {
-      if (value) body.style.setProperty(name, value, priority)
-      else body.style.removeProperty(name)
-    }
-    window.scrollTo({ left: x, top: y, behavior: 'instant' })
-  }
 }
 
 function today() {
@@ -169,6 +81,7 @@ function ResultRow({ item }: { item: SearchItem }) {
 export function QuickAdd() {
   const client = useQueryClient()
   const navigate = useNavigate()
+  const openPerson = useOpenPerson()
   const dialog = useRef<HTMLDialogElement>(null)
   const input = useRef<HTMLInputElement>(null)
   const stage = useRef<HTMLDivElement>(null)
@@ -233,6 +146,8 @@ export function QuickAdd() {
   const inTab = (item: SearchItem, which: Tab = activeTab) => which === 'all' || item.type === which
   // Filtered items are not rendered at all, so cmdk can never move to or Enter-select them.
   const visible = items.filter((item) => inTab(item))
+  // The tabs sort works by type; people only belong to 전체.
+  const people = trimmed && activeTab === 'all' ? result?.people ?? [] : []
   const hiddenCount = current && !showMore ? allItems.filter((item) => item.more && inTab(item)).length : 0
   // "AI로 해석" runs only when picked; typing never calls the model. Hidden when AI is off or its status fails.
   const aiStatus = useQuery({ ...aiStatusQuery, enabled: open, staleTime: 60_000 })
@@ -648,10 +563,21 @@ export function QuickAdd() {
   const pickedTitle = pick ? pick.kind === 'manual' ? pick.title : pick.item.title : ''
   const status = statusLabel(pickedType, rating ? 'done' : 'wishlist')
   const pickedValue = pick ? pick.kind === 'manual' ? manualValue : itemValue(pick.item) : undefined
+  const personRows = people.map(personValue)
+  const peopleFirst = result?.peopleFirst === true
   // Rows in screen order. When the highlighted row is gone (tab switch, results that turned
   // current while already on screen), the first row is highlighted instead, as cmdk does on mount.
-  const rows = [...(showAI ? [aiValue] : []), ...grouped.flatMap(([, list]) => list.map(itemValue)), ...(hiddenCount ? [moreValue] : []), ...(showManual ? [manualValue] : [])]
+  const rows = [...(showAI ? [aiValue] : []), ...(peopleFirst ? personRows : []), ...grouped.flatMap(([, list]) => list.map(itemValue)),
+    ...(peopleFirst ? [] : personRows), ...(hiddenCount ? [moreValue] : []), ...(showManual ? [manualValue] : [])]
   const selected = pickedValue ?? ((current || showAI) && !rows.includes(highlight) ? rows[0] ?? '' : highlight)
+  const peopleGroup = people.length > 0 && <Command.Group heading="인물" className={stale ? 'qa-stale' : undefined}>
+    {people.map((person) => <Command.Item key={personValue(person)} value={personValue(person)} disabled={stale} className="qa-item"
+      onSelect={() => { hide(); openPerson({ name: person.name, type: person.type, id: person.id }) }}>
+      <PersonPhoto url={person.previewUrl} />
+      <span className="qa-text"><b>{person.name}</b><span>{[jobLabel(person.type, person.role), person.knownFor.join(', ')].filter(Boolean).join(' · ')}</span></span>
+      <kbd className="qa-enter" aria-hidden="true">↵</kbd>
+    </Command.Item>)}
+  </Command.Group>
 
   return <>
     <dialog ref={dialog} className="quick-add" aria-label="작품 기록" onKeyDown={onDialogKey} onCancel={onCancel}
@@ -670,7 +596,7 @@ export function QuickAdd() {
           }}>
           <div className="qa-input">
             <Search size={18} aria-hidden="true" />
-            <Command.Input ref={input} value={term} placeholder="제목이나 유튜브 링크" aria-describedby="qa-hint"
+            <Command.Input ref={input} value={term} placeholder="제목, 감독·배우·저자, 유튜브 링크" aria-describedby="qa-hint"
               onValueChange={(value) => {
                 setTerm(value); setMoreFor(null); setTab('all')
                 if (pick) back()
@@ -706,14 +632,15 @@ export function QuickAdd() {
               <kbd className="qa-enter" aria-hidden="true">{aiLoading ? '…' : 'Tab'}</kbd>
             </Command.Item>}
             {aiFailed && <p className="qa-note qa-ai-note" role="status">{aiFailed.message}</p>}
-            {!trimmed && <p className="qa-note">OTT, 영화, 책을 한 번에 찾아요.</p>}
+            {!trimmed && <p className="qa-note">OTT, 영화, 책과 만든 사람을 한 번에 찾아요.</p>}
             {trimmed && stale && !searchFailed && <p className="qa-note" role="status">찾는 중…</p>}
             {searchFailed && <div className="qa-note qa-error"><p role="alert">검색하지 못했어요.</p>
               <button type="button" className="button" onClick={() => void search.refetch()}>다시 검색</button></div>}
-            {current && !allItems.length && <p className="qa-note">{result.mode === 'youtube' ? '영상을 찾지 못했어요.' : '검색 결과가 없어요.'}</p>}
-            {current && !visible.length && !!hiddenCount && <p className="qa-note">딱 맞는 결과가 없어요.</p>}
+            {current && !allItems.length && !people.length && <p className="qa-note">{result.mode === 'youtube' ? '영상을 찾지 못했어요.' : '검색 결과가 없어요.'}</p>}
+            {current && !visible.length && !!hiddenCount && !people.length && <p className="qa-note">딱 맞는 결과가 없어요.</p>}
             {current && !!allItems.length && activeTab !== 'all' && !visible.length && !hiddenCount &&
               <p className="qa-note">{tabLabels[activeTab]} 결과가 없어요.</p>}
+            {peopleFirst && peopleGroup}
             {grouped.map(([type, list]) => <Command.Group key={type} heading={workLabels[type]} className={stale ? 'qa-stale' : undefined}>
               {list.map((item) => <div key={itemValue(item)} className="qa-row">
                 <Command.Item value={itemValue(item)} disabled={stale} onSelect={() => choose(item)}
@@ -737,6 +664,7 @@ export function QuickAdd() {
                 </button>
               </div>}
             </Command.Group>)}
+            {!peopleFirst && peopleGroup}
             {!!hiddenCount && <Command.Item value={moreValue} onSelect={() => setMoreFor(trimmed)} className="qa-item qa-more">
               <span className="qa-thumb poster manual" aria-hidden="true"><ChevronDown size={16} /></span>
               <span className="qa-text"><b>결과 더 보기</b><span>{hiddenCount}개 더 있어요</span></span>

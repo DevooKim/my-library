@@ -301,6 +301,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/catalog/person": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get API catalog person
+         * @description Lists what a director, writer, actor or author made or appeared in, best known first, with workId on works in the library (for a TV show, the season added last). TV guest spots of one or two episodes are left out. Nobody found is an empty list, not an error.
+         */
+        get: operations["catalog-person"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/catalog/series": {
         parameters: {
             query?: never;
@@ -444,7 +464,7 @@ export interface paths {
         };
         /**
          * Get API search
-         * @description Searches providers in parallel with a 3s limit each. Providers that fail or have no key are listed in failures; the rest still return items.
+         * @description Searches providers in parallel with a 3s limit each. Providers that fail or have no key are listed in failures; the rest still return items. people are directors, writers, actors and authors of that name; list their works with catalog-person.
          */
         get: operations["search"];
         put?: never;
@@ -1372,6 +1392,75 @@ export interface components {
             /** @description Client retry key: repeating it never adds a second round. */
             requestId?: string;
         };
+        PersonItem: {
+            /** @description TMDB person ID. Authors have none and go by name. */
+            id?: string;
+            /** @description Up to three titles. */
+            knownFor: string[];
+            name: string;
+            previewUrl?: string;
+            /**
+             * @description What they are known for on screen.
+             * @enum {string}
+             */
+            role?: "director" | "creator" | "writer" | "cast";
+            /**
+             * @description screen: credited on movies and TV (TMDB). book: author of books.
+             * @enum {string}
+             */
+            type: "screen" | "book";
+        };
+        PersonWork: {
+            creators: string[];
+            /** @description Shortened to 300 characters in search results. */
+            description?: string;
+            /** Format: int64 */
+            durationSec?: number;
+            /** Format: int64 */
+            episodeCount?: number;
+            /** Format: int64 */
+            episodeRuntime?: number;
+            /** @description Hidden until the user asks for more results: less relevant, over the per-type limit, or an extra season. */
+            more: boolean;
+            originalTitle?: string;
+            /** Format: int64 */
+            pageCount?: number;
+            /** @description Remote provider image on an allowlisted HTTPS CDN, for search previews only. Library artwork is served from /api/images after registration. */
+            previewUrl?: string;
+            /** Format: date */
+            releaseDate?: string;
+            /**
+             * @description The most telling thing they did in it.
+             * @enum {string}
+             */
+            role: "director" | "creator" | "writer" | "cast";
+            /** Format: int64 */
+            runtimeMin?: number;
+            /** @enum {string} */
+            source: "tmdb" | "youtube" | "kakao" | "naver";
+            /** @description Provider ID: TMDB number (TV seasons as <series>-s<season>), YouTube video ID, or ISBN. */
+            sourceId: string;
+            title: string;
+            /** @enum {string} */
+            type: "movie" | "tv" | "youtube" | "book";
+            /** @description Set when this item is already in the library. */
+            workId?: string;
+        };
+        PersonWorks: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/PersonWorks.json
+             */
+            readonly $schema?: string;
+            items: components["schemas"]["PersonWork"][];
+            /** @description There are more than are listed. */
+            more: boolean;
+            name: string;
+            previewUrl?: string;
+            /** @enum {string} */
+            role?: "director" | "creator" | "writer" | "cast";
+        };
         Platform: {
             key: string;
             logoUrl?: string;
@@ -1758,6 +1847,10 @@ export interface components {
             items: components["schemas"]["SearchItem"][];
             /** @enum {string} */
             mode: "text" | "youtube";
+            /** @description Best match first. A failed lookup only leaves people out. */
+            people: components["schemas"]["PersonItem"][];
+            /** @description The query is the full name of someone well known: list people before items. */
+            peopleFirst: boolean;
         };
         SeriesGroupsOutputBody: {
             /**
@@ -2092,6 +2185,8 @@ export interface components {
             seriesTitle?: string;
             /** @enum {string} */
             source?: "tmdb" | "youtube" | "aladin" | "kakao" | "naver" | "manual";
+            /** @description Provider ID, as in search results. */
+            sourceId?: string;
             /** @description Provider page for the work, from server-side metadata. */
             sourceUrl?: string;
             /** Format: date */
@@ -2840,6 +2935,79 @@ export interface operations {
             };
         };
     };
+    "catalog-person": {
+        parameters: {
+            query: {
+                /** @description screen: movies and TV. book: books by an author. */
+                type: "screen" | "book";
+                name: string;
+                /** @description TMDB person ID from a search result. */
+                id?: string;
+                /** @description Without an id: the TMDB work that lists the name, as type:sourceId. It tells people of the same name apart. */
+                work?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonWorks"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "catalog-series": {
         parameters: {
             query: {
@@ -3155,8 +3323,8 @@ export interface operations {
             query: {
                 /** @description Text, or a YouTube video URL (resolves that video only). */
                 q: string;
-                /** @description Text-search types, comma separated. Default movie,tv,book. */
-                types?: ("movie" | "tv" | "book")[] | null;
+                /** @description Text-search types, comma separated. Default all. */
+                types?: ("movie" | "tv" | "book" | "person")[] | null;
             };
             header?: never;
             path?: never;

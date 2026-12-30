@@ -68,6 +68,11 @@ WHERE w.removed_at IS NULL AND w.type = 'tv' AND w.source = 'tmdb'
     AND (w.source_id = sqlc.arg(series_id) OR substr(w.source_id, 1, length(sqlc.arg(season_prefix))) = sqlc.arg(season_prefix))
 ORDER BY w.release_date IS NULL, w.release_date, w.source_id;
 
+-- name: ListTVSources :many
+-- Oldest first, so a map keyed by series ends with the season added last.
+SELECT id, source_id FROM works
+WHERE removed_at IS NULL AND source = 'tmdb' AND type = 'tv' ORDER BY created_at, id;
+
 -- name: InsertWork :execrows
 INSERT INTO works (
     id, type, source, source_id, title, original_title, creators, release_date, runtime_min,

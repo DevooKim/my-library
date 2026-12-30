@@ -685,6 +685,40 @@ func (q *Queries) ListTMDBBackfill(ctx context.Context) ([]ListTMDBBackfillRow, 
 	return items, nil
 }
 
+const listTVSources = `-- name: ListTVSources :many
+SELECT id, source_id FROM works
+WHERE removed_at IS NULL AND source = 'tmdb' AND type = 'tv' ORDER BY created_at, id
+`
+
+type ListTVSourcesRow struct {
+	ID       string
+	SourceID string
+}
+
+// Oldest first, so a map keyed by series ends with the season added last.
+func (q *Queries) ListTVSources(ctx context.Context) ([]ListTVSourcesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listTVSources)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListTVSourcesRow
+	for rows.Next() {
+		var i ListTVSourcesRow
+		if err := rows.Scan(&i.ID, &i.SourceID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listWatchProviders = `-- name: ListWatchProviders :many
 SELECT id, name, logo_source, logo_path, updated_at FROM watch_providers ORDER BY id
 `

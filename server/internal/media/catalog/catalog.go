@@ -59,6 +59,32 @@ type Metadata struct {
 // SearchResult uses the same shape as Metadata but may omit detail-only fields.
 type SearchResult = Metadata
 
+// What someone did in a work, or is known for.
+const (
+	RoleDirector = "director"
+	RoleCreator  = "creator" // of a TV show
+	RoleWriter   = "writer"
+	RoleCast     = "cast"
+)
+
+// Person is someone TMDB credits on movies and TV. Role is what they are known
+// for, or "" for other crew.
+type Person struct {
+	ID         string
+	Name       string
+	Role       string
+	PhotoURLs  []string
+	KnownFor   []string // titles
+	Popularity float64
+}
+
+// Credit is one work of a person and the most telling thing they did in it.
+type Credit struct {
+	Metadata
+	Role   string
+	AsSelf bool // a host or guest, not a part
+}
+
 // Date keeps the provider's calendar date without applying a timezone shift.
 func Date(value string) string {
 	day, _, _ := strings.Cut(value, "T")

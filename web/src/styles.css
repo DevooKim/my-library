@@ -258,6 +258,13 @@ dialog::backdrop { background: color-mix(in srgb, var(--bg) 75%, transparent); }
 .detail-art .artwork, .video-player { box-shadow: 0 14px 32px color-mix(in srgb, var(--bg) 70%, transparent); }
 .detail-heading { grid-area: heading; }
 .detail-meta { color: var(--soft); font-size: 15px; margin-top: 6px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.name-link { color: inherit; text-decoration: underline; text-decoration-color: var(--faint); text-underline-offset: 4px; }
+.name-link:hover { color: var(--amber); text-decoration-color: currentColor; }
+@media (pointer: coarse) {
+  /* Every line of names gets a fingertip of height; the lines then need no gap of their own. */
+  .name-link { display: inline-flex; align-items: center; min-height: 44px; }
+  .detail-meta:has(.name-link) { margin-top: 0; }
+}
 .detail-body { grid-area: body; max-width: 58ch; min-width: 0; }
 .detail-video .detail-inner { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'art' 'heading' 'body'; grid-template-rows: auto; }
 .detail-video .detail-art { width: min(100%, 720px); }
@@ -513,6 +520,31 @@ svg.platform-mark { width: 16px; height: 16px; background: none; }
 @keyframes qa-rise { from { opacity: 0; transform: translate(-50%, 8px); } }
 @keyframes qa-sheet { from { transform: translateY(24px); opacity: 0; } }
 
+/* Panels over the page: the works of a person. Phones get the same sheet as quick add. */
+.modal { width: min(720px, calc(100% - 32px)); max-width: none; max-height: min(780px, calc(100dvh - 64px)); padding: 0; overflow: hidden; box-shadow: 0 20px 60px color-mix(in srgb, var(--bg) 85%, transparent); }
+.modal[open] { display: flex; flex-direction: column; }
+.modal::backdrop { background: color-mix(in srgb, var(--bg) 70%, transparent); backdrop-filter: blur(3px); }
+.modal p { margin: 0; }
+.modal-head { flex: none; display: flex; align-items: center; gap: 14px; padding: 14px 10px 14px 20px; border-bottom: 1px solid var(--line); }
+.modal-head h2 { font-size: 22px; }
+.modal-close { flex: none; display: grid; place-items: center; width: 44px; height: 44px; margin-left: auto; border-radius: var(--r-control); color: var(--dim); }
+.modal-close:hover { color: var(--ink); }
+.modal-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 18px 20px 24px; scrollbar-width: thin; scrollbar-color: var(--line2) transparent; }
+.modal-head .qa-thumb { width: 44px; }
+.person-name { min-width: 0; }
+.person-name p { margin-top: 3px; color: var(--dim); font-size: 14px; }
+.person-section + .person-section, .person-section + .person-note { margin-top: 26px; }
+.person-section h3 { color: var(--soft); font-size: 15px; font-weight: 800; }
+.person-section h3 span { margin-left: 4px; color: var(--dim); font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.person-works { display: grid; grid-template-columns: repeat(auto-fill, minmax(98px, 1fr)); gap: 16px 12px; margin: 10px 0 0; padding: 0; list-style: none; }
+.person-works:has(.artwork.video) { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+.person-work { display: grid; gap: 2px; align-content: start; border-radius: var(--r-art); }
+.person-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin-top: 5px; font-size: 14px; font-weight: 700; line-height: 1.35; overflow-wrap: anywhere; }
+.person-work:hover .person-title { text-decoration: underline; text-underline-offset: 3px; }
+.person-meta { color: var(--dim); font-size: 13px; font-variant-numeric: tabular-nums; }
+.person-note { color: var(--dim); font-size: 14px; }
+.person-note button { min-height: 36px; padding-inline: 4px; color: var(--amber); text-decoration: underline; text-underline-offset: 3px; }
+
 .boot-message { padding: max(48px, calc(var(--safe-top) + 16px)) var(--gutter) 48px; color: var(--dim); text-align: center; }
 .login-page { min-height: 100dvh; display: grid; place-items: center; padding: max(24px, var(--safe-top)) max(var(--gutter), var(--safe-right)) max(24px, var(--safe-bottom)) max(var(--gutter), var(--safe-left)); outline: none; }
 .login-card { width: min(100%, 400px); display: grid; gap: 8px; padding: clamp(20px, 5vw, 32px); background: var(--s1); border: 1px solid var(--line2); border-radius: var(--r-panel); }
@@ -703,7 +735,7 @@ svg.platform-mark { width: 16px; height: 16px; background: none; }
      visualViewport only while the keyboard or browser UI covers part of the screen. */
   /* The top gap never goes under the status bar, even when the keyboard shrinks --qa-vh. The bottom
      inset is dropped while the keyboard already covers the home indicator. */
-  .quick-add { --qa-vh: 100dvh; --qa-bottom: 0px; inset: auto 0 var(--qa-bottom); width: 100%; box-sizing: border-box;
+  .quick-add, .modal { --qa-vh: 100dvh; --qa-bottom: 0px; inset: auto 0 var(--qa-bottom); margin: 0; width: 100%; box-sizing: border-box;
     height: calc(var(--qa-vh) - max(var(--safe-top) + 8px, clamp(8px, (var(--qa-vh) - 360px) / 4, 88px))); max-height: none;
     border-radius: var(--r-panel) var(--r-panel) 0 0; border-bottom: 0; padding: 0 var(--safe-right) max(0px, var(--safe-bottom) - var(--qa-bottom)) var(--safe-left); animation: qa-sheet 200ms ease-out; }
   .quick-add .qa-panel { overflow-y: auto; overscroll-behavior: contain; }
@@ -713,6 +745,10 @@ svg.platform-mark { width: 16px; height: 16px; background: none; }
   .qa-grip::before { content: ''; position: absolute; top: 8px; left: 50%; width: 36px; height: 4px; margin-left: -18px; border-radius: 4px; background: var(--line2); }
   .qa-close kbd { display: none; }
   .qa-close svg { display: block; }
+  .modal-head { padding: 8px 6px 12px 16px; }
+  .modal-body { padding: 16px 16px 24px; }
+  .person-works { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .person-works:has(.artwork.video) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .qa-keys, .qa-enter { display: none; }
   .qa-item { min-height: 72px; padding-block: 7px; font-size: 15px; }
   .qa-item .qa-thumb:not(.video) { width: 38px; }

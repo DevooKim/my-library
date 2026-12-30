@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 
 	"my-library/server/internal/media/catalog"
@@ -28,7 +29,18 @@ func (c *Kakao) Search(ctx context.Context, query string) ([]catalog.SearchResul
 	if err := checkQuery(query); err != nil {
 		return nil, err
 	}
-	return c.list(ctx, "title", query)
+	items, _, err := c.list(ctx, "title", query, maxResult)
+	return items, err
+}
+
+// ByAuthor lists up to 50 books by the people called name, best known first,
+// and whether Kakao has others. Books they translated are among them, so
+// callers check the creators.
+func (c *Kakao) ByAuthor(ctx context.Context, name string) (books []catalog.SearchResult, more bool, err error) {
+	if err := checkQuery(name); err != nil {
+		return nil, false, err
+	}
+	return c.list(ctx, "person", name, 50)
 }
 
 // Detail resolves an ISBN (the SourceID returned by Search).
@@ -36,34 +48,36 @@ func (c *Kakao) Detail(ctx context.Context, sourceID string) (catalog.Metadata, 
 	if !validISBN(sourceID) {
 		return catalog.Metadata{}, catalog.ErrInvalidInput
 	}
-	items, err := c.list(ctx, "isbn", sourceID)
+	items, _, err := c.list(ctx, "isbn", sourceID, maxResult)
 	if err != nil {
 		return catalog.Metadata{}, err
 	}
 	return detailFrom(items, sourceID)
 }
 
-func (c *Kakao) list(ctx context.Context, target, query string) ([]catalog.Metadata, error) {
+func (c *Kakao) list(ctx context.Context, target, query string, size int) (items []catalog.Metadata, more bool, err error) {
 	if c.key == "" {
-		return nil, catalog.ErrNotConfigured
+		return nil, false, catalog.ErrNotConfigured
 	}
-	var body struct{ Documents []kakaoDoc }
-	err := get(ctx, c.http, "Kakao", "https://dapi.kakao.com/v3/search/book",
-		url.Values{"query": {query}, "target": {target}, "size": {"20"}},
+	var body struct {
+		Meta struct {
+			IsEnd bool `json:"is_end"`
+		}
+		Documents []kakaoDoc
+	}
+	err = get(ctx, c.http, "Kakao", "https://dapi.kakao.com/v3/search/book",
+		url.Values{"query": {query}, "target": {target}, "size": {strconv.Itoa(size)}},
 		http.Header{"Authorization": {"KakaoAK " + c.key}}, &body)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	out := make([]catalog.Metadata, 0, len(body.Documents))
+	items = make([]catalog.Metadata, 0, len(body.Documents))
 	for _, d := range body.Documents {
 		if m := d.metadata(); m.Title != "" && m.SourceID != "" {
-			out = append(out, m)
-		}
-		if len(out) == maxResult {
-			break
+			items = append(items, m)
 		}
 	}
-	return out, nil
+	return items, !body.Meta.IsEnd, nil
 }
 
 func (d kakaoDoc) metadata() catalog.Metadata {

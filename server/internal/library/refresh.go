@@ -102,17 +102,12 @@ func (r *Refresher) fetch(ctx context.Context, kind, source, stored string) (cat
 		}
 	}
 	switch {
-	case err == nil && meta.SourceID == remote && strings.TrimSpace(meta.Title) != "":
-		return meta, nil
-	case err == nil:
+	case err != nil:
+		return meta, providerErr(err)
+	case meta.SourceID != remote || strings.TrimSpace(meta.Title) == "":
 		return meta, fmt.Errorf("%w: provider returned a different item", ErrProviderFailed)
-	case errors.Is(err, catalog.ErrNotConfigured):
-		return meta, ErrProviderMissing
-	case errors.Is(err, catalog.ErrNotFound), errors.Is(err, catalog.ErrInvalidInput):
-		return meta, ErrProviderNotFound
-	default:
-		return meta, fmt.Errorf("%w: %w", ErrProviderFailed, err)
 	}
+	return meta, nil
 }
 
 func pick[T comparable](old *T, fresh *T, name string, changed *[]string) *T {

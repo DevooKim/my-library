@@ -315,11 +315,11 @@ type searchCatalogInput struct {
 }
 
 func (t *mcpTools) searchCatalog(ctx context.Context, in searchCatalogInput) (any, error) {
-	query := url.Values{"q": {in.Query}}
-	if len(in.Types) > 0 {
-		query.Set("types", strings.Join(in.Types, ","))
+	types := in.Types
+	if len(types) == 0 {
+		types = library.SearchTypes // works only: no tool lists what a person made
 	}
-	data, err := t.call(ctx, http.MethodGet, "/api/search", query, nil)
+	data, err := t.call(ctx, http.MethodGet, "/api/search", url.Values{"q": {in.Query}, "types": {strings.Join(types, ",")}}, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -327,6 +327,8 @@ func (t *mcpTools) searchCatalog(ctx context.Context, in searchCatalogInput) (an
 	if err != nil {
 		return nil, err
 	}
+	delete(out, "people")
+	delete(out, "peopleFirst")
 	items, _ := out["items"].([]any)
 	for _, item := range items {
 		if m, ok := item.(map[string]any); ok {

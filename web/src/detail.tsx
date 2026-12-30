@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { Bookmark, Check, Layers, Pencil, Play, Plus, Star, Undo2, X } from 'lucide-react'
-import { useId, useLayoutEffect, useRef, useState } from 'react'
+import { Fragment, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { FormEvent, KeyboardEvent, PointerEvent, ReactNode } from 'react'
 import { addRound, batchRegisterWorks, catalogDetailQuery, catalogSeriesQuery, defaultSettings, deleteRound, deleteSeriesGroup, patchRound, registerWork, requestKey, roundsQuery, setSeriesGroup, settingsQuery, workQuery, workSeriesQuery, worksQuery } from './api'
 import type { Round, SearchItem, SeriesItem, SeriesResult, WatchProviders } from './api'
@@ -9,8 +9,9 @@ import { AISummaryBlock } from './ai-summary'
 import { ArtLayer, Artwork, artworkColor } from './artwork'
 import { catalogPosterUrl } from './catalog-preview'
 import { useEditWork } from './entry-saves'
-import { statusLabel, statuses, workLabels, youtubeMeta } from './library'
+import { duration, statusLabel, statuses, workLabels } from './library'
 import type { Status, Work, WorkType } from './library'
+import { useOpenPerson } from './person'
 import { PlatformMark, joinPlatforms, platformNames, splitPlatforms, usePlatforms } from './platforms'
 import { SelectBox } from './select-box'
 
@@ -337,9 +338,19 @@ function Rounds({ work }: { work: Work }) {
   </section>
 }
 
-type DetailWork = Pick<Work, 'type' | 'title' | 'originalTitle' | 'releaseDate' | 'creators' | 'cast' | 'genres'
+type DetailWork = Pick<Work, 'type' | 'source' | 'sourceId' | 'title' | 'originalTitle' | 'releaseDate' | 'creators' | 'cast' | 'genres'
   | 'description' | 'runtimeMin' | 'episodeCount' | 'episodeRuntime' | 'pageCount' | 'durationSec' | 'videoId'
   | 'posterUrl' | 'backdropUrl'> & { color?: string }
+
+// Each name opens the works of that person, or of that channel, over the page.
+function Names({ work, names }: { work: DetailWork; names: string[] }) {
+  const openPerson = useOpenPerson()
+  const type = work.type === 'book' || work.type === 'youtube' ? work.type : 'screen'
+  const credits = type === 'screen' && work.source === 'tmdb' && work.sourceId ? `${work.type}:${work.sourceId}` : undefined
+  return <>{names.map((name, index) => <Fragment key={index}>{index > 0 && ', '}
+    <button type="button" className="name-link" aria-haspopup="dialog" onClick={() => openPerson({ type, name, work: credits })}>{name}</button>
+  </Fragment>)}</>
+}
 
 function DetailLayout({ work, artwork, children, afterPlot }: {
   work: DetailWork; artwork?: string; children?: ReactNode; afterPlot?: ReactNode
@@ -348,12 +359,13 @@ function DetailLayout({ work, artwork, children, afterPlot }: {
   const video = work.type === 'youtube'
   const screenWork = work.type === 'movie' || work.type === 'tv'
   const videoId = work.videoId && /^[\w-]{11}$/.test(work.videoId) ? work.videoId : null
-  const creator = work.creators.join(', ')
   const minutes = work.runtimeMin
   const runtime = minutes ? [minutes >= 60 ? `${Math.floor(minutes / 60)}시간` : '', minutes % 60 ? `${minutes % 60}분` : ''].filter(Boolean).join(' ') : ''
-  const metadata = video
-    ? [youtubeMeta(work), work.releaseDate && displayDate(work.releaseDate)]
+  const metadata = (video
+    ? [work.durationSec && duration(work.durationSec), work.releaseDate && displayDate(work.releaseDate)]
     : [work.originalTitle, work.releaseDate?.slice(0, 4), runtime, work.episodeCount && `${work.episodeCount}회`, work.episodeRuntime && `회당 ${work.episodeRuntime}분`, work.pageCount && `${work.pageCount}쪽`]
+  ).filter(Boolean).join(' · ')
+  const creators = work.creators.length > 0 && <Names work={work} names={work.creators} />
   return <article className={`detail-page${video ? ' detail-video' : ''}`} style={artworkColor(work)}>
     <div className="detail-backdrop" aria-hidden="true"><ArtLayer url={work.backdropUrl || work.posterUrl} className="detail-blur" eager /></div>
     <div className="shell detail-inner">
@@ -369,9 +381,9 @@ function DetailLayout({ work, artwork, children, afterPlot }: {
       <div className="detail-heading">
         <p className="eyebrow">{workLabels[work.type]}</p>
         <h1>{work.title}</h1>
-        {metadata.some(Boolean) && <p className="detail-meta">{metadata.filter(Boolean).join(' · ')}</p>}
-        {!video && creator && <p className="detail-meta">{creator}</p>}
-        {screenWork && !!work.cast?.length && <p className="detail-meta detail-cast">출연 {work.cast.join(', ')}</p>}
+        {video ? <p className="detail-meta">{creators}{creators && metadata && ' · '}{metadata}</p>
+          : <>{metadata && <p className="detail-meta">{metadata}</p>}{creators && <p className="detail-meta">{creators}</p>}</>}
+        {screenWork && !!work.cast?.length && <p className="detail-meta">출연 <Names work={work} names={work.cast} /></p>}
       </div>
       <div className="detail-body">
         {children}

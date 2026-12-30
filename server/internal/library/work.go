@@ -39,6 +39,7 @@ type Work struct {
 	// ThumbHash is a standard-base64 placeholder for the stored artwork.
 	ThumbHash *string `json:"thumbhash,omitempty"`
 	Source    string  `json:"source,omitempty" enum:"tmdb,youtube,aladin,kakao,naver,manual"`
+	SourceID  string  `json:"sourceId,omitempty" doc:"Provider ID, as in search results."`
 	SourceURL *string `json:"sourceUrl,omitempty" doc:"Provider page for the work, from server-side metadata."`
 	Artwork
 	Removed    bool    `json:"removed,omitempty" doc:"Not in the library. Metadata and the prior record are retained for restoration."`
@@ -58,7 +59,8 @@ func FromRow(work db.Work, entry db.Entry) (Work, error) {
 		ID: work.ID, Type: work.Type, Title: work.Title, OriginalTitle: work.OriginalTitle,
 		ReleaseDate: work.ReleaseDate, RuntimeMin: work.RuntimeMin, EpisodeCount: work.EpisodeCount,
 		EpisodeRuntime: work.EpisodeRuntime, DurationSec: work.DurationSec, PageCount: work.PageCount,
-		Description: work.Description, Color: "#24242d", ThumbHash: work.Thumbhash, Source: work.Source, SourceURL: work.Url,
+		Description: work.Description, Color: "#24242d", ThumbHash: work.Thumbhash, Source: work.Source,
+		SourceID: providerSourceID(work.Type, work.Source, work.SourceID), SourceURL: work.Url,
 		Removed: work.RemovedAt != nil, Status: entry.Status, Rating: entry.Rating, Review: entry.Review, Platform: entry.Platform, StartedAt: entry.StartedAt,
 		FinishedAt: entry.FinishedAt, UpdatedAt: entry.UpdatedAt,
 	}
@@ -80,7 +82,7 @@ func FromRow(work db.Work, entry db.Entry) (Work, error) {
 		view.BackdropURL = u
 	}
 	if view.SeriesKey == nil && work.Source == catalog.TMDB && work.Type == catalog.TV {
-		if root, ok := tvSeriesRoot(providerSourceID(work.Type, work.Source, work.SourceID)); ok {
+		if root, ok := tvSeriesRoot(view.SourceID); ok {
 			key := "tv:" + root
 			view.SeriesKey = &key
 			title := work.Title

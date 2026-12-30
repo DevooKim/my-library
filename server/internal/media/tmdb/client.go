@@ -30,10 +30,14 @@ func New() *Client {
 	}}
 }
 
-type person struct{ Name, Job string }
+type person struct {
+	ID        int64
+	Name, Job string
+}
 
 // castMember is one credits.cast entry; Order is TMDB's billing order.
 type castMember struct {
+	ID    int64
 	Name  string
 	Order int64 `json:"order"`
 }

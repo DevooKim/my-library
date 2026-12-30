@@ -10,12 +10,16 @@ PATCH에는 `rating` (반 칸 단위 정수 1~10), `status` (`wishlist`, `in_pro
 
 # 검색·등록·이벤트 API (Step 3)
 
-- `GET /api/search?q=…&types=movie,tv,book` → `SearchResult {mode, items[], failures[]}`.
+- `GET /api/search?q=…&types=movie,tv,book,person` → `SearchResult {mode, items[], people?, peopleFirst?, failures[]}`.
   - 유형별 공급자를 병렬로 부르고 각각 3초 제한이다. 실패하거나 키가 없는 공급자는 `failures[{type, source, reason}]`(`not_configured`·`timeout`·`unavailable`·`not_found`)에만 남고 나머지 결과는 그대로 온다.
   - `items[]`는 유형별로 묶여 온다. 영화와 TV 중 더 맞는 작품이 있는 쪽이 먼저고 책은 마지막이다. 영화와 TV는 제목 일치에 TMDB 인기도와 평가 수를 더해 정렬하고, 기본으로 보여 줄 것이 아니면 `more: true`다.
   - `q`가 유튜브 영상 URL이면 `mode: "youtube"`로 그 영상 하나만 해석한다.
   - 책은 카카오가 주 공급자이고 실패하면 네이버로 넘어간다.
   - `items[]`: `type, source, sourceId`(TMDB 숫자, 영상 ID, ISBN), 제목·창작자·길이 등. `previewUrl`은 허용된 원격 CDN 이미지(검색 미리보기 전용), `workId`는 이미 등록된 작품일 때만 있다.
+  - `people[]`: 이름이 맞는 사람. `type: screen`은 TMDB 인물(`id`, `role`), `type: book`은 책 검색 결과에서 찾은 저자(ID 없음). `peopleFirst: true`면 작품보다 먼저 보여 줄 만큼 이름이 정확하다. `types`에 `person`이 없으면 오지 않는다.
+- `GET /api/catalog/person?type=screen|book&name=…` → `PersonWorks {name, role?, previewUrl?, items[], more}`. 그 사람의 작품과 맡은 일(`role`)이다.
+  - 영화·TV는 이름이 같은 사람이 있어 `work=movie:<id>|tv:<id>-s<n>`(그 이름이 나온 작품)이나 `id`(검색 결과의 인물 ID)를 함께 보내면 정확히 고른다. 둘 다 없으면 이름으로 찾는다.
+  - 책 저자는 이름으로만 찾는다(카카오에는 저자 ID가 없다). `more: true`면 다 보여 준 것이 아니다.
 - `POST /api/works` (`RegisterRequest`) → `RegisterResult {work, created, undoToken?}`.
   - 공급자 항목은 `{type, source, sourceId}`만 보낸다. 서버가 공급자에서 다시 받아 저장한다. 클라이언트가 보낸 메타데이터·URL·아트워크는 받지 않는다.
   - 수동 등록은 `source: "manual"`과 `manual: {title, …}`. 키가 없어도 된다. `sourceId`에 요청 ID를 넣으면 재시도해도 같은 작품을 돌려준다.

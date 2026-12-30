@@ -77,6 +77,9 @@ func (m matcher) score(text string) int {
 	return 0
 }
 
+// same reports whether text is the query, spacing and punctuation aside.
+func (m matcher) same(text string) bool { return m.score(text) == 3 }
+
 func all(tokens [][]rune, ok func([]rune) bool) bool {
 	for _, tok := range tokens {
 		if !ok(tok) {

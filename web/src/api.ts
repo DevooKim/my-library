@@ -83,6 +83,27 @@ export const catalogDetailQuery = (item: Pick<SearchItem, 'type' | 'source' | 's
   },
 })
 
+export type PersonItem = components['schemas']['PersonItem']
+export type PersonWorks = Omit<components['schemas']['PersonWorks'], '$schema'>
+export type PersonWork = components['schemas']['PersonWork']
+
+// Whose works to show. id is a TMDB person from a search; work is the TMDB item ("movie:496243") whose
+// page names the person, so that someone else of the same name is not shown. A YouTube channel has neither.
+export interface PersonRef { type: PersonItem['type'] | 'youtube'; name: string; id?: string; work?: string }
+
+// Part of 'search': what refetches search results after a record changes refetches this too.
+export const personQuery = ({ type, name, id, work }: PersonRef) => queryOptions({
+  queryKey: ['search', 'person', type, name, id, work],
+  staleTime: 5 * 60_000,
+  retry: false,
+  enabled: type !== 'youtube',
+  queryFn: async ({ signal }): Promise<PersonWorks> => {
+    const { data, response } = await api.GET('/api/catalog/person', { params: { query: { type: type === 'book' ? 'book' : 'screen', name, id, work } }, signal })
+    if (!data) throw new ApiError(response.status)
+    return data
+  },
+})
+
 export type SeriesItem = components['schemas']['SeriesItem']
 export type SeriesResult = Omit<components['schemas']['SeriesResult'], '$schema'>
 export type SetSeriesGroupRequest = Omit<components['schemas']['SetSeriesGroupRequest'], '$schema'>

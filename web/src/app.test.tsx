@@ -543,7 +543,7 @@ describe('주연 출연진', () => {
   it('상세에 출연진을 보여 주고, 새로 받기 버튼은 두지 않는다', async () => {
     works = [{ ...tmdbMovie, cast: ['티모시 샬라메', '젠데이아'] }]
     open('/works/dune-2')
-    expect(await screen.findByText('출연 티모시 샬라메, 젠데이아')).toBeTruthy()
+    expect((await screen.findByRole('button', { name: '젠데이아' })).closest('p')?.textContent).toBe('출연 티모시 샬라메, 젠데이아')
     expect(screen.queryByRole('button', { name: /출연진/ })).toBeNull()
   })
 
@@ -551,10 +551,10 @@ describe('주연 출연진', () => {
     works = [tmdbMovie]
     const { client } = open('/works/dune-2')
     await screen.findByRole('heading', { name: '듄: 파트 2' })
-    expect(screen.queryByText(/^출연 /)).toBeNull()
+    expect(screen.queryByText(/^출연/)).toBeNull()
     works = [{ ...tmdbMovie, cast: ['배우'] }]
     act(() => applyWorkEvent(client, { workId: 'dune-2', change: 'metadata' }))
-    expect(await screen.findByText('출연 배우')).toBeTruthy()
+    expect(await screen.findByRole('button', { name: '배우' })).toBeTruthy()
   })
 })
 

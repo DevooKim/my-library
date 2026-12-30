@@ -117,22 +117,25 @@ type SearchFailure struct {
 // SearchResult groups items by type (or holds one YouTube item). Of movie and
 // tv, the type with the better match comes first; books come last. Within a
 // type, default items come first in rank order, then items with more set.
+// People are directors, writers, actors and authors the query may name.
 type SearchResult struct {
-	Mode     string          `json:"mode" enum:"text,youtube"`
-	Items    []SearchItem    `json:"items" nullable:"false"`
-	Failures []SearchFailure `json:"failures" nullable:"false"`
+	Mode        string          `json:"mode" enum:"text,youtube"`
+	Items       []SearchItem    `json:"items" nullable:"false"`
+	People      []PersonItem    `json:"people" nullable:"false" doc:"Best match first. A failed lookup only leaves people out."`
+	PeopleFirst bool            `json:"peopleFirst" doc:"The query is the full name of someone well known: list people before items."`
+	Failures    []SearchFailure `json:"failures" nullable:"false"`
 }
 
-// SearchTypes are the text-search types. Without a match, results keep this order.
+// SearchTypes are the text-search types of works. Without a match, results keep this order.
 var SearchTypes = []string{catalog.Movie, catalog.TV, catalog.Book}
 
-// Search queries the selected types in parallel. A YouTube video URL resolves
-// that video instead. Provider failures are reported, never returned as errors;
-// only a database failure is.
+// Search queries the selected types in parallel, by default every type of work
+// and people. A YouTube video URL resolves that video instead. Provider
+// failures are reported, never returned as errors; only a database failure is.
 func Search(ctx context.Context, q *db.Queries, p Providers, query string, types []string) (SearchResult, error) {
 	query = strings.TrimSpace(query)
 	if id, err := youtube.ParseURL(query); err == nil {
-		res := SearchResult{Mode: "youtube", Items: []SearchItem{}, Failures: []SearchFailure{}}
+		res := SearchResult{Mode: "youtube", Items: []SearchItem{}, People: []PersonItem{}, Failures: []SearchFailure{}}
 		var m catalog.Metadata
 		if p.Video == nil {
 			err = catalog.ErrNotConfigured
@@ -149,10 +152,12 @@ func Search(ctx context.Context, q *db.Queries, p Providers, query string, types
 		return res, markExisting(ctx, q, res.Items)
 	}
 	if len(types) == 0 {
-		types = SearchTypes
+		types = append(slices.Clone(SearchTypes), personType)
 	}
 	type group struct {
 		items   []SearchItem
+		people  []PersonItem
+		first   bool
 		top     float64
 		failure *SearchFailure
 	}
@@ -160,6 +165,10 @@ func Search(ctx context.Context, q *db.Queries, p Providers, query string, types
 	var wg sync.WaitGroup
 	for i, kind := range types {
 		wg.Go(func() {
+			if kind == personType {
+				groups[i].people, groups[i].first = searchPeople(ctx, p, query)
+				return
+			}
 			items, top, source, err := searchType(ctx, p, kind, query)
 			if err != nil {
 				groups[i].failure = &SearchFailure{kind, source, failureReason(ctx, err)}
@@ -169,8 +178,10 @@ func Search(ctx context.Context, q *db.Queries, p Providers, query string, types
 		})
 	}
 	wg.Wait()
-	res := SearchResult{Mode: "text", Items: []SearchItem{}, Failures: []SearchFailure{}}
+	res := SearchResult{Mode: "text", Items: []SearchItem{}, People: []PersonItem{}, Failures: []SearchFailure{}}
 	for _, g := range groups {
+		res.People = append(res.People, g.people...)
+		res.PeopleFirst = res.PeopleFirst || g.first
 		if g.failure != nil {
 			res.Failures = append(res.Failures, *g.failure)
 		}

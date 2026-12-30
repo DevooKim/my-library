@@ -24,6 +24,7 @@ import { discardFailedSave, retryEntrySave, useEntrySaves } from './entry-saves'
 import { collectionLabels, filterWorks, groupWorks, libraryPageSize, statuses, useWork, useWorks } from './library'
 import type { Collection, GroupedWork, Sort, Status } from './library'
 import { useMobile } from './mobile'
+import { PersonView } from './person'
 
 // The "전체" layout (A/B) is an account setting now, not a URL value: an old ?layout=b link
 // would otherwise override what every device agreed on. Such links still open, as the setting says.
@@ -87,6 +88,7 @@ function AuthedShell() {
       <main id="content" className="app-main" tabIndex={-1}><Outlet /></main>
       {mobile && <TabBar />}
       <SaveFeedback />
+      <PersonView />
       <QuickAdd />
     </div>
 }
@@ -238,6 +240,14 @@ function writeVisible(key: string, count: number) {
   try { sessionStorage.setItem(visibleKey + key, String(count)) } catch { /* storage may be blocked */ }
 }
 
+// Follows the history entry without rendering the list again: the works of a person open over the
+// library as an entry of their own, and coming back to it must find as many works as before.
+function RememberVisible({ count }: { count: number }) {
+  const entry = useRouterState({ select: ({ location }) => location.state.__TSR_key ?? location.href })
+  useEffect(() => writeVisible(entry, count), [entry, count])
+  return null
+}
+
 // The router restores scroll once, right after render. A short page (data still loading, first batch
 // only) would clamp it, so keep re-applying the saved offset while the page grows, until the user scrolls.
 function useRestoreScroll(saved: number, hasMore: boolean, showMore: () => void) {
@@ -272,9 +282,8 @@ function useRestoreScroll(saved: number, hasMore: boolean, showMore: () => void)
 function LibraryResults({ items, rawCount, total, type, layout, signature, showCount, reset }: {
   items: GroupedWork[]; rawCount: number; total: number; type: Collection; layout: 'a' | 'b'; signature: string; showCount: boolean; reset: () => void;
 }) {
-  const router = useRouter()
-  const locationKey = () => router.latestLocation.state.__TSR_key ?? router.latestLocation.href
-  const [view, setView] = useState(() => ({ signature, count: readVisible(locationKey()) }))
+  const { latestLocation } = useRouter()
+  const [view, setView] = useState(() => ({ signature, count: readVisible(latestLocation.state.__TSR_key ?? latestLocation.href) }))
   const savedScroll = useElementScrollRestoration({ getElement: () => window })
   const [saved] = useState(savedScroll?.scrollY ?? 0)
   const count = view.signature === signature ? view.count : libraryPageSize
@@ -286,7 +295,6 @@ function LibraryResults({ items, rawCount, total, type, layout, signature, showC
     if (first.current) { first.current = false; return }
     window.scrollTo({ top: 0, behavior: 'instant' })
   }, [signature])
-  useEffect(() => writeVisible(locationKey(), count))
   useRestoreScroll(saved, hasMore, showMore)
   const sentinel = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -302,6 +310,7 @@ function LibraryResults({ items, rawCount, total, type, layout, signature, showC
     {total ? <button type="button" className="button" onClick={reset}>조건 지우기</button> : <AddButton className="button" />}</div>
   const groupedNote = items.length < rawCount ? ` (총 ${rawCount}편)` : ''
   return <>
+    <RememberVisible count={count} />
     {showCount && <p className="result-count" role="status">{items.length}개{hasMore ? ` 중 ${shown.length}개 표시` : ''}{groupedNote}</p>}
     {type === 'all' && layout === 'b' ? <GalleryWall items={shown} />
       : <div className={`work-grid grid-${shape}`} data-layout={type === 'all' ? 'a' : undefined}>
@@ -373,7 +382,7 @@ function Library() {
     <div className="library-toolbar">
       {searching && <div className="search-field">
         <Search size={18} aria-hidden="true" />
-        <input ref={searchInput} type="search" aria-label="보관함 검색" placeholder="제목, 만든 사람, 한줄평" value={draft} enterKeyHint="search"
+        <input ref={searchInput} type="search" aria-label="보관함 검색" placeholder="제목, 감독·배우·저자, 한줄평" value={draft} enterKeyHint="search"
           onChange={(event) => search(event.target.value)}
           onKeyDown={(event) => { if (event.key === 'Enter' && !event.nativeEvent.isComposing && mobile) event.currentTarget.blur() }}
           onCompositionStart={(event) => { composing.current = true; setComposition(event.currentTarget.value) }}

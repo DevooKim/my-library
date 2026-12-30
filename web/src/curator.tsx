@@ -10,7 +10,7 @@ import type { AIMessage, CurateResult, SearchItem, Work } from './api'
 import { ArtLayer, Artwork, artworkColor } from './artwork'
 import { DiscoverPoster } from './catalog-preview'
 import { duration, workLabels } from './library'
-import { lockBodyScroll } from './quick-add'
+import { lockBodyScroll } from './modal'
 
 type Kind = NonNullable<CurateResult['errorKind']>
 
