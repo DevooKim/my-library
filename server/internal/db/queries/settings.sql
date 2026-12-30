@@ -28,5 +28,14 @@ ON CONFLICT(series_key) DO UPDATE SET title = CASE WHEN excluded.title <> '' THE
 -- name: DeleteSeriesGroup :exec
 DELETE FROM series_groups WHERE series_key = ?;
 
+-- name: ClearManualSeries :many
+UPDATE works SET extra = json_remove(extra, '$.manualSeries')
+WHERE json_extract(extra, '$.manualSeries.key') = CAST(sqlc.arg(series_key) AS TEXT) RETURNING id;
+
+-- name: SetManualSeries :many
+UPDATE works SET extra = json_set(extra, '$.manualSeries',
+    json_object('key', CAST(sqlc.arg(series_key) AS TEXT), 'title', CAST(sqlc.arg(title) AS TEXT)))
+WHERE removed_at IS NULL AND id IN (sqlc.slice(ids)) RETURNING id;
+
 -- name: UpdateWorkExtra :exec
 UPDATE works SET extra = ?, updated_at = ? WHERE id = ?;

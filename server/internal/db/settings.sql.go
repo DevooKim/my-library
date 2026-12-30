@@ -7,7 +7,36 @@ package db
 
 import (
 	"context"
+	"strings"
 )
+
+const clearManualSeries = `-- name: ClearManualSeries :many
+UPDATE works SET extra = json_remove(extra, '$.manualSeries')
+WHERE json_extract(extra, '$.manualSeries.key') = CAST(?1 AS TEXT) RETURNING id
+`
+
+func (q *Queries) ClearManualSeries(ctx context.Context, seriesKey string) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, clearManualSeries, seriesKey)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
 
 const deleteSeriesGroup = `-- name: DeleteSeriesGroup :exec
 DELETE FROM series_groups WHERE series_key = ?
@@ -78,6 +107,53 @@ func (q *Queries) ListSeriesGroups(ctx context.Context) ([]string, error) {
 			return nil, err
 		}
 		items = append(items, series_key)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const setManualSeries = `-- name: SetManualSeries :many
+UPDATE works SET extra = json_set(extra, '$.manualSeries',
+    json_object('key', CAST(?1 AS TEXT), 'title', CAST(?2 AS TEXT)))
+WHERE removed_at IS NULL AND id IN (/*SLICE:ids*/?) RETURNING id
+`
+
+type SetManualSeriesParams struct {
+	SeriesKey string
+	Title     string
+	Ids       []string
+}
+
+func (q *Queries) SetManualSeries(ctx context.Context, arg SetManualSeriesParams) ([]string, error) {
+	query := setManualSeries
+	var queryParams []interface{}
+	queryParams = append(queryParams, arg.SeriesKey)
+	queryParams = append(queryParams, arg.Title)
+	if len(arg.Ids) > 0 {
+		for _, v := range arg.Ids {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:ids*/?", strings.Repeat(",?", len(arg.Ids))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err

@@ -485,7 +485,7 @@ export interface paths {
         get?: never;
         /**
          * Put API series groups
-         * @description Marks one series to be collapsed into a single card in home and library, backfilling series metadata on listed works.
+         * @description Marks one series to be collapsed into a single card in home and library, backfilling series metadata on listed works. A manual:<uuid> key makes or replaces a series put together by hand: workIds is all of its works, and a work leaves the manual series it was in.
          */
         put: operations["set-series-group"];
         post?: never;
@@ -507,7 +507,7 @@ export interface paths {
         post?: never;
         /**
          * Delete API series groups by series key
-         * @description Stops collapsing one series into a single card in home and library.
+         * @description Stops collapsing one series into a single card in home and library. A manual series is taken apart; its works go back to the series TMDB has for them, if any.
          */
         delete: operations["delete-series-group"];
         options?: never;
@@ -1908,8 +1908,11 @@ export interface components {
              * @example https://example.com/schemas/SetSeriesGroupRequest.json
              */
             readonly $schema?: string;
+            /** @description tv:<id> or collection:<id> for a TMDB series. manual:<uuid>, made by the client, for one put together by hand. */
             seriesKey: string;
+            /** @description Required for a manual series. */
             title?: string;
+            /** @description Manual series: all of its works, at least two in the library; the ones left out leave it. TMDB series: works to store the series on. */
             workIds?: string[];
         };
         Settings: {
@@ -2179,7 +2182,7 @@ export interface components {
             review: string | null;
             /** Format: int64 */
             runtimeMin?: number;
-            /** @description Series identifier shared by parts of a TV show (tv:<id>) or movie collection (collection:<id>). */
+            /** @description Series identifier shared by parts of a TV show (tv:<id>), of a movie collection (collection:<id>) or of a series put together by hand (manual:<uuid>). */
             seriesKey?: string;
             /** @description Display title of the series when grouped. */
             seriesTitle?: string;
@@ -2210,7 +2213,7 @@ export interface components {
              */
             aiStatus?: "queued" | "running" | "done" | "failed" | "skipped";
             /**
-             * @description membership: a record was removed from or restored to the library; refetch lists and detail. settings: account settings changed; workId is empty, refetch /api/settings. image: an artwork job finished; see imageKind and imageStatus. metadata: background TMDB data (cast, streaming providers) was stored; refetch the work. platforms: a streaming provider logo or the provider catalog was stored; workId is empty, refetch /api/platforms and open works. ai: the work's AI summary request changed state (see aiStatus); refetch /api/works/{id}/ai/summary.
+             * @description membership: a record was removed from or restored to the library; refetch lists and detail. settings: account settings changed; workId is empty, refetch /api/settings. image: an artwork job finished; see imageKind and imageStatus. metadata: background TMDB data (cast, streaming providers) or the series of the work was stored; refetch the work. platforms: a streaming provider logo or the provider catalog was stored; workId is empty, refetch /api/platforms and open works. ai: the work's AI summary request changed state (see aiStatus); refetch /api/works/{id}/ai/summary.
              * @enum {string}
              */
             change: "created" | "deleted" | "membership" | "image" | "metadata" | "platforms" | "settings" | "ai";

@@ -46,15 +46,19 @@ type SeriesResult struct {
 
 // SetSeriesGroupRequest opts one series into card grouping in home and library.
 type SetSeriesGroupRequest struct {
-	SeriesKey string   `json:"seriesKey" minLength:"1" maxLength:"64" pattern:"^(tv|collection):[0-9]{1,18}$"`
-	Title     string   `json:"title,omitempty" maxLength:"200"`
-	WorkIDs   []string `json:"workIds,omitempty" maxItems:"50" nullable:"false"`
+	SeriesKey string   `json:"seriesKey" minLength:"1" maxLength:"64" pattern:"^((tv|collection):[0-9]{1,18}|manual:[0-9a-f-]{32,36})$" doc:"tv:<id> or collection:<id> for a TMDB series. manual:<uuid>, made by the client, for one put together by hand."`
+	Title     string   `json:"title,omitempty" maxLength:"200" doc:"Required for a manual series."`
+	WorkIDs   []string `json:"workIds,omitempty" maxItems:"200" nullable:"false" doc:"Manual series: all of its works, at least two in the library; the ones left out leave it. TMDB series: works to store the series on."`
 }
 
-var validSeriesKey = regexp.MustCompile(`^(tv|collection):[0-9]{1,18}$`)
+// A series put together by hand. Its works keep the provider's series underneath (see FromRow).
+const manualSeriesPrefix = "manual:"
 
-// SetSeriesGroup enables grouping for one series and backfills seriesKey/seriesTitle
-// on any listed works that were registered before series metadata was stored.
+var validSeriesKey = regexp.MustCompile(`^((tv|collection):[0-9]{1,18}|manual:[0-9a-f-]{32,36})$`)
+
+// SetSeriesGroup enables grouping for one series. For a TMDB series it also stores the series on the
+// listed works that were registered before that was kept; for a manual one the list is the series.
+// It returns the grouped series and the works whose series changed.
 func SetSeriesGroup(ctx context.Context, conn *sql.DB, req SetSeriesGroupRequest) ([]string, []string, error) {
 	if !validSeriesKey.MatchString(req.SeriesKey) {
 		return nil, nil, fmt.Errorf("%w: invalid seriesKey", ErrInvalidSetting)
@@ -76,8 +80,49 @@ func SetSeriesGroup(ctx context.Context, conn *sql.DB, req SetSeriesGroupRequest
 		return nil, nil, fmt.Errorf("upsert series group: %w", err)
 	}
 
+	store := backfillSeries
+	if strings.HasPrefix(req.SeriesKey, manualSeriesPrefix) {
+		store = setManualSeries
+	}
+	updatedWorkIDs, err := store(ctx, q, req.SeriesKey, title, req.WorkIDs)
+	if err != nil {
+		return nil, nil, err
+	}
+	grouped, err := q.ListSeriesGroups(ctx)
+	if err != nil {
+		return nil, nil, fmt.Errorf("list series groups: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, nil, fmt.Errorf("commit series group: %w", err)
+	}
+	if grouped == nil {
+		grouped = []string{}
+	}
+	return grouped, updatedWorkIDs, nil
+}
+
+// setManualSeries makes ids the works of a series put together by hand. A work is in one of these at
+// a time, so it leaves the one it was in.
+func setManualSeries(ctx context.Context, q *db.Queries, seriesKey, title string, ids []string) ([]string, error) {
+	changed, err := q.ClearManualSeries(ctx, seriesKey)
+	if err != nil {
+		return nil, fmt.Errorf("clear manual series: %w", err)
+	}
+	joined, err := q.SetManualSeries(ctx, db.SetManualSeriesParams{SeriesKey: seriesKey, Title: title, Ids: ids})
+	if err != nil {
+		return nil, fmt.Errorf("set manual series: %w", err)
+	}
+	if title == "" || len(joined) < 2 {
+		return nil, fmt.Errorf("%w: a manual series needs a title and two works", ErrInvalidSetting)
+	}
+	changed = append(changed, joined...)
+	slices.Sort(changed)
+	return slices.Compact(changed), nil
+}
+
+func backfillSeries(ctx context.Context, q *db.Queries, seriesKey, title string, ids []string) ([]string, error) {
 	var updatedWorkIDs []string
-	for _, wid := range req.WorkIDs {
+	for _, wid := range ids {
 		row, err := q.GetWork(ctx, wid)
 		if err != nil {
 			continue
@@ -87,8 +132,8 @@ func SetSeriesGroup(ctx context.Context, conn *sql.DB, req SetSeriesGroupRequest
 			raw = map[string]any{}
 		}
 		changed := false
-		if cur, _ := raw["seriesKey"].(string); cur != req.SeriesKey {
-			raw["seriesKey"] = req.SeriesKey
+		if cur, _ := raw["seriesKey"].(string); cur != seriesKey {
+			raw["seriesKey"] = seriesKey
 			changed = true
 		}
 		if title != "" {
@@ -106,44 +151,46 @@ func SetSeriesGroup(ctx context.Context, conn *sql.DB, req SetSeriesGroupRequest
 		}
 		if err := q.UpdateWorkExtra(ctx, db.UpdateWorkExtraParams{
 			Extra:     string(encoded),
-			UpdatedAt: stamp,
+			UpdatedAt: time.Now().UTC().Format(db.TimestampLayout),
 			ID:        wid,
 		}); err != nil {
-			return nil, nil, fmt.Errorf("backfill work series metadata: %w", err)
+			return nil, fmt.Errorf("backfill work series metadata: %w", err)
 		}
 		updatedWorkIDs = append(updatedWorkIDs, wid)
 	}
+	return updatedWorkIDs, nil
+}
 
+// DeleteSeriesGroup disables grouping for one series, and takes a manual one apart. It returns the
+// series still grouped and the works whose series changed.
+func DeleteSeriesGroup(ctx context.Context, conn *sql.DB, seriesKey string) ([]string, []string, error) {
+	if !validSeriesKey.MatchString(seriesKey) {
+		return nil, nil, fmt.Errorf("%w: invalid seriesKey", ErrInvalidSetting)
+	}
+	tx, err := conn.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, nil, fmt.Errorf("begin delete series group: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	q := db.New(tx)
+	if err := q.DeleteSeriesGroup(ctx, seriesKey); err != nil {
+		return nil, nil, fmt.Errorf("delete series group: %w", err)
+	}
+	changed, err := q.ClearManualSeries(ctx, seriesKey) // no work has the key of a TMDB series here
+	if err != nil {
+		return nil, nil, fmt.Errorf("clear manual series: %w", err)
+	}
 	grouped, err := q.ListSeriesGroups(ctx)
 	if err != nil {
 		return nil, nil, fmt.Errorf("list series groups: %w", err)
 	}
 	if err := tx.Commit(); err != nil {
-		return nil, nil, fmt.Errorf("commit series group: %w", err)
+		return nil, nil, fmt.Errorf("commit delete series group: %w", err)
 	}
 	if grouped == nil {
 		grouped = []string{}
 	}
-	return grouped, updatedWorkIDs, nil
-}
-
-// DeleteSeriesGroup disables grouping for one series.
-func DeleteSeriesGroup(ctx context.Context, conn *sql.DB, seriesKey string) ([]string, error) {
-	if !validSeriesKey.MatchString(seriesKey) {
-		return nil, fmt.Errorf("%w: invalid seriesKey", ErrInvalidSetting)
-	}
-	q := db.New(conn)
-	if err := q.DeleteSeriesGroup(ctx, seriesKey); err != nil {
-		return nil, fmt.Errorf("delete series group: %w", err)
-	}
-	grouped, err := q.ListSeriesGroups(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("list series groups: %w", err)
-	}
-	if grouped == nil {
-		grouped = []string{}
-	}
-	return grouped, nil
+	return grouped, changed, nil
 }
 
 // BatchRegisterItem identifies one provider work to register in a batch.

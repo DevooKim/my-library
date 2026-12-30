@@ -17,7 +17,7 @@ type Artwork struct {
 	BackdropURL *string  `json:"backdropUrl,omitempty"`
 	VideoID     *string  `json:"videoId,omitempty"`
 	Cast        []string `json:"cast,omitempty" nullable:"false" doc:"Billed cast in order, up to 5 (TMDB movies and TV)."`
-	SeriesKey   *string  `json:"seriesKey,omitempty" doc:"Series identifier shared by parts of a TV show (tv:<id>) or movie collection (collection:<id>)."`
+	SeriesKey   *string  `json:"seriesKey,omitempty" doc:"Series identifier shared by parts of a TV show (tv:<id>), of a movie collection (collection:<id>) or of a series put together by hand (manual:<uuid>)."`
 	SeriesTitle *string  `json:"seriesTitle,omitempty" doc:"Display title of the series when grouped."`
 }
 
@@ -71,8 +71,17 @@ func FromRow(work db.Work, entry db.Entry) (Work, error) {
 		return Work{}, fmt.Errorf("decode creators: %w", err)
 	}
 	// Reserved "_image*" keys from the job queue are not part of Artwork, so they stay hidden.
-	if err := json.Unmarshal([]byte(work.Extra), &view.Artwork); err != nil {
+	var extra struct {
+		Artwork
+		ManualSeries *struct{ Key, Title string } `json:"manualSeries"`
+	}
+	if err := json.Unmarshal([]byte(work.Extra), &extra); err != nil {
 		return Work{}, fmt.Errorf("decode artwork: %w", err)
+	}
+	view.Artwork = extra.Artwork
+	// The user's own series wins over the provider's, which is kept for when it is taken apart.
+	if manual := extra.ManualSeries; manual != nil {
+		view.SeriesKey, view.SeriesTitle = &manual.Key, &manual.Title
 	}
 	// Stored artwork wins over bundled fixture paths.
 	if u := ImageURL(work.PosterPath); u != nil {

@@ -27,6 +27,10 @@ PATCH에는 `rating` (반 칸 단위 정수 1~10), `status` (`wishlist`, `in_pro
   - 새 작품은 201과 `undoToken`. 이미 있으면 200, `created: false`, 기존 기록은 바꾸지 않는다. 카카오·네이버는 같은 ISBN이면 같은 책으로 본다.
   - 오류: 키 없는 공급자 503, 공급자에 없는 항목 404, 공급자 장애 502, 형식 오류 422.
   - DB의 TMDB `source_id`는 `movie:<id>`/`tv:<id>`다. API의 `sourceId`는 숫자 그대로다.
+- `PUT /api/series/groups` `{seriesKey, title, workIds}` → `{groupedSeries}`. 그 시리즈를 홈과 보관함에서 카드 하나로 묶는다. `DELETE /api/series/groups/{seriesKey}`는 푼다.
+  - `tv:<id>`·`collection:<id>`는 TMDB 시리즈다. `workIds`는 시리즈 정보가 없던 작품을 채우는 데만 쓴다.
+  - `manual:<uuid>`는 직접 묶은 시리즈다. 키는 클라이언트가 만든다. `workIds`가 구성 전체라서 빠진 작품은 묶음에서 나간다. 이름과 보관함에 있는 작품 두 편 이상이 필요하다(아니면 422).
+  - 직접 묶은 시리즈는 `works.extra.manualSeries`에 따로 저장한다. `Work.seriesKey`·`seriesTitle`에는 이것이 먼저 나오고, 풀면 TMDB 시리즈가 다시 나온다. 메타데이터를 새로 받아도 남는다.
 - `POST /api/works/{id}/undo-registration` `{undoToken}` → 204. 등록 응답의 토큰으로 10분 안에, 기록을 고치기 전에만 지운다. 아니면 409. 서버를 재시작하면 토큰이 무효가 된다. 저장된 이미지 파일은 내용 주소라 지우지 않는다.
 - `GET /api/events` (SSE). 이벤트 이름은 `work`, 데이터는 `WorkEvent {workId, change, imageKind?, imageStatus?}`.
   - `change`: `created`·`deleted`·`image`. `imageStatus: done`이면 DB가 이미 갱신된 상태다.

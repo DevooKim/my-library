@@ -230,19 +230,20 @@ func registerMedia(api huma.API, conn *sql.DB, opts Options) {
 		}
 		m.hub.Publish(WorkEvent{Change: "settings"})
 		for _, wid := range updated {
-			m.hub.Publish(WorkEvent{WorkID: wid, Change: "updated"})
+			m.hub.Publish(WorkEvent{WorkID: wid, Change: "metadata"})
 		}
 		out := &seriesGroupsOutput{}
 		out.Body.GroupedSeries = grouped
 		return out, nil
 	}, func(op *huma.Operation) {
 		op.OperationID = "set-series-group"
-		op.Description = "Marks one series to be collapsed into a single card in home and library, backfilling series metadata on listed works."
+		op.Description = "Marks one series to be collapsed into a single card in home and library, backfilling series metadata on listed works. " +
+			"A manual:<uuid> key makes or replaces a series put together by hand: workIds is all of its works, and a work leaves the manual series it was in."
 		op.Errors = []int{400, 422, 500}
 	})
 
 	huma.Delete(api, "/api/series/groups/{seriesKey}", func(ctx context.Context, in *seriesKeyPathInput) (*seriesGroupsOutput, error) {
-		grouped, err := library.DeleteSeriesGroup(ctx, conn, in.SeriesKey)
+		grouped, updated, err := library.DeleteSeriesGroup(ctx, conn, in.SeriesKey)
 		if errors.Is(err, library.ErrInvalidSetting) {
 			return nil, huma.Error422UnprocessableEntity("시리즈 정보가 올바르지 않아요.")
 		}
@@ -250,12 +251,15 @@ func registerMedia(api huma.API, conn *sql.DB, opts Options) {
 			return nil, libraryError(err)
 		}
 		m.hub.Publish(WorkEvent{Change: "settings"})
+		for _, wid := range updated {
+			m.hub.Publish(WorkEvent{WorkID: wid, Change: "metadata"})
+		}
 		out := &seriesGroupsOutput{}
 		out.Body.GroupedSeries = grouped
 		return out, nil
 	}, func(op *huma.Operation) {
 		op.OperationID = "delete-series-group"
-		op.Description = "Stops collapsing one series into a single card in home and library."
+		op.Description = "Stops collapsing one series into a single card in home and library. A manual series is taken apart; its works go back to the series TMDB has for them, if any."
 		op.Errors = []int{422, 500}
 	})
 

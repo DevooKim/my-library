@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"path/filepath"
+	"strings"
 	"testing"
 	"testing/fstest"
 
@@ -165,6 +166,100 @@ func TestSeriesAndBatchRegisterAPI(t *testing.T) {
 	if len(grp.GroupedSeries) != 0 {
 		t.Fatalf("after delete grouped = %+v", grp)
 	}
+}
+
+func TestManualSeriesAPI(t *testing.T) {
+	movie := func(id, title string) catalog.Metadata {
+		return catalog.Metadata{Type: catalog.Movie, Source: catalog.TMDB, SourceID: id, Title: title}
+	}
+	potter := movie("671", "해리 포터와 마법사의 돌")
+	potter.SeriesKey, potter.SeriesTitle = "collection:1241", "해리 포터 시리즈"
+	details := map[string]catalog.Metadata{
+		"tv:1399-s1": {Type: catalog.TV, Source: catalog.TMDB, SourceID: "1399-s1", Title: "기묘한 이야기 시즌 1"},
+		"movie:671":  potter, "movie:1": movie("1", "첫 영화"), "movie:2": movie("2", "둘째 영화"),
+	}
+	h := newSeriesHarness(t, library.Providers{Screen: localOnlyTestScreen{details: details}})
+	add := func(kind, id string) string {
+		return h.register(`{"type":"`+kind+`","source":"tmdb","sourceId":"`+id+`"}`, http.StatusCreated).Work.ID
+	}
+	tv, hp, one, two := add("tv", "1399-s1"), add("movie", "671"), add("movie", "1"), add("movie", "2")
+
+	const a, b = "manual:0b4ff1f4-5c1c-4b39-9a55-8f3e0c5b7f01", "manual:0b4ff1f45c1c4b399a558f3e0c5b7f02"
+	set := func(want int, key, title string, ids ...string) {
+		t.Helper()
+		body, err := json.Marshal(library.SetSeriesGroupRequest{SeriesKey: key, Title: title, WorkIDs: ids})
+		if err != nil {
+			t.Fatal(err)
+		}
+		h.do("PUT", "/api/series/groups", string(body), want)
+	}
+	check := func(step string, want ...string) {
+		t.Helper()
+		var works []library.Work
+		if err := json.Unmarshal(h.do("GET", "/api/works", "", http.StatusOK), &works); err != nil {
+			t.Fatal(err)
+		}
+		got := map[string]string{}
+		for _, w := range works {
+			if w.SeriesKey != nil {
+				got[w.ID] = *w.SeriesKey + " " + *w.SeriesTitle
+			}
+		}
+		for i, id := range []string{tv, hp, one, two} {
+			if got[id] != want[i] {
+				t.Errorf("%s: work %d is in %q, want %q", step, i, got[id], want[i])
+			}
+		}
+	}
+	grouped := func() string { return strings.Join(h.settings("GET", "", http.StatusOK).GroupedSeries, " ") }
+
+	set(http.StatusOK, a, " 겨울 정주행 ", tv, hp, one)
+	check("made", a+" 겨울 정주행", a+" 겨울 정주행", a+" 겨울 정주행", "")
+	if grouped() != a {
+		t.Fatalf("grouped = %s", grouped())
+	}
+
+	// Asking TMDB again rewrites the provider's own series, not the user's.
+	potter.Title = "해리 포터와 마법사의 돌 (확장판)"
+	details["movie:671"] = potter
+	h.do("POST", "/api/works/"+hp+"/metadata-refresh", "", http.StatusOK)
+	check("refreshed", a+" 겨울 정주행", a+" 겨울 정주행", a+" 겨울 정주행", "")
+
+	// The list is the whole series: a work left out goes back to where TMDB has it.
+	set(http.StatusOK, a, "새 이름", hp, one)
+	check("edited", "tv:1399 기묘한 이야기", a+" 새 이름", a+" 새 이름", "")
+	set(http.StatusOK, b, "둘", one, two)
+	check("moved", "tv:1399 기묘한 이야기", a+" 새 이름", b+" 둘", b+" 둘")
+
+	// Refused requests change nothing, not even the name.
+	set(http.StatusUnprocessableEntity, b, "하나", one)
+	set(http.StatusUnprocessableEntity, b, "없는 작품", one, "nobody")
+	set(http.StatusUnprocessableEntity, b, "  ", one, two)
+	set(http.StatusUnprocessableEntity, "manual:1", "짧은 키", one, two)
+	check("refused", "tv:1399 기묘한 이야기", a+" 새 이름", b+" 둘", b+" 둘")
+
+	events, stop := h.hub.subscribe()
+	defer stop()
+	h.do("DELETE", "/api/series/groups/"+b, "", http.StatusOK)
+	h.do("DELETE", "/api/series/groups/"+a, "", http.StatusOK)
+	check("taken apart", "tv:1399 기묘한 이야기", "collection:1241 해리 포터 시리즈", "", "")
+	if grouped() != "" {
+		t.Fatalf("grouped = %s", grouped())
+	}
+	// Other devices hear about every work that left.
+	told := map[string]bool{}
+	for len(events) > 0 {
+		if ev := <-events; ev.Change == "metadata" {
+			told[ev.WorkID] = true
+		}
+	}
+	if len(told) != 3 || !told[one] || !told[two] || !told[hp] {
+		t.Fatalf("told about %v", told)
+	}
+
+	// A work taken out of the library does not count as one of the two.
+	h.do("PATCH", "/api/works/"+two+"/entry", `{"status":null}`, http.StatusOK)
+	set(http.StatusUnprocessableEntity, b, "둘", one, two)
 }
 
 func TestSeriesLocalTVFallbackWithoutSeriesClient(t *testing.T) {

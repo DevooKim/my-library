@@ -11,6 +11,7 @@ import { catalogPosterUrl } from './catalog-preview'
 import { useEditWork } from './entry-saves'
 import { duration, statusLabel, statuses, workLabels } from './library'
 import type { Status, Work, WorkType } from './library'
+import { OwnSeries, ownSeriesKey } from './own-series'
 import { useOpenPerson } from './person'
 import { PlatformMark, joinPlatforms, platformNames, splitPlatforms, usePlatforms } from './platforms'
 import { SelectBox } from './select-box'
@@ -403,9 +404,10 @@ function shortSeriesLabel(item: SeriesItem, seriesTitle: string) {
   return item.title
 }
 
-function SeriesSection({ series, type, onBatchSaved }: {
+function SeriesSection({ series, type, groupable = true, onBatchSaved }: {
   series?: SeriesResult
   type: WorkType
+  groupable?: boolean
   onBatchSaved?: (works: Work[]) => void
 }) {
   const client = useQueryClient()
@@ -453,7 +455,7 @@ function SeriesSection({ series, type, onBatchSaved }: {
   if (!series || series.items.length < 2) return null
   const missing = series.items.filter((item) => !item.workId)
   const savedCount = series.items.length - missing.length
-  const canToggleGroup = Boolean(series.seriesKey) && (savedCount >= 2 || series.grouped)
+  const canToggleGroup = groupable && Boolean(series.seriesKey) && (savedCount >= 2 || series.grouped)
   const heading = series.title
     ? (series.title.endsWith('시리즈') ? series.title : `${series.title} 시리즈`)
     : '시리즈'
@@ -556,7 +558,9 @@ export function WorkDetails({ work, artwork }: { work: Work; artwork?: string })
   return <DetailLayout work={work} artwork={artwork}
     afterPlot={<>
       {screenWork && work.watchProviders && <WatchSection watch={work.watchProviders} />}
-      {screenWork && work.source === 'tmdb' && <SeriesSection series={series.data} type={work.type} />}
+      {/* The user's own series decides how this work is listed, so the switch for TMDB's would do nothing. */}
+      {screenWork && work.source === 'tmdb' && <SeriesSection series={series.data} type={work.type} groupable={!ownSeriesKey(work)} />}
+      {!work.removed && <OwnSeries work={work} />}
     </>}>
     <StatusControl type={work.type} current={work.removed ? undefined : work.status}
       change={(status) => update((current) => ({ status: !current.removed && current.status === status ? null : status }))} />
