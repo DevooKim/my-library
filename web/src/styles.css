@@ -80,7 +80,8 @@ button, summary, select { cursor: pointer; }
 .tab[aria-current] { color: var(--amber); font-weight: 800; }
 .tab-icon { display: grid; place-items: center; height: 28px; }
 .tab-add { color: var(--ink); }
-.tab-add .tab-icon { width: 46px; border-radius: var(--r-control); background: var(--amber); color: var(--amber-ink); }
+/* No label: the icon takes the height the other tabs use for both. */
+.tab-add .tab-icon { width: 52px; height: 40px; border-radius: var(--r-control); background: var(--amber); color: var(--amber-ink); }
 .app-main { padding-bottom: var(--tabbar-h); }
 .topbar-title { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 20px; font-weight: 900; letter-spacing: -.02em; }
 dialog { position: fixed; inset: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left); margin: auto; max-width: calc(100% - 32px); max-height: calc(100% - var(--safe-top) - var(--safe-bottom) - 32px); padding: 24px; color: var(--ink); background: var(--s1); border: 1px solid var(--line2); border-radius: var(--r-panel); }

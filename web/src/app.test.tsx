@@ -777,7 +777,8 @@ describe('폰 화면', () => {
     const { user, router } = open('/')
     const bar = await tabs()
     expect(within(bar).getAllByRole('link').map((link) => link.textContent)).toEqual(['홈', '보관함', '통계', '추천'])
-    expect([...bar.children].map((item) => item.textContent)).toEqual(['홈', '보관함', '기록', '통계', '추천'])
+    // 기록 in the middle is an icon only; its name is for screen readers.
+    expect([...bar.children].map((item) => item.textContent)).toEqual(['홈', '보관함', '', '통계', '추천'])
     expect(screen.getAllByRole('navigation', { name: '주 메뉴' })).toHaveLength(1)
     expect(within(bar).getByRole('link', { current: 'page' }).textContent).toBe('홈')
     await user.click(within(bar).getByRole('link', { name: '보관함' }))

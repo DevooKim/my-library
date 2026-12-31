@@ -132,7 +132,7 @@ function TabBar() {
   return <nav className="tabbar" aria-label="주 메뉴">
     {tabs.slice(0, 2)}
     <button type="button" className="tab tab-add" aria-label="작품 기록" onClick={openQuickAdd}>
-      <span className="tab-icon"><Plus size={22} aria-hidden="true" /></span>기록
+      <span className="tab-icon"><Plus size={22} aria-hidden="true" /></span>
     </button>
     {tabs.slice(2)}
   </nav>
