@@ -25,7 +25,10 @@ import (
 // conversation is never stored.
 const (
 	CuratePromptMaxRunes = 300
-	CuratePicks          = 3  // results shown in any mode
+	CuratePicks          = 3  // results shown in wishlist and discover modes
+	autoPicks            = 5  // results shown in auto mode
+	autoFinds            = 2  // new works among those, at most
+	autoMax              = 9  // items the model may send in auto mode: 5 wishlist, 4 new (2 spare)
 	curateCandidates     = 40 // wishlist candidates sent to the model
 	curateMinCandidates  = 3  // fewer than this relaxes the filter
 	TasteRecordLimit     = 80 // newest highest-rated records in the taste input
@@ -156,8 +159,8 @@ type CurateResult struct {
 	TasteUsed  bool           `json:"tasteUsed" doc:"A taste summary of records rated ★3.0 or higher was part of the request."`
 	Filter     *CurateFilter  `json:"filter,omitempty" doc:"Auto and wishlist modes: the conditions read from the question."`
 	Candidates int            `json:"candidates" doc:"Auto and wishlist modes: wishlist works the model could choose from."`
-	Picks      []WishlistPick `json:"picks" nullable:"false" doc:"Verified wishlist picks. Picks and finds together contain at most 3 works."`
-	Finds      []DiscoverPick `json:"finds" nullable:"false" doc:"Verified new works found in the catalog and not in the library."`
+	Picks      []WishlistPick `json:"picks" nullable:"false" doc:"Verified wishlist picks. Picks and finds together contain at most 5 works in auto mode, 3 in the others."`
+	Finds      []DiscoverPick `json:"finds" nullable:"false" doc:"Verified new works found in the catalog and not in the library; at most 2 in auto mode."`
 	Dropped    int            `json:"dropped" doc:"New suggestions left out after catalog verification and the display limit."`
 	// CatalogFailed separates "the catalog could not be asked" from "nothing matched".
 	CatalogFailed bool `json:"catalogFailed" doc:"At least one catalog lookup failed. Auto returns only wishlist picks in this case."`

@@ -151,7 +151,7 @@ function Card({ entry }: { entry: Entry }) {
 
 function Skeleton() {
   return <ul className="curator-cards" aria-hidden="true">
-    {[0, 1, 2].map((index) => <li key={index} className="curator-card">
+    {[0, 1, 2, 3, 4].map((index) => <li key={index} className="curator-card">
       <span className="curator-sk curator-sk-art" />
       <span className="curator-body"><span className="curator-sk curator-sk-line" /><span className="curator-sk curator-sk-short" /></span>
     </li>)}

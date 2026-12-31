@@ -11,7 +11,7 @@ import (
 	"my-library/server/internal/llm"
 )
 
-var autoPrompt = llm.MustPrompt("curate_auto", 1)
+var autoPrompt = llm.MustPrompt("curate_auto", 2)
 
 // Null workId represents a new suggestion. With an empty wishlist it is
 // the only allowed value; an empty enum would not be a valid schema.
@@ -44,7 +44,7 @@ func autoSchema(ids []string) (llm.Schema, error) {
 		},
 		"required": ["message", "items"],
 		"additionalProperties": false
-	}`, discoverMax, enum))
+	}`, autoMax, enum))
 }
 
 type autoItem struct {
@@ -99,13 +99,13 @@ func (c *Curator) auto(ctx context.Context, q *db.Queries, out CurateResult, inp
 	nextFind := 0
 	for _, item := range got.Items {
 		rank := len(out.Picks) + len(out.Finds) + 1
-		if rank > CuratePicks {
+		if rank > autoPicks {
 			break
 		}
 		if item.WorkID == nil {
 			find := finds[nextFind]
 			nextFind++
-			if find != nil && !failed {
+			if find != nil && !failed && len(out.Finds) < autoFinds {
 				find.Rank = rank
 				out.Finds = append(out.Finds, *find)
 			}

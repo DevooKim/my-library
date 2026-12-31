@@ -902,6 +902,11 @@ svg.platform-mark { width: 16px; height: 16px; background: none; }
 .curator-retry { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
 .curator-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; margin: 0; padding: 0; list-style: none; }
 .curator-cards > li { display: grid; min-width: 0; }
+/* Up to five works: one row where the posters stay large enough, three columns below that. */
+@media (min-width: 1000px) {
+  .curator-results { width: min(1080px, 100%); }
+  .curator-cards { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+}
 .curator-card { display: grid; gap: 10px; align-content: start; min-width: 0; color: inherit; border-radius: var(--r-art); }
 .curator-art { display: block; }
 .curator-art .artwork, .curator-art .qa-thumb.large { width: 100%; }
@@ -948,7 +953,8 @@ a.curator-card:hover .curator-title { text-decoration: underline; text-underline
 .curator-trio .artwork, .curator-trio .qa-thumb { box-shadow: 0 0 0 2px var(--s1); }
 .curator-hbody { display: grid; gap: 12px; padding: 2px 0 18px; }
 .curator-drawer .curator-hmsg { color: var(--soft); font-size: 14px; overflow-wrap: anywhere; }
-.curator-hposters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+/* One row for all five, so the note about the chosen one stays in view on phones. */
+.curator-hposters { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
 .curator-hposter { padding: 0 0 6px; border: 0; border-bottom: 2px solid transparent; background: none; opacity: .55; }
 .curator-hposter[aria-pressed='true'] { opacity: 1; border-color: var(--amber); }
 .curator-hposter:hover { opacity: 1; }

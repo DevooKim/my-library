@@ -15,7 +15,7 @@ export interface paths {
         put?: never;
         /**
          * Post API ai curate
-         * @description AI curator. auto (default) chooses from filtered wishlist candidates and new movies or TV verified in TMDB, up to 3 works ranked across picks and finds. wishlist and discover restrict results to one source; only wishlist returns state empty for an empty wishlist. Candidate IDs are validated with one retry. A cached taste summary uses records rated 3.0 stars or higher. ai_messages keeps the newest 40 questions and answers with reviews and descriptions stripped; llm_calls stays metadata-only.
+         * @description AI curator. auto (default) chooses from filtered wishlist candidates and new movies or TV verified in TMDB, up to 5 works ranked across picks and finds, at most 2 of them new. wishlist and discover restrict results to one source, up to 3 works; only wishlist returns state empty for an empty wishlist. Candidate IDs are validated with one retry. A cached taste summary uses records rated 3.0 stars or higher. ai_messages keeps the newest 40 questions and answers with reviews and descriptions stripped; llm_calls stays metadata-only.
          */
         post: operations["curate"];
         delete?: never;
@@ -1051,13 +1051,13 @@ export interface components {
             errorKind?: "invalid_output" | "truncated" | "refused" | "canceled" | "timeout" | "rate_limited" | "quota" | "auth" | "bad_request" | "provider" | "network";
             /** @description Auto and wishlist modes: the conditions read from the question. */
             filter?: components["schemas"]["CurateFilter"];
-            /** @description Verified new works found in the catalog and not in the library. */
+            /** @description Verified new works found in the catalog and not in the library; at most 2 in auto mode. */
             finds: components["schemas"]["DiscoverPick"][];
             /** @description The model's one-line introduction (Korean); empty when there is none. */
             message: string;
             /** @enum {string} */
             mode: "auto" | "wishlist" | "discover";
-            /** @description Verified wishlist picks. Picks and finds together contain at most 3 works. */
+            /** @description Verified wishlist picks. Picks and finds together contain at most 5 works in auto mode, 3 in the others. */
             picks: components["schemas"]["WishlistPick"][];
             /**
              * @description empty: the wishlist has no works (wishlist mode); nothing was sent. disabled/not_configured: nothing was sent. failed: see errorKind.

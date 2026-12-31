@@ -64,7 +64,7 @@ func registerCurate(api huma.API, conn *sql.DB, opts Options) {
 		return &curateOutput{Body: res}, nil
 	}, func(op *huma.Operation) {
 		op.OperationID = "curate"
-		op.Description = "AI curator. auto (default) chooses from filtered wishlist candidates and new movies or TV verified in TMDB, up to 3 works ranked across picks and finds. wishlist and discover restrict results to one source; only wishlist returns state empty for an empty wishlist. Candidate IDs are validated with one retry. A cached taste summary uses records rated 3.0 stars or higher. ai_messages keeps the newest 40 questions and answers with reviews and descriptions stripped; llm_calls stays metadata-only."
+		op.Description = "AI curator. auto (default) chooses from filtered wishlist candidates and new movies or TV verified in TMDB, up to 5 works ranked across picks and finds, at most 2 of them new. wishlist and discover restrict results to one source, up to 3 works; only wishlist returns state empty for an empty wishlist. Candidate IDs are validated with one retry. A cached taste summary uses records rated 3.0 stars or higher. ai_messages keeps the newest 40 questions and answers with reviews and descriptions stripped; llm_calls stays metadata-only."
 		op.Errors = []int{413, 415, 422, 500}
 		op.MaxBodyBytes = 8 << 10
 	})

@@ -33,13 +33,17 @@ func TestCurateAutoMixedOrderAndHistory(t *testing.T) {
 	h.seed(lightWishlist()...)
 	h.on("curate_taste", tasteReply())
 	h.on("curate_filter", filterReply(nil, nil, false))
-	h.on("curate_auto", autoReply(autoFind("인터스텔라"), autoPick("w-movie85"), autoFind("헤어질 결심"), autoPick("w-tv45")))
+	// Five works at most, two of them new: the third new one and the sixth work stay out,
+	// and the works after a skipped one move up.
+	h.on("curate_auto", autoReply(autoFind("인터스텔라"), autoPick("w-movie85"), autoFind("헤어질 결심"), autoFind("듄"),
+		autoPick("w-tv45"), autoPick("w-yt20"), autoPick("w-yt30")))
 
 	out := h.curate("오늘 볼 작품을 골라줘 "+curateQuestionMarker, "", 200)
-	if out.Mode != "auto" || out.State != "ok" || out.Filter == nil || out.Candidates != 6 || !out.TasteUsed || out.CatalogFailed || out.Dropped != 0 {
+	if out.Mode != "auto" || out.State != "ok" || out.Filter == nil || out.Candidates != 6 || !out.TasteUsed || out.CatalogFailed || out.Dropped != 1 {
 		t.Fatalf("auto result = %+v", out)
 	}
-	if len(out.Picks) != 1 || out.Picks[0].Rank != 2 || out.Picks[0].Work.ID != "w-movie85" {
+	if len(out.Picks) != 3 || out.Picks[0].Rank != 2 || out.Picks[0].Work.ID != "w-movie85" ||
+		out.Picks[1].Rank != 4 || out.Picks[1].Work.ID != "w-tv45" || out.Picks[2].Rank != 5 || out.Picks[2].Work.ID != "w-yt20" {
 		t.Fatalf("wishlist = %+v", out.Picks)
 	}
 	if len(out.Finds) != 2 || out.Finds[0].Rank != 1 || out.Finds[0].Item.SourceID != "157336" || out.Finds[1].Rank != 3 || out.Finds[1].Item.SourceID != "705996" {
@@ -90,7 +94,7 @@ func TestCurateAutoMixedOrderAndHistory(t *testing.T) {
 	if w.Mode != "wishlist" || w.Finds == nil || len(w.Picks) != 2 || w.Picks[0].Rank != 1 || w.Picks[1].Rank != 2 || w.Picks[1].Work.ID != "w2" {
 		t.Fatalf("legacy wishlist = %+v", w)
 	}
-	if a.Mode != "auto" || len(a.Picks) != 1 || len(a.Finds) != 2 || a.Picks[0].Rank != 2 || a.Finds[0].Rank != 1 || a.Finds[1].Rank != 3 || a.Picks[0].Work.Description != nil {
+	if a.Mode != "auto" || len(a.Picks) != 3 || len(a.Finds) != 2 || a.Picks[0].Rank != 2 || a.Finds[0].Rank != 1 || a.Finds[1].Rank != 3 || a.Picks[0].Work.Description != nil {
 		t.Fatalf("stored auto = %+v", a)
 	}
 }
